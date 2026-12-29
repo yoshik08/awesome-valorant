@@ -213,6 +213,8 @@ impl Missions {
     }
 }
 
+crate::shell::page!(Missions);
+
 impl Render for Missions {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

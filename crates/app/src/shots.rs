@@ -439,6 +439,15 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
             m.expired = Some(arg.into());
             cx.notify();
         }),
+        "update" => {
+            let b = crate::backend::AppModel::global(cx).0.read(cx).backend.clone();
+            match arg {
+                "check" => crate::updates::check(&b),
+                "install" => cx.defer(crate::updates::install),
+                _ => say(format!("update: {:?}", b.updater.status())),
+            }
+        }
+        "place" => shell.update(cx, |s, cx| say(format!("place {arg}: {}", s.place(cx).write()))),
         "tab" => cx.global::<crate::overlays::TheOverlays>().0.clone().update(cx, |o, cx| o.set_tab(arg == "on", cx)),
         // What is over the game right now, saved as pictures.
         "over" => {

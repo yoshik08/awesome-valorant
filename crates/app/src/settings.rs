@@ -658,10 +658,13 @@ impl Settings {
             .child(rows(videos))
             .child(foot("Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time."));
         let live = self.live_group(window, cx);
-        let (app, look, connection, mock) = (self.app_group(window, cx), self.look_group(cx), self.connection_group(cx), self.mock_group(cx));
+        let (app, updates) = (self.app_group(window, cx), self.updates_group(window, cx));
+        let (look, connection, mock) = (self.look_group(cx), self.connection_group(cx), self.mock_group(cx));
         let column = || div().flex_1().min_w_0().flex().flex_col().gap(px(36.0));
         div()
-            .child(div().flex().items_start().gap(px(32.0)).child(column().child(app).child(cache).child(connection)).child(column().child(videos).child(live).child(look).children(mock)))
+            .child(
+                div().flex().items_start().gap(px(32.0)).child(column().child(app).child(updates).child(cache).child(connection)).child(column().child(videos).child(live).child(look).children(mock)),
+            )
             .child(Self::small_print())
     }
 
@@ -1073,6 +1076,8 @@ impl Plain for Stateful<Div> {
         div().child(self)
     }
 }
+
+crate::shell::page!(Settings, |s| s.tab);
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

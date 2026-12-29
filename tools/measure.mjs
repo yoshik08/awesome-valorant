@@ -122,7 +122,8 @@ async function rust(tmp) {
   const data = join(tmp, 'data')
   mkdirSync(data)
   for (const f of ['catalog', 'assets']) cpSync(join(seed, f), join(data, f), { recursive: true })
-  const steps = ['settled store', 'wait 3000', 'mark store', 'wait 6500', 'go collection', 'settled collection', 'wait 1500', 'scroll 25', 'wait 1500', 'mark collection', 'wait 3500', 'search Reaver Vandal', 'wait 300', 'skin Reaver Vandal', 'first-frame', 'wait 2500', 'mark video', 'wait 6500', 'close', 'wait 500', 'tray 14']
+  // The app opens on Live, as SexyVal does: one step to the store in both.
+  const steps = ['go store', 'settled store', 'wait 3000', 'mark store', 'wait 6500', 'go collection', 'settled collection', 'wait 1500', 'scroll 25', 'wait 1500', 'mark collection', 'wait 3500', 'search Reaver Vandal', 'wait 300', 'skin Reaver Vandal', 'first-frame', 'wait 2500', 'mark video', 'wait 6500', 'close', 'wait 500', 'tray 14']
   const kid = spawn('node', [join(root, 'tools/run.mjs'), '--data', data, '--exe', exe, '--shots', tmp, ...steps], { stdio: ['ignore', 'pipe', 'pipe'] })
   killRun = () => kid.kill()
   const out = {}

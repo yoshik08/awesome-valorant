@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 704 built, 110 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 728 built, 86 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -131,9 +131,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| WhatsNew-1 | 22 | control | Updated from … What’s new in … … Got it | missing | |
-| WhatsNew-2 | 25 | heading | What’s new in … | missing | |
-| WhatsNew-3 | 41 | control | Btn: Got it | missing | |
+| WhatsNew-1 | 22 | control | Updated from … What’s new in … … Got it | built | mock in Wine; screen not seen yet |
+| WhatsNew-2 | 25 | heading | What’s new in … | built | mock in Wine; screen not seen yet |
+| WhatsNew-3 | 41 | control | Btn: Got it | built | mock in Wine; screen not seen yet |
 
 ### components/kit
 
@@ -601,14 +601,14 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-5 | 125 | control | Btn: Clear | built | mock in Wine; screen not seen yet |
 | Settings-6 | 131 | control | Btn: Refreshing… / Refresh now | built | mock in Wine; screen not seen yet |
 | Settings-7 | 132 | control | Btn: Clear all cache | built | mock: files gone, catalog rebuilt at the next start |
-| Settings-8 | 190 | part | Group: Updates | missing | |
-| Settings-9 | 192 | part | Row: Debug build / Portable build · This build can't update itself. | missing | |
+| Settings-8 | 190 | part | Group: Updates | built | mock in Wine; screen not seen yet |
+| Settings-9 | 192 | part | Row: Debug build / Portable build · This build can't update itself. | built | says this trial version doesn’t update itself; no portable build yet |
 | Settings-10 | 193 | control | Btn: New version on GitHub | missing | |
 | Settings-11 | 204 | control | Toggle: Download updates automatically · New versions download in the background. You tap Update now, and Android asks you to confirm. | Android only | |
-| Settings-12 | 206 | control | Toggle: Install updates automatically · Downloads in the background and installs itself the next time you're away, with no prompts. | missing | |
-| Settings-13 | 208 | part | Row: Version · … → … · … (…%) · checked … … | missing | |
-| Settings-14 | 222 | control | Btn: Update now | missing | |
-| Settings-15 | 226 | control | Btn: Check now | missing | |
+| Settings-12 | 206 | control | Toggle: Install updates automatically · Downloads in the background and installs itself the next time you're away, with no prompts. | built | mock in Wine; screen not seen yet |
+| Settings-13 | 208 | part | Row: Version · … → … · … (…%) · checked … … | built | mock in Wine; screen not seen yet |
+| Settings-14 | 222 | control | Btn: Update now | built | mock in Wine; screen not seen yet; the installer itself never started |
+| Settings-15 | 226 | control | Btn: Check now | built | mock in Wine; screen not seen yet |
 | Settings-16 | 255 | control | Toggle: Notifications · A skin on your watchlist is in your store, a new bundle is out, a friend you watch comes online, or an update is ready. | Android only |  |
 | Settings-17 | 265 | part | Row: Android has them turned off · Android asks once. / Turn them on in Android's settings for SexyVal. | Android only |  |
 | Settings-18 | 266 | control | Btn: Allow / Open settings | Android only |  |
@@ -774,7 +774,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | --- | --- | --- |
 | getState / onState | missing | account and store part only |
 | onToast | built | mock, off-screen run of the app |
-| onNav | missing |  |
+| onNav | built | Back through every screen; in Wine |
 | getShop / refreshShop / onShop | built | mock, off-screen run of the app |
 | getSettings / setSettings | missing | the keys in use only |
 | getDebug | built | unit tests; mock |
@@ -795,7 +795,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc accounts:signInAgain | core/app.ts:759 | built | end-to-end test; button not clicked in a run yet |
 | rpc accounts:switch | core/app.ts:746 | built | unit test |
 | rpc accounts:use | core/app.ts:711 | built | unit test |
-| rpc app:whatsNew | core/app.ts:951 | missing |  |
+| rpc app:whatsNew | core/app.ts:951 | built | from CHANGELOG.md in the app, not GitHub |
 | rpc boost:preset | main/main.ts:563 | built | unit tests; dry run |
 | rpc boost:restorePreset | main/main.ts:564 | built | unit tests; dry run |
 | rpc boost:status | main/main.ts:562 | built | unit tests; dry run |
@@ -894,11 +894,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc store:history | core/app.ts:634 | built | mock |
 | rpc stretch:monitors | main/main.ts:561 | built | unit tests; reads the real displays |
 | rpc stretch:status | main/main.ts:556 | built | unit tests; dry run |
-| rpc ui:report | core/app.ts:988 | missing |  |
-| rpc update:check | main/main.ts:533 | missing |  |
-| rpc update:install | main/main.ts:534 | missing |  |
+| rpc ui:report | core/app.ts:988 | built | not needed: the place is read when an update installs |
+| rpc update:check | main/main.ts:533 | built | unit tests; fake update server |
+| rpc update:install | main/main.ts:534 | built | fake update server; the installer is never started yet |
 | rpc update:openReleases | main/main.ts:535 | missing |  |
-| rpc update:status | main/main.ts:532 | missing |  |
+| rpc update:status | main/main.ts:532 | built | unit tests |
 | rpc val:addDevice | core/app.ts:665 | built | mock, off-screen run of the app, fake /val |
 | rpc val:cancelDevice | core/app.ts:669 | built | end-to-end test |
 | rpc val:clearDevices | core/app.ts:670 | built | end-to-end test |
@@ -935,9 +935,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | event owned | owned items | built | mock, off-screen run of the app |
 | event prices | price map | built | mock, off-screen run of the app |
 | event quiet | lightweight mode on or off | built | mock |
-| event resume | go back to where you were after an update | missing |  |
+| event resume | go back to where you were after an update | built | unit test; in Wine |
 | event spending | purchases | missing |  |
-| event update | update state | missing |  |
+| event update | update state | built | fake update server |
 | event val | web store state | built | mock, off-screen run of the app |
 | event warp | WARP state | built | mock |
 | event wishlist | watch list | missing |  |
@@ -969,7 +969,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting soundOn | built | not listened to |
 | setting appIcon | built | mock; tray icon never seen |
 | setting platformType | built | mock |
-| setting window | missing |  |
+| setting window | built | in Wine; two monitors never tried |
 | setting overlayEnabled | missing |  |
 | setting overlayPosition | built | overlay sample |
 | setting overlayScale | built | overlay sample |
@@ -980,7 +980,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting henrikKey | missing |  |
 | setting liveDensity | missing |  |
 | setting mmrView | missing |  |
-| setting autoUpdate | missing |  |
+| setting autoUpdate | built | mock |
 | setting accountMode | built | mock, off-screen run of the app |
 | setting stretchEnabled | built | unit tests |
 | setting stretchRes | built | unit tests |
@@ -1019,8 +1019,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file last5-index.json | missing |  |
 | file last5-summaries-v1.json | missing |  |
 | file last-account.json | built | shown while nobody is signed in |
-| file last-version.txt | missing |  |
-| file resume.json | missing |  |
+| file last-version.txt | built | unit test |
+| file resume.json | built | unit test, SexyVal’s own file |
 | file calibration.json | missing |  |
 | file snapshots.json | missing |  |
 | file observations.json | missing |  |
@@ -1053,15 +1053,15 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Price list scrape per game version, offers | core/services/priceScrape.ts, offers.ts | missing |  |
 | Disk cache scan and limit, saved clips | main/services/diskCache.ts, main/videoStore.ts | built | original tests ported; mock runs: shared download, restart, offline, 64 MB limit, clear |
 | Catalog check | core/services/catalog.ts | built | original rules; differences in DECISIONS.md |
-| Update check, download, install at a safe moment | main/update.ts:71-111 | missing |  |
+| Update check, download, install at a safe moment | main/update.ts:71-111 | built | unit tests; fake update server; never installed for real |
 | Lightweight mode while Valorant runs | main/services/perf.ts:21 | built | background work waits; the overlay window and polling part comes with Settings › Performance |
 | Stretch watcher and restore | main/services/stretch.ts | built | unit tests; dry run only |
 | Boost journal and restore | main/services/system.ts | built | unit tests; dry run only |
 | Match-found and agent-select overlay | main/overlay.ts | missing | the panel itself is built and tested; nothing triggers it yet |
 | Ranks overlay, Tab hold | main/rosterOverlay.ts, main/tabHold.ts | missing |  |
 | Request limiter (4 at a time, 429 back-off) | core/riot | built | mock |
-| Single instance, launch hidden at login, closeToTray | main/main.ts:239-300 | missing | single instance and close to tray work (21 MB, mock); launch hidden at login does not exist yet |
-| Quit waits for saves, at most 8 s | main/main.ts:776 | missing |  |
+| Single instance, launch hidden at login, closeToTray | main/main.ts:239-300 | built | in Wine; launching at login waits for the owner’s yes |
+| Quit waits for saves, at most 8 s | main/main.ts:776 | built | the display and Boost first, then the files |
 
 ## Notifications
 

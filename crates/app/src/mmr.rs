@@ -1195,6 +1195,8 @@ impl MmrScreen {
     }
 }
 
+crate::shell::page!(MmrScreen);
+
 impl Render for MmrScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

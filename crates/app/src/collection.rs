@@ -501,6 +501,8 @@ impl Collection {
     }
 }
 
+crate::shell::page!(Collection, |s| s.tab);
+
 impl Render for Collection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

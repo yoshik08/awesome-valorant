@@ -891,6 +891,8 @@ impl LoadoutScreen {
     }
 }
 
+crate::shell::page!(LoadoutScreen);
+
 impl Render for LoadoutScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

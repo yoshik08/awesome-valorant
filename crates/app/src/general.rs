@@ -93,6 +93,43 @@ impl Settings {
         div().child(heading("App")).child(rows([startup, tray, tell]))
     }
 
+    /// The version, and how a new one gets here.
+    pub(crate) fn updates_group(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        use sv_core::update::State;
+        let b = self.model.read(cx).backend.clone();
+        let mine = crate::news::VERSION;
+        if !b.updater.is_on() {
+            return div().child(heading("Updates")).child(rows([split(words("Version", format!("{mine} · this trial version doesn’t update itself yet.")), div()).into_any_element()]));
+        }
+        let auto = self.switch(
+            "autoUpdate",
+            b.settings.bool("autoUpdate", true),
+            "Install updates automatically",
+            "Downloads in the background and installs itself the next time you’re away, with no prompts.",
+            window,
+            cx,
+        );
+        let s = b.updater.status();
+        let new = s.new.unwrap_or_default();
+        let state = match &s.state {
+            State::Idle => "Not checked yet".into(),
+            State::Checking => "Checking…".into(),
+            State::UpToDate => "You’re on the latest version".into(),
+            State::Downloading(n) => format!("Downloading {new}… ({n}%)"),
+            State::Ready => format!("{new} is ready and installs at the next quiet moment"),
+            State::Failed(e) => format!("Update check failed: {e}"),
+        };
+        let when = s.checked_at.map(|t| format!(" · checked {}", ago(t, b.time.wall_ms()))).unwrap_or_default();
+        let busy = matches!(s.state, State::Checking | State::Downloading(_));
+        let look = b.clone();
+        let buttons = div()
+            .flex()
+            .gap(px(8.0))
+            .children((s.state == State::Ready).then(|| btn("update-now", "Update now").small().tone(Tone::Primary).on_click(|_, cx| cx.defer(crate::updates::install))))
+            .child(btn("update-check", "Check now").small().tone(Tone::Ghost).disabled(busy).on_click(move |_, _| crate::updates::check(&look)));
+        div().child(heading("Updates")).child(rows([auto, split(words("Version", format!("{mine} · {state}{when}")), buttons).into_any_element()]))
+    }
+
     pub(crate) fn live_group(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = self.model.read(cx).backend.settings.clone();
         let every = json!(s.number("pollMs").map_or(5000, |n| (n as i64).clamp(2000, 30_000)));

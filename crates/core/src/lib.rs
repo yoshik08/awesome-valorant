@@ -32,6 +32,7 @@ pub mod shop;
 pub mod social;
 pub mod spending;
 pub mod time;
+pub mod update;
 pub mod val_web_sync;
 pub mod vault;
 pub mod warp;

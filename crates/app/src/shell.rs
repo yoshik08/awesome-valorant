@@ -11,7 +11,7 @@ use crate::mastery::MasteryScreen;
 use crate::match_sheet::MatchSheet;
 use crate::missions::Missions;
 use crate::mmr::MmrScreen;
-use crate::motion::{ease_out, entered, glide};
+use crate::motion::{Scroller, ease_out, entered, glide};
 use crate::palette::{Palette, To};
 use crate::party::PartyScreen;
 use crate::pictures;
@@ -65,6 +65,77 @@ const GROUPS: [&[Item]; 3] = [
 ];
 const SETTINGS: Item = Item(View::Settings, "Settings", "gear-six-regular", "gear-six-fill");
 
+/// What Back, the tray and an update bring back of a screen: its tab, and how far down it was.
+pub trait Page {
+    fn scroll(&self) -> &Scroller;
+    fn scroll_mut(&mut self) -> &mut Scroller;
+    fn on_tab(&self) -> usize;
+}
+
+macro_rules! page {
+    ($t:ty) => {
+        crate::shell::page!($t, |_s| 0);
+    };
+    ($t:ty, |$s:ident| $tab:expr) => {
+        impl crate::shell::Page for $t {
+            fn scroll(&self) -> &crate::motion::Scroller {
+                &self.scroll
+            }
+            fn scroll_mut(&mut self) -> &mut crate::motion::Scroller {
+                &mut self.scroll
+            }
+            fn on_tab(&self) -> usize {
+                let $s = self;
+                $tab
+            }
+        }
+    };
+}
+pub(crate) use page;
+
+/// Somewhere in the app.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub view: View,
+    pub tab: usize,
+    /// Whose Career or MMR; none: yours.
+    pub who: Option<String>,
+    pub top: f32,
+}
+
+impl Place {
+    /// The names SexyVal uses in `resume.json`.
+    const NAMES: [(View, &'static str, &'static [&'static str]); 13] = [
+        (View::Live, "live", &[]),
+        (View::Store, "shop", &["daily", "bundles", "night", "past", "history", "spending"]),
+        (View::Collection, "collection", &["skins", "buddies", "sprays", "cards", "titles"]),
+        (View::Loadout, "loadout", &[]),
+        (View::Missions, "progress", &[]),
+        (View::Mastery, "mastery", &[]),
+        (View::Career, "profiles", &["matches", "analysis", "rounds", "lifetime", "recent"]),
+        (View::Mmr, "mmr", &[]),
+        (View::Party, "party", &[]),
+        (View::Hub, "hub", &["friends", "leaderboard", "agents", "maps", "weapons"]),
+        (View::Lineups, "lineups", &["library", "mine"]),
+        (View::Replays, "replays", &[]),
+        (View::Settings, "settings", &["general", "overlays", "accounts", "data", "network", "performance", "stretch", "boost", "debug"]),
+    ];
+
+    pub fn write(&self) -> serde_json::Value {
+        let n = Self::NAMES.iter().find(|n| n.0 == self.view).expect("every screen has a name");
+        serde_json::json!({ "view": n.1, "sub": n.2.get(self.tab), "scrollTop": self.top.round() + 0.0, "profileQuery": self.who })
+    }
+
+    pub fn read(v: &serde_json::Value) -> Option<Self> {
+        let n = Self::NAMES.iter().find(|n| v["view"] == n.1)?;
+        let tab = n.2.iter().position(|t| v["sub"] == *t).unwrap_or(0);
+        Some(Self { view: n.0, tab, who: v["profileQuery"].as_str().map(str::to_owned), top: v["scrollTop"].as_f64().unwrap_or(0.0).max(0.0) as f32 })
+    }
+}
+
+/// So many steps Back can go.
+const TRAIL: usize = 30;
+
 /// What the store says about a skin when its sheet is opened from there.
 #[derive(Clone, Default)]
 pub struct SkinContext {
@@ -107,8 +178,10 @@ pub struct Shell {
     palette_back: Option<FocusHandle>,
     pub pill: Entity<Pill>,
     warp: Entity<crate::warp_row::WarpRow>,
-    /// Where you came from: screens, and whose Career.
-    trail: Vec<(View, Option<String>)>,
+    /// Where you came from.
+    trail: Vec<Place>,
+    /// Whose trail it is.
+    account: Option<String>,
     player: Option<String>,
     pub store: Entity<Store>,
     pub collection: Entity<Collection>,
@@ -154,13 +227,28 @@ impl Shell {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![
-            cx.observe(&model, |_, _, cx| cx.notify()),
-            cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
-            cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx)),
+            cx.observe(&model, |s: &mut Self, m, cx| {
+                // Another account: what was open belongs to the one before.
+                let now = m.read(cx).session.as_ref().and_then(|s| s.puuid.clone());
+                if now.is_some() && s.account != now && s.account.replace(now.unwrap_or_default()).is_some() {
+                    s.trail.clear();
+                }
+                cx.notify();
+            }),
+            cx.observe_window_bounds(window, |_, window, cx| {
+                crate::moved(window, cx);
+                cx.notify();
+            }),
+            cx.observe_window_activation(window, |_, window, cx| {
+                let front = window.is_window_active();
+                cx.default_global::<crate::Main>().left = (!front).then(Instant::now);
+                crate::preview::window_active(front, cx);
+            }),
         ];
         Self {
             model,
-            view: View::Store,
+            // Where SexyVal opens too.
+            view: View::Live,
             since: Instant::now(),
             live,
             career,
@@ -180,6 +268,7 @@ impl Shell {
             pill,
             warp,
             trail: Vec::new(),
+            account: None,
             player: None,
             store,
             collection,
@@ -194,29 +283,91 @@ impl Shell {
 
     /// A screen picked in the sidebar: Career is yours there.
     pub fn go(&mut self, v: View, cx: &mut Context<Self>) {
-        self.player = None;
-        self.trail.clear();
+        self.leave(v, None, cx);
         self.turn_to(v, cx);
     }
 
     /// Someone's Career. Back returns to where you were.
     pub fn open_player(&mut self, who: String, cx: &mut Context<Self>) {
-        self.trail.push((self.view, self.player.take()));
-        self.player = Some(who);
+        self.leave(View::Career, Some(who), cx);
         self.turn_to(View::Career, cx);
     }
 
     /// Someone's estimated MMR.
     pub fn open_mmr(&mut self, who: String, cx: &mut Context<Self>) {
-        self.trail.push((self.view, self.player.take()));
-        self.player = Some(who);
+        self.leave(View::Mmr, Some(who), cx);
         self.turn_to(View::Mmr, cx);
     }
 
+    /// Notes where you are before going somewhere else.
+    fn leave(&mut self, to: View, who: Option<String>, cx: &mut Context<Self>) {
+        let here = self.place(cx);
+        if (here.view, &here.who) != (to, &who) {
+            self.trail.push(here);
+            if self.trail.len() > TRAIL {
+                self.trail.remove(0);
+            }
+        }
+        self.player = who;
+    }
+
+    fn page<R>(&self, v: View, cx: &mut Context<Self>, f: impl FnOnce(&mut dyn Page) -> R) -> R {
+        match v {
+            View::Live => self.live.update(cx, |s, _| f(s)),
+            View::Store => self.store.update(cx, |s, _| f(s)),
+            View::Collection => self.collection.update(cx, |s, _| f(s)),
+            View::Loadout => self.loadout.update(cx, |s, _| f(s)),
+            View::Missions => self.missions.update(cx, |s, _| f(s)),
+            View::Mastery => self.mastery.update(cx, |s, _| f(s)),
+            View::Career => self.career.update(cx, |s, _| f(s)),
+            View::Mmr => self.mmr.update(cx, |s, _| f(s)),
+            View::Party => self.party.update(cx, |s, _| f(s)),
+            View::Hub => self.hub.update(cx, |s, _| f(s)),
+            View::Lineups => self.lineups.update(cx, |s, _| f(s)),
+            View::Replays => self.replays.update(cx, |s, _| f(s)),
+            View::Settings => self.settings.update(cx, |s, _| f(s)),
+        }
+    }
+
+    pub fn place(&self, cx: &mut Context<Self>) -> Place {
+        let (tab, top) = self.page(self.view, cx, |p| (p.on_tab(), p.scroll().top()));
+        Place { view: self.view, tab, who: self.player.clone().filter(|_| matches!(self.view, View::Career | View::Mmr)), top }
+    }
+
+    /// Puts a place back, its tab and position included.
+    pub fn put(&mut self, p: Place, cx: &mut Context<Self>) {
+        self.player = p.who;
+        self.turn_to(p.view, cx);
+        match p.view {
+            View::Store => {
+                let (store, window, tab) = (self.store.clone(), self.window, crate::store::Tab::ALL[p.tab.min(crate::store::Tab::ALL.len() - 1)]);
+                // Its tabs need the window, which is busy with this very click.
+                cx.defer(move |cx| {
+                    _ = window.update(cx, |_, w, cx| {
+                        store.update(cx, |s, cx| {
+                            s.show(tab, w, cx);
+                            s.scroll.restore(p.top);
+                        })
+                    });
+                });
+            }
+            View::Collection => self.collection.update(cx, |c, cx| c.show(p.tab, cx)),
+            View::Career if p.tab > 0 => self.career.update(cx, |c, cx| c.tab(p.tab, cx)),
+            View::Hub => self.hub.update(cx, |h, cx| h.pick(p.tab, cx)),
+            View::Lineups => self.lineups.update(cx, |l, cx| l.pick(p.tab, cx)),
+            View::Settings => self.settings.update(cx, |s, cx| s.show(p.tab, cx)),
+            _ => {}
+        }
+        self.page(p.view, cx, |s| s.scroll_mut().restore(p.top));
+        cx.notify();
+    }
+
     pub fn back(&mut self, cx: &mut Context<Self>) {
-        if let Some((v, who)) = self.trail.pop() {
-            self.player = who;
-            self.turn_to(v, cx);
+        match self.trail.pop() {
+            Some(p) => self.put(p, cx),
+            // Brought back by an update onto someone's page: then your own.
+            None if self.player.take().is_some() => self.turn_to(self.view, cx),
+            None => {}
         }
     }
 
@@ -291,7 +442,7 @@ impl Shell {
     }
 
     pub fn show_settings(&mut self, tab: usize, cx: &mut Context<Self>) {
-        self.settings.update(cx, |s, cx| s.show(tab, cx));
+        self.settings.update(cx, |s, _| s.tab = tab);
         self.go(View::Settings, cx);
     }
 
@@ -303,8 +454,6 @@ impl Shell {
     }
 
     fn turn_to(&mut self, v: View, cx: &mut Context<Self>) {
-        // Where a window opened from the tray starts.
-        cx.default_global::<crate::Main>().view = Some(v);
         crate::preview::block(false, cx);
         self.sheet = None;
         self.over = None;
@@ -333,6 +482,7 @@ impl Shell {
             View::Hub => self.hub.update(cx, |l, cx| l.show(cx)),
             View::Lineups => self.lineups.update(cx, |l, cx| l.show(cx)),
             View::Replays => self.replays.update(cx, |l, cx| l.show(cx)),
+            View::Settings => self.settings.update(cx, |s, cx| s.show(s.tab, cx)),
             _ => {}
         }
         if self.view != v {

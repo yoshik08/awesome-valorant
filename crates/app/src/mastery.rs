@@ -834,6 +834,8 @@ fn queues(l: &[String]) -> String {
     l.iter().filter(|q| !q.starts_with("console_")).map(|q| queue_name(q)).collect::<Vec<_>>().join(", ")
 }
 
+crate::shell::page!(MasteryScreen);
+
 impl Render for MasteryScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

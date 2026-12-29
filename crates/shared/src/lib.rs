@@ -35,6 +35,7 @@ pub mod spending;
 pub mod stretch;
 pub mod team;
 pub mod types;
+pub mod update;
 pub mod val_web;
 pub mod vrf;
 pub mod warp;

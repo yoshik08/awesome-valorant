@@ -741,6 +741,8 @@ impl LiveScreen {
     }
 }
 
+crate::shell::page!(LiveScreen);
+
 impl Render for LiveScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

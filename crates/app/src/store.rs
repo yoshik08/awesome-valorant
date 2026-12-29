@@ -27,6 +27,10 @@ pub enum Tab {
     Spending,
 }
 
+impl Tab {
+    pub const ALL: [Self; 6] = [Self::Daily, Self::Bundles, Self::Night, Self::Past, Self::History, Self::Spending];
+}
+
 pub struct Store {
     model: Entity<Model>,
     shell: WeakEntity<Shell>,
@@ -192,6 +196,8 @@ impl IntoDiv for Stateful<Div> {
         div().child(self)
     }
 }
+
+crate::shell::page!(Store, |s| s.tab as usize);
 
 impl Render for Store {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

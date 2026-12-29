@@ -788,6 +788,8 @@ fn icon_name(glyph: &str, fill: bool) -> &'static str {
     }
 }
 
+crate::shell::page!(Hub, |s| s.tab);
+
 impl Render for Hub {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

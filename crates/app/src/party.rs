@@ -398,6 +398,8 @@ impl PartyScreen {
     }
 }
 
+crate::shell::page!(PartyScreen);
+
 impl Render for PartyScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

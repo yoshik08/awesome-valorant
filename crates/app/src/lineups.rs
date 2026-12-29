@@ -838,6 +838,8 @@ impl Lineups {
     }
 }
 
+crate::shell::page!(Lineups, |s| s.tab);
+
 impl Render for Lineups {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);

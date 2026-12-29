@@ -89,6 +89,8 @@ pub struct Scroller {
     pub handle: ScrollHandle,
     target: Option<f32>,
     last: Option<Instant>,
+    /// Back to here as soon as the page is that long again, or never after a moment.
+    want: Option<(f32, Instant)>,
 }
 
 impl Scroller {
@@ -101,12 +103,18 @@ impl Scroller {
     pub fn view(&self) -> Bounds<Pixels> {
         self.handle.bounds()
     }
+    /// Back to where a page was: its rows may take a moment to arrive.
+    pub fn restore(&mut self, top: f32) {
+        self.want = (top > 0.0).then(|| (top, Instant::now() + Duration::from_millis(1500)));
+    }
     pub fn jump(&mut self, top: f32) {
         self.target = None;
+        self.want = None;
         self.handle.set_offset(point(px(0.0), px(-top)));
     }
     /// True when the wheel did something here.
     pub fn wheel(&mut self, e: &ScrollEvent) -> bool {
+        self.want = None;
         let limit = self.limit();
         match e.delta {
             // A touchpad is already smooth.
@@ -123,6 +131,13 @@ impl Scroller {
     }
     /// Moves one frame closer to the target. Call from `render`.
     pub fn follow<V: Render>(&mut self, window: &Window, cx: &mut Context<V>) {
+        if let Some((top, until)) = self.want {
+            if top <= self.limit() + 1.0 || Instant::now() > until {
+                self.jump(top.min(self.limit()));
+            } else {
+                window.request_animation_frame();
+            }
+        }
         let Some(target) = self.target else { return };
         let now = Instant::now();
         let dt = self.last.replace(now).map_or(Duration::from_millis(8), |l| now - l).min(Duration::from_millis(50));

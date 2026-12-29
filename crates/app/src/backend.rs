@@ -38,6 +38,7 @@ use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, vie
 use sv_core::social::SocialService;
 use sv_core::spending::{PageJar, SpendingOptions, SpendingService};
 use sv_core::time::{SystemTimes, Time};
+use sv_core::update::Updater;
 use sv_core::val_web_sync::{ValWebHost, ValWebOptions, ValWebStatus, ValWebSync};
 use sv_core::vault::{Reason, Vault};
 use sv_core::warp::Warp;
@@ -65,6 +66,8 @@ pub struct Config {
     pub val_base: Option<String>,
     /// Where Valorant keeps downloaded replays; mock runs have a folder of their own. Only read.
     pub demos: PathBuf,
+    /// Where new versions come from. **None until the owner releases one**; a list on this PC for checks.
+    pub feed: Option<String>,
     /// Valorant's own settings folder. Only read.
     pub valorant: PathBuf,
     /// Snapshots of your data, outside the data folder.
@@ -85,7 +88,7 @@ impl Config {
         let vault = if mock.is_some() || var("AWESOME_VALORANT_DATA").is_some() { data.join("Vault") } else { local_app.join("Awesome Valorant").join("Vault") };
         let demos = if mock.is_some() { data.join("demos") } else { game.join("Demos") };
         let game_files = (mock.is_some() || sv_core::pc::REAL).then(|| game.join("Config"));
-        Self { data, demos, valorant: game.join("Config"), vault, game_files, mock, val_base: local("SEXYVAL_VAL_BASE") }
+        Self { data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED"), val_base: local("SEXYVAL_VAL_BASE") }
     }
 }
 
@@ -115,6 +118,8 @@ pub enum Event {
     Network,
     /// Lightweight mode began or ended.
     Lite(bool),
+    /// A new version is on its way, or ready.
+    Update,
     /// Time for the tip about a backup.
     VaultTip,
     /// A Windows notification.
@@ -198,6 +203,12 @@ impl SettingsFile {
             tweaks: sv_shared::boost::TWEAKS.iter().filter_map(|t| Some((t.id, tweaks[t.key].as_bool()?))).collect(),
         }
     }
+}
+
+/// "Close to tray", read before anything else has started.
+pub fn stays_in_tray(data: &std::path::Path) -> bool {
+    let v: Value = files::read_json(&data.join("settings.json")).ok().unwrap_or_default();
+    v["closeToTray"].as_bool().unwrap_or(true)
 }
 
 /// How reading another saved account's store went last (Settings › Network).
@@ -290,6 +301,7 @@ pub struct Backend {
     pub pc: Pc,
     pub route: Arc<Router>,
     pub warp: Arc<Warp>,
+    pub updater: Arc<Updater>,
     /// Boost's "gets out of the way" is on.
     quiet: Arc<AtomicBool>,
     /// Lightweight mode as it was applied last.
@@ -323,6 +335,7 @@ impl Backend {
         let d = &config.data;
         let net = Arc::new(Net::new().expect("Windows' certificate store"));
         let http: Arc<dyn Http> = net.clone();
+        let clip_net = net.clone();
         let time: Arc<dyn Time> = SystemTimes::new();
         // Before anything reads the data folder: what is missing comes back.
         let vault = Arc::new(Vault::open(d, config.vault.clone(), env!("CARGO_PKG_VERSION"), time.clone()));
@@ -467,6 +480,9 @@ impl Backend {
             quiet: Box::new(move |on| hush.store(on, Relaxed)),
             changed: Box::new(move || _ = to_pc.unbounded_send(Event::Pc)),
         });
+        let news = events.clone();
+        let updater =
+            Arc::new(Updater::new(http.clone(), clip_net, time.clone(), config.feed.clone(), d.join("updates"), crate::news::VERSION, Box::new(move || _ = news.unbounded_send(Event::Update))));
         accounts.start();
         sync.start();
         drop(_in);
@@ -502,6 +518,7 @@ impl Backend {
             pc,
             route,
             warp,
+            updater,
             quiet,
             lite: AtomicBool::new(false),
             waits: Mutex::default(),
@@ -1370,7 +1387,10 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
     cx.on_app_quit({
         let model = model.clone();
         move |cx| {
-            model.read(cx).backend.close();
+            crate::remember_place(cx);
+            let b = model.read(cx).backend.clone();
+            b.close();
+            crate::updates::at_quit(&b);
             async {}
         }
     })
@@ -1432,7 +1452,7 @@ impl Model {
             }
             Event::Archive(b, d) => (self.bundles, self.days) = (Arc::new(b), Arc::new(d)),
             Event::Spending => self.spending += 1,
-            Event::Pc | Event::Network => {}
+            Event::Pc | Event::Network | Event::Update => {}
             Event::Lite(on) => {
                 self.lite = on;
                 cx.set_reduce_motion(on);

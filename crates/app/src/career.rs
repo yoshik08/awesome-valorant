@@ -500,7 +500,6 @@ impl Career {
         )
     }
 
-    #[cfg(feature = "shots")]
     pub fn tab(&mut self, n: usize, cx: &mut Context<Self>) {
         self.set(|l| l.tab = n, cx);
     }
@@ -1154,6 +1153,8 @@ impl Career {
             .when(none, |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No repeat players in your saved matches yet.")))
     }
 }
+
+crate::shell::page!(Career, |s| s.look.tab);
 
 impl Render for Career {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

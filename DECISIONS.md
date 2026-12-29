@@ -14,6 +14,10 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **Lightweight mode is GPUI's own "reduce motion"** plus below-normal priority. The list in Settings names only what this app really does.
 - **Diagnostics keeps answers as text, already without secrets**, at most 200 KB each and only in memory. Match details aren't among them: they are large and hold nothing new.
 - **"Refresh now" asks Riot for the same five things as SexyVal** (profile, missions, loadout, store, collection) and says how many came.
+- **Release notes come with the app**, from `CHANGELOG.md`, instead of from GitHub: always the right ones, without internet, and it works while the repo is private. A test fails when a version has none.
+- **Updates speak SexyVal's language** (`latest.yml`, SHA-512, an NSIS installer run with `--updated /S --force-run`), so either app could update the other in phase 5. No address is built in: the owner decides where releases live.
+- **"Check now" works with automatic updates switched off.** In SexyVal the button does nothing then. What it finds is downloaded and waits for "Update now".
+- **The app opens on Live**, as SexyVal does. It opened on Store only because Live didn't exist yet; the start in `BASELINE.md` was measured that way.
 - **Screens can be checked on Linux.** `tools/linux` builds for Windows with MinGW and runs under Wine, with two small changes to GPUI that only that build uses. It saves GitHub minutes; it doesn't replace a look on Windows.
 - **Ranks live in `browse.json`** beside agents and maps, not in a `competitivetiers` file of their own. `checked.json` holds a number that forces a rebuild when that file gains a list.
 - **A clip that is still arriving plays from an address on this PC** (`http://127.0.0.1:<port>/<secret>/<n>.mp4`), a whole one from its file. Windows' player can't read a growing file, and this way the preview, the big player and the saved copy share one download. The address holds a random secret, exists only while the clip plays, and only gives out clips from Riot's video hosts.

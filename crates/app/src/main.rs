@@ -20,6 +20,7 @@ mod mmr;
 mod modal;
 mod motion;
 mod network;
+mod news;
 mod overlays;
 mod palette;
 mod party;
@@ -46,6 +47,7 @@ mod thumb;
 mod tile;
 mod tray;
 mod ui;
+mod updates;
 mod usage;
 mod warp_row;
 mod when;
@@ -109,7 +111,17 @@ fn park(h: HWND, width: i32, height: i32) {
 struct Main {
     window: Option<AnyWindowHandle>,
     shell: Option<WeakEntity<shell::Shell>>,
-    view: Option<shell::View>,
+    /// Where it was when the window closed: a new one starts there.
+    place: Option<shell::Place>,
+    /// Since when another window is in front of it.
+    left: Option<std::time::Instant>,
+    /// Its size and position, saved a moment after the last move.
+    bounds: Option<serde_json::Value>,
+    saving: Option<Task<()>>,
+    /// The version before an update: the next window says what is new.
+    news: Option<String>,
+    #[cfg(feature = "shots")]
+    scripted: bool,
     /// Being opened, or getting ready for the tray. Dropping it stops that.
     job: Option<Task<()>>,
     headless: bool,
@@ -139,7 +151,10 @@ fn show(cx: &mut App) {
 fn click(cx: &mut App) {
     let front = cx.default_global::<Main>().window.filter(|w| cx.active_window().is_some_and(|a| a.window_id() == w.window_id()));
     match front {
-        Some(w) if backend::AppModel::global(cx).0.read(cx).backend.settings.bool("closeToTray", true) => _ = w.update(cx, |_, w, _| w.remove_window()),
+        Some(w) if backend::AppModel::global(cx).0.read(cx).backend.settings.bool("closeToTray", true) => {
+            remember_place(cx);
+            _ = w.update(cx, |_, w, _| w.remove_window());
+        }
         _ => show(cx),
     }
 }
@@ -150,6 +165,58 @@ fn dress_window(cx: &mut App) {
     if let Some(w) = cx.default_global::<Main>().window {
         _ = w.update(cx, |_, w, _| native(w).map(|h| tray::dress(h, &look)));
     }
+}
+
+/// Before the window goes: where you are.
+fn remember_place(cx: &mut App) {
+    let shell = cx.default_global::<Main>().shell.clone().and_then(|s| s.upgrade());
+    let place = shell.map(|s| s.update(cx, |s, cx| s.place(cx)));
+    if place.is_some() {
+        cx.default_global::<Main>().place = place;
+    }
+    save_bounds(cx);
+}
+
+/// The window moved or changed its size.
+fn moved(window: &Window, cx: &mut App) {
+    if is_off_screen() {
+        return;
+    }
+    let (b, maximized) = match window.window_bounds() {
+        WindowBounds::Windowed(b) => (b, false),
+        WindowBounds::Maximized(b) => (b, true),
+        WindowBounds::Fullscreen(_) => return,
+    };
+    let n = |p: Pixels| f32::from(p).round() as i64;
+    let v = serde_json::json!({ "width": n(b.size.width), "height": n(b.size.height), "x": n(b.origin.x), "y": n(b.origin.y), "maximized": maximized });
+    let saving = cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+        cx.update(save_bounds);
+    });
+    let m = cx.default_global::<Main>();
+    (m.bounds, m.saving) = (Some(v), Some(saving));
+}
+
+fn save_bounds(cx: &mut App) {
+    let settings = backend::AppModel::global(cx).0.read(cx).backend.settings.clone();
+    if let Some(v) = cx.default_global::<Main>().bounds.take().filter(|v| settings.value("window").as_ref() != Some(v)) {
+        settings.set("window", v);
+    }
+}
+
+/// Where the window was, if that is still on a screen.
+fn saved_bounds(cx: &App) -> WindowBounds {
+    let v = backend::AppModel::global(cx).0.read(cx).backend.settings.value("window").unwrap_or_default();
+    let n = |k: &str| v[k].as_f64().map(|n| n as f32);
+    let size = size(px(n("width").unwrap_or(1280.0).max(1100.0)), px(n("height").unwrap_or(800.0).max(680.0)));
+    let at = n("x").zip(n("y")).map(|(x, y)| Bounds { origin: point(px(x), px(y)), size });
+    // Enough of its title bar has to be there to take hold of.
+    let seen = |b: &Bounds<Pixels>| {
+        let grip = Bounds { origin: b.origin + point(px(0.0), px(8.0)), size: gpui_kit::size(b.size.width, px(24.0)) };
+        cx.displays().iter().any(|d| f32::from(d.bounds().intersect(&grip).size.width) > 120.0)
+    };
+    let b = at.filter(seen).unwrap_or_else(|| Bounds::centered(None, size, cx));
+    if v["maximized"] == true { WindowBounds::Maximized(b) } else { WindowBounds::Windowed(b) }
 }
 
 /// The window is gone. With "Close to tray" the app stays, without its pictures and graphics session.
@@ -179,12 +246,17 @@ fn closed(cx: &mut App) {
 fn restart(cx: &mut App) {
     backend::AppModel::global(cx).0.read(cx).backend.clips.stop();
     tray::gone();
+    start_again();
+    std::process::exit(0);
+}
+
+/// Another copy, which waits until this one is gone.
+fn start_again() {
     if is_off_screen() {
         log::info!("a check ends here instead of starting again");
     } else if let Err(e) = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).env(AFTER, std::process::id().to_string()).spawn()) {
         log::error!("couldn’t start again: {e}");
     }
-    std::process::exit(0);
 }
 
 /// Which copy this one follows.
@@ -213,13 +285,21 @@ fn main() {
     let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen()) else { return };
     sign_in::sweep(&config.data, "sign-in-page-");
     sign_in::sweep(&config.data, "riot-page-");
-    application().with_assets(assets::Assets).run(move |cx| {
+    let resumed = updates::resume(&config.data);
+    let news = news::updated_from(&config.data);
+    // Started by Windows, or by an update that found it in the tray: it stays there, and never touches the graphics card.
+    let asked = std::env::args().any(|a| a == sv_core::pc::startup::HIDDEN) || resumed.as_ref().is_some_and(|r| r.hidden);
+    let hidden = asked && backend::stays_in_tray(&config.data);
+    let app = application().with_assets(assets::Assets);
+    let app = if hidden { app.with_windowing(WindowingRequest::Headless) } else { app };
+    app.run(move |cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         assets::load_fonts(cx);
         cx.set_quit_mode(QuitMode::Explicit);
         let model = backend::init(config, cx);
         overlays::start(model.clone(), cx);
+        updates::start(&model, cx);
         cx.observe(&model, |_, cx| tray::refresh(cx)).detach();
         cx.on_app_quit(move |_| {
             tray.remove();
@@ -247,16 +327,34 @@ fn main() {
             }
         })
         .detach();
-        open(cx);
+        let main = cx.default_global::<Main>();
+        main.news = news;
+        main.headless = hidden;
+        if let Some(r) = resumed {
+            main.place = r.place;
+            if r.version != news::VERSION {
+                model.update(cx, |m, cx| m.toast(backend::Level::Info, format!("Updated to {}", news::VERSION).into(), cx));
+            }
+        }
+        if hidden {
+            log::info!("started in the tray");
+        } else {
+            open(cx);
+        }
     });
 }
 
 fn open(cx: &mut App) {
     let model = backend::AppModel::global(cx).0.clone();
     let off = is_off_screen();
-    let size = std::env::var("AV_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(size(px(w.parse().ok()?), px(h.parse().ok()?))))).unwrap_or(size(px(1280.0), px(800.0)));
+    let asked = std::env::var("AV_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(size(px(w.parse().ok()?), px(h.parse().ok()?)))));
+    let bounds = match asked {
+        None if !off => saved_bounds(cx),
+        size => WindowBounds::Windowed(Bounds::centered(None, size.unwrap_or(gpui_kit::size(px(1280.0), px(800.0))), cx)),
+    };
+    let size = bounds.get_bounds().size;
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
+        window_bounds: Some(bounds),
         window_min_size: Some(gpui_kit::size(px(1100.0), px(680.0))),
         titlebar: Some(TitlebarOptions { title: Some("Awesome Valorant".into()), appears_transparent: true, traffic_light_position: None }),
         app_id: Some(APP_ID.into()),
@@ -275,13 +373,23 @@ fn open(cx: &mut App) {
             tray::dress(h, &general::look(model.read(cx)));
         }
         let shell = cx.new(|cx| shell::Shell::new(model, window, cx));
-        let before = cx.default_global::<Main>().view;
-        if let Some(v) = before {
-            shell.update(cx, |s, cx| s.go(v, cx));
+        if let Some(p) = cx.default_global::<Main>().place.take() {
+            shell.update(cx, |s, cx| s.put(p, cx));
         }
-        cx.default_global::<Main>().shell = Some(shell.downgrade());
+        window.on_window_should_close(cx, |_, cx| {
+            remember_place(cx);
+            true
+        });
+        let main = cx.default_global::<Main>();
+        main.shell = Some(shell.downgrade());
+        if let Some(from) = main.news.take()
+            && let Some(n) = news::News::new(from, shell.downgrade(), cx)
+        {
+            let focus = n.read(cx).focus.clone();
+            shell.update(cx, |s, cx| s.open_over(n.into(), &focus, window, cx));
+        }
         #[cfg(feature = "shots")]
-        if before.is_none() {
+        if !std::mem::replace(&mut cx.default_global::<Main>().scripted, true) {
             shots::run(shell.clone(), window, cx);
         }
         shell

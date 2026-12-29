@@ -1297,6 +1297,8 @@ impl Replays {
     }
 }
 
+crate::shell::page!(Replays);
+
 impl Render for Replays {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);
