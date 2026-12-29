@@ -122,8 +122,7 @@ impl Recovery {
     }
 
     fn export(&mut self, cx: &mut Context<Self>) {
-        let b = self.model.read(cx).backend.clone();
-        let day = sv_shared::dates::utc_date(b.time.wall_ms());
+        let day = crate::date_field::today();
         let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default().join("Documents");
         let place = crate::out::save_as(&home, &format!("AwesomeValorant-{day}.sxyval"), cx);
         cx.spawn(async move |this, cx| {

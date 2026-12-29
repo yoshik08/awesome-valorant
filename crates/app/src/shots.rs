@@ -211,10 +211,23 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                     });
                     return;
                 }
-                // scan <name> [pages]: presses every control it finds on this screen, see scan.rs.
+                if verb == "press" {
+                    let mut a = arg.split(' ').filter_map(|n| n.parse().ok());
+                    if let (Some(x), Some(y)) = (a.next(), a.next()) {
+                        crate::scan::press(&shell, (x, y), cx).await;
+                    }
+                    continue;
+                }
+                // scan <name> [pages] [first page] [| step; step]: presses every control it finds on this screen, see scan.rs.
                 if verb == "scan" {
-                    let (name, pages) = arg.split_once(' ').unwrap_or((arg, "1"));
-                    crate::scan::run(&shell, name, pages.parse().unwrap_or(1), cx).await;
+                    let (what, open) = arg.split_once(" | ").unwrap_or((arg, ""));
+                    let open: Vec<(String, String)> =
+                        open.split(';').map(str::trim).filter(|s| !s.is_empty()).map(|s| s.split_once(' ').unwrap_or((s, ""))).map(|(v, a)| (v.into(), a.into())).collect();
+                    let mut a = what.split(' ');
+                    let name = a.next().unwrap_or("screen");
+                    let mut n = || a.next().and_then(|n| n.parse().ok());
+                    let (pages, first) = (n().unwrap_or(1), n().unwrap_or(0));
+                    crate::scan::run(&shell, name, first, pages, &open, cx).await;
                     continue;
                 }
                 // monkey <presses> <seed>: anywhere, anything, as fast as a hand could.
@@ -251,7 +264,7 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: &mut Window, cx: &mut App) {
+pub fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: &mut Window, cx: &mut App) {
     match verb {
         "go" => shell.update(cx, |s, cx| {
             let (view, sub) = arg.split_once(':').unwrap_or((arg, ""));

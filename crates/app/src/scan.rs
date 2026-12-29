@@ -113,7 +113,7 @@ async fn wait(ms: u64, cx: &AsyncWindowContext) {
 }
 
 /// Back to where it began: nothing open, the same place, the pointer out of the way.
-async fn back(shell: &Entity<Shell>, place: &crate::shell::Place, cx: &mut AsyncWindowContext) {
+async fn back(shell: &Entity<Shell>, place: &crate::shell::Place, open: &[(String, String)], cx: &mut AsyncWindowContext) {
     for _ in 0..2 {
         _ = cx.update(|w, cx| {
             if let Ok(k) = Keystroke::parse_with_os("escape", OperatingSystem::Windows) {
@@ -131,14 +131,48 @@ async fn back(shell: &Entity<Shell>, place: &crate::shell::Place, cx: &mut Async
         w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at((2, 60)), ..Default::default() }), cx);
     });
     wait(220, cx).await;
+    for (verb, arg) in open {
+        if verb == "wait" {
+            wait(arg.parse().unwrap_or(300), cx).await;
+        } else {
+            _ = cx.update(|w, cx| crate::shots::step(shell, verb, arg, std::time::Instant::now(), w, cx));
+        }
+    }
+    if !open.is_empty() {
+        _ = cx.update(|w, cx| w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at((2, 60)), ..Default::default() }), cx));
+        wait(400, cx).await;
+    }
 }
 
-pub async fn run(shell: &Entity<Shell>, name: &str, pages: u32, cx: &mut AsyncWindowContext) {
+fn click(p: (i32, i32), w: &mut Window, cx: &mut App) {
+    for e in [
+        PlatformInput::MouseMove(MouseMoveEvent { position: at(p), ..Default::default() }),
+        PlatformInput::MouseDown(MouseDownEvent { position: at(p), click_count: 1, ..Default::default() }),
+        PlatformInput::MouseUp(MouseUpEvent { position: at(p), click_count: 1, ..Default::default() }),
+    ] {
+        w.dispatch_event(e, cx);
+    }
+}
+
+/// One press at a known place, with the same report. Nothing is put back.
+pub async fn press(shell: &Entity<Shell>, p: (i32, i32), cx: &mut AsyncWindowContext) {
+    OUT.lock().unwrap().clear();
+    let (before, still) = (cx.update(|_, cx| now(shell, cx)), shot(cx));
+    _ = cx.update(|w, cx| click(p, w, cx));
+    wait(600, cx).await;
+    if let (Ok(a), Ok(b)) = (before, cx.update(|_, cx| now(shell, cx))) {
+        let picture = still.zip(shot(cx)).map_or(0.0, |(a, b)| changed(&a, &b));
+        eprintln!("[shots] press {},{}: {}", p.0, p.1, difference(&a, &b, picture));
+    }
+}
+
+/// `open`: steps that bring back what is on top of the screen, a sheet or a menu, before every press. `first`: the page to begin with, each most of a window further down.
+pub async fn run(shell: &Entity<Shell>, name: &str, first: u32, pages: u32, open: &[(String, String)], cx: &mut AsyncWindowContext) {
     let dir = std::path::PathBuf::from(std::env::var("AV_SHOTS").unwrap_or_default()).join(format!("scan-{name}"));
     _ = std::fs::create_dir_all(&dir);
     let mut list = String::new();
     let (mut n, mut left_over, began) = (0, 0, std::time::Instant::now());
-    for page in 0..pages {
+    for page in first..first + pages {
         let Ok((place, more)) = cx.update(|_, cx| {
             shell.update(cx, |s, cx| {
                 let mut p = s.place(cx);
@@ -152,11 +186,11 @@ pub async fn run(shell: &Entity<Shell>, name: &str, pages: u32, cx: &mut AsyncWi
         if !more {
             break;
         }
-        back(shell, &place, cx).await;
+        back(shell, &place, open, cx).await;
         let Some(still) = shot(cx) else { return };
         let (w, h) = (still.width() as i32, still.height() as i32);
         // The sidebar is the same everywhere: only the first scan of a run, "sidebar", covers it.
-        let left = if name == "sidebar" { 4 } else { if w >= 1280 { 240 } else { 208 } };
+        let left = if name == "sidebar" || !open.is_empty() { 4 } else { if w >= 1280 { 240 } else { 208 } };
         let right = if name == "sidebar" { 236 } else { w - 14 };
         let mut found: Vec<Rect4> = Vec::new();
         for y in (44..h - 4).step_by(STEP.1) {
@@ -193,15 +227,7 @@ pub async fn run(shell: &Entity<Shell>, name: &str, pages: u32, cx: &mut AsyncWi
             _ = crop.save(dir.join(format!("{n:03}.png")));
             OUT.lock().unwrap().clear();
             let Ok(before) = cx.update(|_, cx| now(shell, cx)) else { return };
-            _ = cx.update(|w, cx| {
-                for e in [
-                    PlatformInput::MouseMove(MouseMoveEvent { position: at(mid), ..Default::default() }),
-                    PlatformInput::MouseDown(MouseDownEvent { position: at(mid), click_count: 1, ..Default::default() }),
-                    PlatformInput::MouseUp(MouseUpEvent { position: at(mid), click_count: 1, ..Default::default() }),
-                ] {
-                    w.dispatch_event(e, cx);
-                }
-            });
+            _ = cx.update(|w, cx| click(mid, w, cx));
             wait(450, cx).await;
             let Ok(after) = cx.update(|_, cx| now(shell, cx)) else {
                 _ = writeln!(list, "{n:03}\tthe window closed");
@@ -209,7 +235,7 @@ pub async fn run(shell: &Entity<Shell>, name: &str, pages: u32, cx: &mut AsyncWi
             };
             let picture = shot(cx).map_or(0.0, |s| changed(&still, &s));
             _ = writeln!(list, "{n:03}\t{},{} {}x{}\t{}", mid.0, mid.1, r.2 - r.0, r.3 - r.1, difference(&before, &after, picture));
-            back(shell, &place, cx).await;
+            back(shell, &place, open, cx).await;
         }
     }
     _ = std::fs::write(dir.join("list.txt"), &list);
