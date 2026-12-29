@@ -9,7 +9,8 @@ cd "$(dirname "$0")" && . ./env.sh && display || exit 1
 NAME=$1; shift
 TREE="$OUT/tree"; EXE="$OUT/target-see/$TARGET/debug/awesome-valorant.exe"; mkdir -p "$TREE"
 if [ "${BUILD:-1}" = 1 ]; then
-  rsync -a --delete --exclude /.git --exclude /.ref --exclude /.claude --exclude /target --exclude /scratch --exclude /Cargo.lock "$ROOT/" "$TREE/"
+  # What changed gets the time of now: cargo goes by that, and an older one would pass for already built.
+  rsync -rlp --checksum --delete --exclude /.git --exclude /.ref --exclude /.claude --exclude /target --exclude /scratch --exclude /Cargo.lock "$ROOT/" "$TREE/"
   cp --update=none "$ROOT/Cargo.lock" "$TREE/"
   printf '\n[patch.crates-io]\ngpui_platform_windows = { path = "%s" }\n' "$L/gpui_platform_windows" >> "$TREE/Cargo.toml"
   (cd "$TREE" && export GPUI_SHADERS_DIR="$L/shaders" CARGO_TARGET_DIR="$OUT/target-see" && cargo build -q -p awesome-valorant --features shots --target $TARGET) || exit 1

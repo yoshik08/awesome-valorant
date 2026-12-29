@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 744 built, 70 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 797 built, 17 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -71,8 +71,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| PlayerName-1 | 27 | control | Copy …… | missing | |
-| PlayerName-2 | 60 | control | Btn: Copies every Name#Tag, one per line, teams separated | missing | |
+| PlayerName-1 | 27 | control | Copy …… | built | mock |
+| PlayerName-2 | 60 | control | Btn: Copies every Name#Tag, one per line, teams separated | built | mock |
 
 ### components/RoundBreakdown
 
@@ -117,15 +117,15 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
 | VideoPlayer-1 | 135 | control | … … This video could not be loaded. Check your connection and try again. Retry … 0:00 / 0:00 … … | built | real clip from Riot’s server |
-| VideoPlayer-2 | 159 | control | (icon or computed) | missing | |
+| VideoPlayer-2 | 159 | control | (icon or computed) | built | mock |
 | VideoPlayer-3 | 213 | state | WarningCircle: | built | unit test: a clip that is missing |
 | VideoPlayer-4 | 215 | control | Retry | built | not clicked in a run yet |
-| VideoPlayer-5 | 230 | control | Play video | missing | |
+| VideoPlayer-5 | 230 | control | Play video | built | unit test; never seen: videos don’t play in Wine |
 | VideoPlayer-6 | 235 | control | Replay | built | clip check: end, then replay |
 | VideoPlayer-7 | 245 | control | Pause / Play | built | mock, off-screen run of the app |
 | VideoPlayer-8 | 248 | control | Seek | built | mock, off-screen run of the app |
 | VideoPlayer-9 | 269 | control | Mute / Unmute | built | not listened to: checks are always muted |
-| VideoPlayer-10 | 272 | control | Exit full screen / Full screen | missing | |
+| VideoPlayer-10 | 272 | control | Exit full screen / Full screen | built | unit test; never seen: videos don’t play in Wine |
 
 ### components/WhatsNew
 
@@ -139,10 +139,10 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| kit-1 | 33 | control | … | missing | |
-| kit-2 | 55 | control | Segmented: | missing | |
-| kit-3 | 61 | state | WarningCircle: | missing | |
-| kit-4 | 128 | state | Note: Reconnect to see …. / Start the Riot Client or sign in (Settings › Accounts) to see …. Valorant can stay closed. | missing | |
+| kit-1 | 33 | control | … | built | mock |
+| kit-2 | 55 | control | Segmented: | built | mock |
+| kit-3 | 61 | state | WarningCircle: | built | mock |
+| kit-4 | 128 | state | Note: Reconnect to see …. / Start the Riot Client or sign in (Settings › Accounts) to see …. Valorant can stay closed. | built | mock; worded a little differently |
 
 ### components/lifetime
 
@@ -167,7 +167,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | --- | --- | --- | --- | --- | --- |
 | players-1 | 206 | part | FloatTip: SV Score … | built | mock |
 | players-2 | 276 | control | Opens tracker.gg in your browser | built | mock |
-| players-3 | 349 | control | Show lifetime and estimated MMR | missing | |
+| players-3 | 349 | control | Show lifetime and estimated MMR | built | mock; screen not seen yet |
 | players-4 | 368 | control | Full profile | built | mock |
 
 ### components/squad
@@ -186,11 +186,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| ui-1 | 152 | control | … | missing | |
-| ui-2 | 231 | control | — | missing | |
-| ui-3 | 252 | control | … … … | missing | |
-| ui-4 | 371 | control | … … | missing | |
-| ui-5 | 418 | control | Dismiss | missing | |
+| ui-1 | 152 | control | … | built | mock |
+| ui-2 | 231 | control | — | built | mock |
+| ui-3 | 252 | control | … … … | built | mock |
+| ui-4 | 371 | control | … … | built | mock |
+| ui-5 | 418 | control | Dismiss | built | mock |
 
 ### components/warp
 
@@ -204,18 +204,18 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| Collection-1 | 52 | part | Sparkle: Animated | missing | |
+| Collection-1 | 52 | part | Sparkle: Animated | built | mock; screen not seen yet |
 | Collection-2 | 67 | control | Battle Pass, Event Pass and agent-gear rewards are hidden. Click to show them. / Hide Battle Pass, Event Pass and agent-gear rewards | built | side by side with 07-collection |
 | Collection-3 | 82 | control | … … … … | built | counts checked against the original for all 1,401 skins |
 | Collection-4 | 128 | control | Filters … | built | opened and closed |
-| Collection-5 | 157 | control | … | missing | |
+| Collection-5 | 157 | control | … | built | mock |
 | Collection-6 | 172 | control | All tiers | built | seen |
 | Collection-7 | 178 | control | CheckRow: | built | seen, not ticked in a run yet |
 | Collection-8 | 180 | control | CheckRow: Battle Pass & rewards | built | seen, not ticked in a run yet |
 | Collection-9 | 181 | control | CheckRow: Standard (free) | built | not clicked in a run yet |
 | Collection-10 | 185 | control | Segmented: | built | seen |
 | Collection-11 | 188 | control | Reset filters | built | not clicked in a run yet |
-| Collection-12 | 275 | state | SavedNote: | missing | |
+| Collection-12 | 275 | state | SavedNote: | built | mock; screen not seen yet |
 | Collection-13 | 299 | control | Search · Search | built | search checked by unit tests and in the measuring run |
 | Collection-14 | 307 | control | Clear search | built | seen, not clicked in a run yet |
 | Collection-15 | 318 | control | BpChip: | built | side by side with 07-collection |
@@ -333,15 +333,15 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | --- | --- | --- | --- | --- | --- |
 | Live-1 | 18 | part | Waiting: Starting… | built | mock: screenshot |
 | Live-2 | 23 | part | Waiting: Valorant is closed. Store, Collection, Loadout, Missions, Career and Hub still work. | built | mock: screenshot, own wording |
-| Live-3 | 33 | control | Segmented: | missing | |
+| Live-3 | 33 | control | Segmented: | built | mock |
 | Live-4 | 92 | heading | Waiting for Valorant | built | mock: side by side |
 | Live-5 | 151 | heading | Live | built | mock: shows your Riot ID |
 | Live-6 | 160 | heading | Last five matches | built | mock: screenshot |
 | Live-7 | 202 | heading | Starting side | built | mock: screenshot |
-| Live-8 | 297 | heading | Enemy ranks | missing | |
+| Live-8 | 297 | heading | Enemy ranks | built | mock; screen not seen yet |
 | Live-9 | 306 | control | Open full profile | built | mock |
 | Live-10 | 381 | heading | Unknown map | built | mock: side by side with 21 and 22 |
-| Live-11 | 396 | control | Btn: Loadout and skins | missing | |
+| Live-11 | 396 | control | Btn: Loadout and skins | built | mock; screen not seen yet |
 | Live-12 | 410 | part | TeamColumn: Your team · …/… locked | built | mock: side by side with 21 |
 | Live-13 | 411 | part | TeamColumn: Enemy team · …/… locked | built | mock: side by side with 21; with a full roster in unit tests only |
 | Live-14 | 418 | part | TeamColumn: Your team · …/… locked | Android only | |
@@ -485,7 +485,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | PhoenixSettings-18 | 359 | control | Btn: Cancel | built | end-to-end test |
 | PhoenixSettings-19 | 375 | control | PinBoxes: | built | typed, with Backspace |
 | PhoenixSettings-20 | 377 | control | Btn: Starting… / Start | built | mock, off-screen run of the app, fake /val |
-| PhoenixSettings-21 | 380 | control | Btn: Clear / Cancel | missing | |
+| PhoenixSettings-21 | 380 | control | Btn: Clear / Cancel | built | mock; screen not seen yet |
 | PhoenixSettings-22 | 402 | control | PIN digit … | built | typed |
 | PhoenixSettings-23 | 450 | part | Row: Lightweight mode · Keeps SexyVal out of the game’s way. Live, overlay, account switching and your store never wait. | built | mock in Wine; screen not seen yet |
 | PhoenixSettings-24 | 480 | heading | What lightweight mode changes | built | mock in Wine; screen not seen yet |
@@ -772,11 +772,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | Method | Status | Tested |
 | --- | --- | --- |
-| getState / onState | missing | account and store part only |
+| getState / onState | built | as events of their own (session, live, players) |
 | onToast | built | mock, off-screen run of the app |
 | onNav | built | Back through every screen; in Wine |
 | getShop / refreshShop / onShop | built | mock, off-screen run of the app |
-| getSettings / setSettings | missing | the keys in use only |
+| getSettings / setSettings | built | every key in the table below except settingsVersion |
 | getDebug | built | unit tests; mock |
 | isMock / mockSetPhase | built | AV_MOCK; buttons in Settings › General |
 | rpc | missing | see the requests below |
@@ -834,7 +834,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc mastery:agent | core/app.ts:687 | built | mock |
 | rpc mastery:get | core/app.ts:675 | built | mock |
 | rpc mastery:refresh | core/app.ts:681 | built | mock |
-| rpc mmr:chip | core/app.ts:885 | missing |  |
+| rpc mmr:chip | core/app.ts:885 | built | mock |
 | rpc mmr:get | core/app.ts:882 | built | mock |
 | rpc mmr:team | core/app.ts:886 | built | mock |
 | rpc mock:is | main/main.ts:638 | built | mock, off-screen run of the app |
@@ -854,7 +854,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc owned:get | core/app.ts:622 | built | mock, off-screen run of the app |
 | rpc owned:refresh | core/app.ts:623 | built | mock, off-screen run of the app |
 | rpc party:action | core/app.ts:773 | built | mock |
-| rpc party:configs | core/app.ts:781 | missing |  |
+| rpc party:configs | core/app.ts:781 | built | no screen of SexyVal on Windows asks for it; the queues come with the party |
 | rpc party:get | core/app.ts:772 | built | mock |
 | rpc perf:form | core/app.ts:888 | built | mock |
 | rpc perf:match | core/app.ts:887 | built | mock |
@@ -865,7 +865,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc profile:known | core/app.ts:852 | built | mock |
 | rpc profile:match | core/app.ts:871 | built | mock |
 | rpc profile:more | core/app.ts:857 | built | mock |
-| rpc profile:peaks | core/app.ts:873 | missing |  |
+| rpc profile:peaks | core/app.ts:873 | built | mock |
 | rpc profile:viewing | core/app.ts:793 | missing |  |
 | rpc progress:activate | core/app.ts:771 | built | mock |
 | rpc progress:future | core/app.ts:770 | built | mock |
@@ -889,7 +889,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc spending:preview | core/app.ts:907 | built | mock |
 | rpc spending:refunded | core/app.ts:904 | built | mock |
 | rpc spending:remove | core/app.ts:903 | built | mock |
-| rpc state:get | core/app.ts:1006 | missing | the account and store part only |
+| rpc state:get | core/app.ts:1006 | built | the model is the state |
 | rpc store:bundles | core/app.ts:633 | built | mock |
 | rpc store:history | core/app.ts:634 | built | mock |
 | rpc stretch:monitors | main/main.ts:561 | built | unit tests; reads the real displays |
@@ -914,14 +914,14 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc vault:restore | core/app.ts:940 | built | unit tests; mock |
 | rpc vault:snapshot | core/app.ts:923 | built | unit tests; mock |
 | rpc vault:status | core/app.ts:922 | built | unit tests; mock |
-| rpc warehouse:export | core/app.ts:699 | missing |  |
-| rpc warehouse:get | core/app.ts:693 | missing |  |
+| rpc warehouse:export | core/app.ts:699 | built | mock |
+| rpc warehouse:get | core/app.ts:693 | built | mock |
 | rpc warp:install | main/main.ts:650 | built | unit tests, pretend PC |
 | rpc warp:set | main/main.ts:649 | built | unit tests, pretend PC |
 | rpc warp:status | main/main.ts:648 | built | unit tests, pretend PC |
-| rpc wishlist:get | core/app.ts:635 | missing |  |
-| rpc wishlist:info | core/app.ts:636 | missing |  |
-| rpc wishlist:toggle | core/app.ts:706 | missing |  |
+| rpc wishlist:get | core/app.ts:635 | built | mock |
+| rpc wishlist:info | core/app.ts:636 | built | mock |
+| rpc wishlist:toggle | core/app.ts:706 | built | mock |
 
 ## Events
 
@@ -936,17 +936,17 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | event prices | price map | built | mock, off-screen run of the app |
 | event quiet | lightweight mode on or off | built | mock |
 | event resume | go back to where you were after an update | built | unit test; in Wine |
-| event spending | purchases | missing |  |
+| event spending | purchases | built | mock |
 | event update | update state | built | fake update server |
 | event val | web store state | built | mock, off-screen run of the app |
 | event warp | WARP state | built | mock |
-| event wishlist | watch list | missing |  |
+| event wishlist | watch list | built | mock |
 | event cache:expired | saved copy too old | missing |  |
 | event mmr-team | team MMR part | missing |  |
 | event profile-late | late Career part | missing |  |
 | event profile-page | Career page | missing |  |
 | event profile-part | Career part | missing |  |
-| event store-archive | a store or bundle was saved | missing |  |
+| event store-archive | a store or bundle was saved | built | mock |
 | event vault-tip | backup reminder | built | mock |
 
 ## Settings
@@ -963,23 +963,23 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting liveWatch | Android only |  |
 | setting dataSaver | built | switch in Settings |
 | setting cacheVideos | built | switch in Settings |
-| setting videoCacheMaxMb | missing |  |
+| setting videoCacheMaxMb | built | read once, into the one limit for the whole cache |
 | setting cacheLimitMb | built | menu in Settings |
 | setting hoverPreviews | built | switch in Settings |
 | setting soundOn | built | not listened to |
 | setting appIcon | built | mock; tray icon never seen |
 | setting platformType | built | mock |
 | setting window | built | in Wine; two monitors never tried |
-| setting overlayEnabled | missing |  |
+| setting overlayEnabled | built | mock |
 | setting overlayPosition | built | overlay sample |
 | setting overlayScale | built | overlay sample |
-| setting overlayDisplay | missing |  |
-| setting overlayMatchFound | missing |  |
-| setting overlayRanks | missing |  |
-| setting overlayTab | missing |  |
+| setting overlayDisplay | built | mock; two displays never tried |
+| setting overlayMatchFound | built | mock |
+| setting overlayRanks | built | mock |
+| setting overlayTab | built | simulated; the key itself is never read on the mock |
 | setting henrikKey | built | mock |
-| setting liveDensity | missing |  |
-| setting mmrView | missing |  |
+| setting liveDensity | built | mock |
+| setting mmrView | built | mock |
 | setting autoUpdate | built | mock |
 | setting accountMode | built | mock, off-screen run of the app |
 | setting stretchEnabled | built | unit tests |
@@ -1015,15 +1015,15 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file content-names.json | built | unit tests; mock |
 | file first-seen.json | built | mock |
 | file rank-cache.json | missing |  |
-| file encounters-v1.json | missing |  |
+| file encounters-v1.json | built | mock |
 | file last5-index.json | missing |  |
 | file last5-summaries-v1.json | missing |  |
 | file last-account.json | built | shown while nobody is signed in |
 | file last-version.txt | built | unit test |
 | file resume.json | built | unit test, SexyVal’s own file |
-| file calibration.json | missing |  |
-| file snapshots.json | missing |  |
-| file observations.json | missing |  |
+| file calibration.json | built | nothing to keep: SexyVal only deletes what an old version left |
+| file snapshots.json | built | nothing to keep: SexyVal only deletes what an old version left |
+| file observations.json | built | nothing to keep: SexyVal only deletes what an old version left |
 | file friend-watch.json | built | mock |
 | file lineups.json | built | mock |
 | file loadout-presets.json | built | mock |
@@ -1038,9 +1038,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | Job | Source | Status | Tested |
 | --- | --- | --- | --- |
-| Connection check every 5 s | core/loop.ts, main/riot/events.ts | built | polls; the Riot Client’s own events are not used yet |
+| Connection check every 5 s | core/loop.ts, main/riot/events.ts | built | mock; the Riot Client’s events wake it at once |
 | Live loop (menus, queue, agent select, match) | core/loop.ts | built | mock |
-| Riot Client WebSocket events | main/riot/events.ts | missing |  |
+| Riot Client WebSocket events | main/riot/events.ts | built | unit tests; the mock’s socket |
 | Silent sign-in about every 50 min, three-strikes rule | main/auth/accounts.ts:174 | built | unit and end-to-end tests with a fake clock |
 | Store refresh at the daily reset, retry after 60 s | core/services/shop.ts:332-412 | built | simpler schedule than the original |
 | Stores of the other saved accounts | core/services/storeSync.ts:111 | built | mock |
@@ -1057,8 +1057,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Lightweight mode while Valorant runs | main/services/perf.ts:21 | built | background work waits; the overlay window and polling part comes with Settings › Performance |
 | Stretch watcher and restore | main/services/stretch.ts | built | unit tests; dry run only |
 | Boost journal and restore | main/services/system.ts | built | unit tests; dry run only |
-| Match-found and agent-select overlay | main/overlay.ts | missing | the panel itself is built and tested; nothing triggers it yet |
-| Ranks overlay, Tab hold | main/rosterOverlay.ts, main/tabHold.ts | missing |  |
+| Match-found and agent-select overlay | main/overlay.ts | built | mock; never seen over the game |
+| Ranks overlay, Tab hold | main/rosterOverlay.ts, main/tabHold.ts | built | mock, Tab simulated; never seen over the game |
 | Request limiter (4 at a time, 429 back-off) | core/riot | built | mock |
 | Single instance, launch hidden at login, closeToTray | main/main.ts:239-300 | built | in Wine; launching at login waits for the owner’s yes |
 | Quit waits for saves, at most 8 s | main/main.ts:776 | built | the display and Boost first, then the files |
@@ -1087,10 +1087,10 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Keys | Source | Status | Tested |
 | --- | --- | --- | --- |
 | Ctrl+1 … Ctrl+0: sidebar in order | App.tsx:398 | built | pressed: 1 and 3 |
-| Ctrl+K: jump to anything | App.tsx:204 | missing |  |
+| Ctrl+K: jump to anything | App.tsx:204 | built | mock |
 | Alt+Left: back | App.tsx:394 | built | mock |
 | Esc: closes the skin sheet, menus, dialogs | several | built | sheet and menus pressed; dialogs not yet |
-| Command palette: up, down, Enter | CommandPalette.tsx:83 | missing |  |
+| Command palette: up, down, Enter | CommandPalette.tsx:83 | built | mock |
 | Video: Space or K, left, right, M | VideoPlayer.tsx | built | Space pressed |
 | PIN boxes: digits, Backspace | PhoenixSettings.tsx:420 | built | arrow keys between boxes not needed: one field |
 | Replays: Space, left, right, Esc | Replays.tsx:253 | built | mock |

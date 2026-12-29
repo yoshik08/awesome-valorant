@@ -24,6 +24,10 @@ Worked on Linux. **The app also runs there under Wine** (`tools/linux/`: `setup.
 | The window remembers its place and size; Back goes through every screen, to the same tab and position; the app opens on Live as SexyVal does | yes | in Wine; position on two monitors never tried |
 | Price source: your HenrikDev key and its store offers, names for skins valorant-api.com doesn't know yet, the wiki's prices read again for each game version | yes | unit tests; no key, a refused one, a good one and a brand-new bundle on the mock in Wine. **Screen not seen yet**. The real HenrikDev and the wiki were never asked |
 | Your match history grows by itself: a minute and a half after a match and every quarter of an hour, once Valorant is closed | yes | on the mock |
+| "Instant updates": the Riot Client's own event socket wakes the Live screen; polling stays underneath | yes | frame tests; connected to the mock's socket. The real Riot Client was never asked |
+| Live: "Estimated MMR" in an opened row, "Enemy ranks" on a window from 1500 × 860, "Loadout and skins" | yes | unit tests; on the mock in Wine. **Not seen yet** |
+| Skin videos in full screen (button or F, Esc leaves), the big play button while Data saver holds a clip back | yes | unit test only: videos don't play in Wine. **Not seen yet** |
+| A click on a name copies it on every screen; Collection says how old a saved copy is; "Clear" after a phone wasn't added | yes | on the mock. **Not seen yet** |
 
 **The Windows job is green** since 5be6545: format, lint and 275 tests on a real Windows machine; one test is skipped there because it needs that day's lists from valorant-api.com (`tools/record-catalog.mjs`), as it always said.
 
