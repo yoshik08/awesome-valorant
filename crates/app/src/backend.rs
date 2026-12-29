@@ -126,6 +126,8 @@ pub enum Event {
     Update,
     /// Time for the tip about a backup.
     VaultTip,
+    /// The Riot Client's event socket connected or dropped.
+    Instant,
     /// A Windows notification.
     Tell(String, String),
     Toast(Level, SharedString),
@@ -331,6 +333,11 @@ pub struct Backend {
     live_changed: Arc<tokio::sync::Notify>,
     /// A match ended and isn't in your history yet.
     new_match: AtomicBool,
+    pub riot_events: Arc<sv_core::riot::RiotEvents>,
+    /// An event says the game moved on: look now.
+    moved: Arc<tokio::sync::Notify>,
+    /// For the event socket, which isn't a plain request.
+    net: Arc<Net>,
 }
 
 impl Backend {
@@ -438,7 +445,7 @@ impl Backend {
         let clips = Clips::new(
             ClipOptions {
                 dir: d.join("videos"),
-                cdn: net,
+                cdn: net.clone(),
                 saving: Box::new(move || saving.bool("cacheVideos", false) && !saving.bool("dataSaver", false)),
                 background: Box::new(move || !is_lite(&lite, &game, &out_of_the_way)),
                 max_bytes: Box::new(move || budget(max.cache_limit_mb(), Area::Videos)),
@@ -559,6 +566,9 @@ impl Backend {
             career,
             live_changed,
             new_match: AtomicBool::new(false),
+            riot_events: Default::default(),
+            moved: Default::default(),
+            net,
         });
         let me = Arc::downgrade(&b);
         _ = b.settings.changed.set(Box::new(move |key| {
@@ -870,6 +880,17 @@ impl Backend {
         });
     }
 
+    /// Listens to the Riot Client, so a popped queue shows at once.
+    fn keep_events(self: &Arc<Self>) {
+        let (socket, moved, net, file, b) = (self.riot_events.clone(), self.moved.clone(), self.net.clone(), self.session.client_file().to_owned(), Arc::downgrade(self));
+        let told = move || {
+            if let Some(b) = b.upgrade() {
+                b.say(Event::Instant);
+            }
+        };
+        self.rt.spawn(async move { socket.run(&file, &net, || moved.notify_one(), told).await });
+    }
+
     /// Follows the game: menus, queue, agent select, match.
     fn keep_live(self: &Arc<Self>) {
         let b = Arc::downgrade(self);
@@ -908,10 +929,21 @@ impl Backend {
                 b.say(Event::Live(Box::new(view), b.live.me().map(Box::new)));
                 let until = tokio::time::Instant::now() + Duration::from_millis(next);
                 // Names and ranks arrive in bursts: one redraw for each burst.
-                while tokio::time::timeout_at(until, changed.notified()).await.is_ok() {
-                    tokio::time::sleep(Duration::from_millis(80)).await;
-                    b.say(Event::Live(Box::new(b.live.view()), b.live.me().map(Box::new)));
-                    b.say(Event::Players);
+                loop {
+                    tokio::select! {
+                        () = tokio::time::sleep_until(until) => break,
+                        () = b.moved.notified() => {
+                            // Events come in bursts: one look for each.
+                            tokio::time::sleep(Duration::from_millis(120)).await;
+                            _ = tokio::time::timeout(Duration::ZERO, b.moved.notified()).await;
+                            break;
+                        }
+                        () = changed.notified() => {
+                            tokio::time::sleep(Duration::from_millis(80)).await;
+                            b.say(Event::Live(Box::new(b.live.view()), b.live.me().map(Box::new)));
+                            b.say(Event::Players);
+                        }
+                    }
                 }
             }
         });
@@ -1525,6 +1557,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
     backend.keep_catalog();
     backend.keep_index();
     backend.keep_live();
+    backend.keep_events();
     backend.keep_others();
     backend.keep_friends();
     backend.keep_history();
@@ -1579,7 +1612,7 @@ impl Model {
             }
             Event::Archive(b, d) => (self.bundles, self.days) = (Arc::new(b), Arc::new(d)),
             Event::Spending => self.spending += 1,
-            Event::Pc | Event::Network | Event::Update => {}
+            Event::Pc | Event::Network | Event::Update | Event::Instant => {}
             Event::Lite(on) => {
                 self.lite = on;
                 cx.set_reduce_motion(on);

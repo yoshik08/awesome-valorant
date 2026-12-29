@@ -1,8 +1,10 @@
 //! `core/riot/`: the Riot Client on this PC, whose tokens to use, and the calls the ported screens need.
 
+mod events;
 mod local;
 mod session;
 
+pub use events::RiotEvents;
 pub use local::{Lockfile, SessionInfo, parse_lockfile, parse_shooter_log, parse_valorant_session};
 pub use session::{AccountMode, Session, SessionOptions, SessionState, Waiting};
 

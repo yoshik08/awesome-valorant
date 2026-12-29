@@ -10,6 +10,7 @@ use gpui_kit::*;
 use serde_json::{Value, json};
 use std::time::Instant;
 use sv_shared::connection::TokenSource;
+use sv_shared::health::Events;
 
 /// The setting's value, the icon's name, its square and its mark.
 pub const ICONS: [(&str, &str, u32, u32); 4] =
@@ -18,6 +19,14 @@ pub const ICONS: [(&str, &str, u32, u32); 4] =
 const PHASES: [(&str, &str); 7] = [("auto", "auto"), ("offline", "Client closed"), ("noval", "Valorant closed"), ("idle", "idle"), ("queue", "queue"), ("pregame", "pregame"), ("ingame", "ingame")];
 
 const QUEUES: [(&str, &str); 6] = [("competitive", "Competitive"), ("all", "All queues"), ("unrated", "Unrated"), ("swiftplay", "Swiftplay"), ("deathmatch", "Deathmatch"), ("premier", "Premier")];
+
+fn instant(state: Events) -> &'static str {
+    match state {
+        Events::Connected => "Connected",
+        Events::Connecting => "Connecting…",
+        Events::Off => "Off (polling)",
+    }
+}
 
 fn fact(k: &'static str, v: Option<String>) -> AnyElement {
     div()
@@ -184,6 +193,7 @@ impl Settings {
         div().child(heading("Riot connection")).child(rows([
             fact("Riot Client", yes(s.riot_client_up, "Running", "Not running")),
             fact("Valorant", yes(s.valorant_running, "Running", "Closed")),
+            fact("Instant updates", Some(instant(m.backend.riot_events.state()).into())),
             fact("Token source", Some(source)),
             fact("Region", s.region.zip(s.shard).map(|(r, s)| format!("{r} / {s}"))),
             fact("Game version", s.version),

@@ -24,6 +24,7 @@ pub mod mmr;
 pub mod net_route;
 pub mod offers;
 pub mod overlay;
+pub mod phase_events;
 pub mod plain_error;
 pub mod pricing;
 pub mod progression;

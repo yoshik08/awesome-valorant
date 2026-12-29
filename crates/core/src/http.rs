@@ -106,6 +106,8 @@ pub struct Net {
     internet: reqwest::Client,
     internet_no_redirects: reqwest::Client,
     riot_client: reqwest::Client,
+    /// The Riot Client's event socket: an upgrade needs HTTP/1.
+    socket: reqwest::Client,
     /// Skin clips: no total time limit, only one on silence.
     clips: reqwest::Client,
 }
@@ -118,8 +120,14 @@ impl Net {
             internet_no_redirects: base().redirect(Policy::none()).build()?,
             // Never follows a redirect either: that would take the "no checks" client off this PC.
             riot_client: base().no_proxy().danger_accept_invalid_certs(true).redirect(Policy::none()).build()?,
+            socket: base().no_proxy().danger_accept_invalid_certs(true).redirect(Policy::none()).http1_only().build()?,
             clips: base().read_timeout(Duration::from_secs(30)).build()?,
         })
+    }
+
+    /// A request to upgrade, for the Riot Client on this PC only (the mock speaks plain `http`).
+    pub fn local_upgrade(&self, url: &str) -> Option<reqwest::RequestBuilder> {
+        is_this_pc(url).then(|| self.socket.get(url))
     }
 
     fn client_for(&self, r: &Request) -> &reqwest::Client {
@@ -135,7 +143,11 @@ impl Net {
 
 /// Exactly `https://127.0.0.1`: the only place a self-signed certificate is accepted.
 fn is_local_riot_client(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.host() == Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST)))
+    url.starts_with("https:") && is_this_pc(url)
+}
+
+fn is_this_pc(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host() == Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST)))
 }
 
 /// Everything through a proxy on this PC, names included, with a connection of its own that is closed afterwards.

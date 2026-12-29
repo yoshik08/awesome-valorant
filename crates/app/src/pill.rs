@@ -69,7 +69,7 @@ pub fn health(m: &Model) -> Report {
         source: s.map(|s| s.source),
         conn,
         message: m.trouble.as_ref().map(ToString::to_string),
-        events: None,
+        events: Some(m.backend.riot_events.state()),
         accounts: m.accounts.iter().map(|a| (format!("{}#{}", a.name.as_deref().unwrap_or("?"), a.tag.as_deref().unwrap_or("?")), a.status)).collect(),
         accounts_read_only: m.backend.accounts.storage_read_only(),
         pinned: pinned(&m.backend) && m.source() == TokenSource::SignIn,
