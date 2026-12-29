@@ -17,9 +17,12 @@ mod missions;
 mod mmr;
 mod modal;
 mod motion;
+mod overlays;
+mod palette;
 mod party;
 mod past;
 mod pictures;
+mod pill;
 mod player;
 mod preview;
 mod replays;
@@ -157,7 +160,8 @@ fn main() {
         Theme::change(ThemeMode::Dark, None, cx);
         assets::load_fonts(cx);
         cx.set_quit_mode(QuitMode::Explicit);
-        backend::init(config, cx);
+        let model = backend::init(config, cx);
+        overlays::start(model, cx);
         cx.on_app_quit(move |_| {
             tray.remove();
             async {}

@@ -9,7 +9,7 @@ use futures::future::join_all;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
-use sv_shared::live::{Known, Live, Phase, Raw, Row, newest, party_of, view};
+use sv_shared::live::{Known, Live, Phase, Raw, Row, newest, party_of, progress_of, view};
 
 const LIST_FRESH: i64 = 10 * 60_000;
 const LIST_RETRY: i64 = 10_000;
@@ -136,6 +136,9 @@ impl LiveService {
                     self.players.forget(&me);
                 }
             }
+            if phase != Phase::InGame {
+                (s.known.loading, s.known.rounds) = (None, 0);
+            }
             if !in_match {
                 s.known.parties.clear();
                 s.presence_at = 0;
@@ -180,9 +183,14 @@ impl LiveService {
         let Some(j) = self.session.presences().await else { return };
         let decode = |s: &str| base64::engine::general_purpose::STANDARD.decode(s).ok();
         let parties = j["presences"].as_array().into_iter().flatten().filter_map(|p| party_of(p, decode)).collect();
+        let me = self.session.snapshot().puuid;
+        let mine = j["presences"].as_array().into_iter().flatten().find(|p| p["product"] == "valorant" && me.is_some() && p["puuid"].as_str() == me.as_deref()).and_then(|p| progress_of(p, decode));
         let mut s = self.state();
         if s.generation == generation {
             s.known.parties = parties;
+            if let Some((loading, rounds)) = mine {
+                (s.known.loading, s.known.rounds) = (loading, rounds);
+            }
         }
     }
 

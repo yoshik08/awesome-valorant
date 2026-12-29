@@ -1,5 +1,5 @@
 use crate::draw::{Artist, Drawn};
-use crate::{Monitor, Panel, Place, Position};
+use crate::{Monitor, Panel, Place, Position, Ranks, Scene};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -20,7 +20,7 @@ const DROP: f32 = 4.0;
 const WAKE: u32 = WM_APP + 1;
 
 enum Command {
-    Show(Panel, Place),
+    Show(Scene, Place),
     Hide,
     Quit,
 }
@@ -73,7 +73,12 @@ impl Overlay {
     }
 
     pub fn show(&self, panel: Panel, place: Place) {
-        self.send(Command::Show(panel, place));
+        self.send(Command::Show(Scene::Map(panel), place));
+    }
+
+    /// Goes where the canvas says on the chosen monitor; `At` moves the canvas itself (tests).
+    pub fn show_ranks(&self, ranks: Ranks, place: Place) {
+        self.send(Command::Show(Scene::Ranks(ranks), place));
     }
 
     pub fn hide(&self) {
@@ -139,7 +144,7 @@ struct Window {
 }
 
 struct Shown {
-    panel: Panel,
+    scene: Scene,
     place: Place,
     drawn: Drawn,
     at: (i32, i32),
@@ -188,14 +193,14 @@ impl Window {
                 match last {
                     Some(Command::Quit) => break,
                     Some(Command::Hide) => self.hide(&mut shown),
-                    Some(Command::Show(panel, place)) => {
-                        if !shown.as_ref().is_some_and(|s| s.panel == panel && s.place == place) {
-                            self.show(&mut shown, panel, place);
+                    Some(Command::Show(scene, place)) => {
+                        if !shown.as_ref().is_some_and(|s| s.scene == scene && s.place == place) {
+                            self.show(&mut shown, scene, place);
                         }
                     }
                     None if msg.wParam.0 == 1 => {
                         if let Some(s) = shown.take() {
-                            self.show_now(&mut shown, s.panel, s.place);
+                            self.show_now(&mut shown, s.scene, s.place);
                         }
                     }
                     None => {}
@@ -208,34 +213,50 @@ impl Window {
         _ = unsafe { DestroyWindow(self.hwnd) };
     }
 
-    fn compose(&self, panel: Panel, place: Place) -> Result<Shown> {
+    fn compose(&self, scene: Scene, place: Place) -> Result<Shown> {
         let all = monitors();
         let m = all.iter().find(|m| Some(&m.device) == place.monitor.as_ref()).or_else(|| all.iter().find(|m| m.primary)).or(all.first());
         let (bounds, scale) = m.map_or(((0, 0, 1920, 1080), 1.0), |m| (m.bounds, m.scale));
-        let drawn = self.artist.draw(&panel, place.size, scale)?;
-        let margin = (MARGIN * scale).round() as i32;
-        let (left, top, right, _) = bounds;
-        let at = match place.position {
-            Position::TopCenter => (left + (right - left - drawn.width) / 2, top + margin),
-            Position::TopLeft => (left + margin, top + margin),
-            Position::TopRight => (right - margin - drawn.width, top + margin),
-            Position::At(x, y) => (x, y),
+        let (left, top, right, bottom) = bounds;
+        let (drawn, at, scale) = match &scene {
+            Scene::Map(panel) => {
+                let drawn = self.artist.draw(panel, place.size, scale)?;
+                let margin = (MARGIN * scale).round() as i32;
+                let at = match place.position {
+                    Position::TopCenter => (left + (right - left - drawn.width) / 2, top + margin),
+                    Position::TopLeft => (left + margin, top + margin),
+                    Position::TopRight => (right - margin - drawn.width, top + margin),
+                    Position::At(x, y) => (x, y),
+                };
+                (drawn, at, scale)
+            }
+            // The canvas is measured in the monitor's own pixels: Valorant ignores Windows' scaling.
+            Scene::Ranks(r) => {
+                let (w, h) = ((right - left) as f32, (bottom - top) as f32);
+                let fit = (w / 1920.0).min(h / 1080.0);
+                let (x, y) = match place.position {
+                    Position::At(x, y) => (x, y),
+                    _ => (left + ((w - 1920.0 * fit) / 2.0).round() as i32, top + ((h - 1080.0 * fit) / 2.0).round() as i32),
+                };
+                let (drawn, from) = self.artist.draw_ranks(r, fit)?;
+                (drawn, (x + (r.place.0 * fit).round() as i32, y + (from * fit).round() as i32), fit)
+            }
         };
-        Ok(Shown { panel, place, drawn, at, scale })
+        Ok(Shown { scene, place, drawn, at, scale })
     }
 
     /// Shows a new panel; one that is already up changes in place, a first one fades and drops in.
-    fn show(&self, shown: &mut Option<Shown>, panel: Panel, place: Place) {
+    fn show(&self, shown: &mut Option<Shown>, scene: Scene, place: Place) {
         let appearing = shown.is_none();
-        self.show_now(shown, panel, place);
+        self.show_now(shown, scene, place);
         if let Some(s) = shown.as_ref().filter(|_| appearing) {
             self.fade(s, true);
         }
     }
 
-    fn show_now(&self, shown: &mut Option<Shown>, panel: Panel, place: Place) {
+    fn show_now(&self, shown: &mut Option<Shown>, scene: Scene, place: Place) {
         let appearing = shown.is_none() && !self.state.lock().unwrap().visible;
-        match self.compose(panel, place) {
+        match self.compose(scene, place) {
             Ok(s) => {
                 self.put(&s, if appearing { 0.0 } else { 1.0 });
                 // Topmost again on every show: a borderless game can take the top back after alt-tab.

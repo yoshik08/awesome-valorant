@@ -102,6 +102,8 @@ struct State {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionState {
     pub puuid: Option<String>,
+    /// Whoever is signed in to the Riot Client, on screen or not.
+    pub client: Option<String>,
     /// A saved sign-in's Riot ID; none for the Riot Client's account.
     pub label: Option<String>,
     pub source: TokenSource,
@@ -150,6 +152,7 @@ impl Session {
         let s = self.state();
         SessionState {
             puuid: s.active.as_ref().map(|a| a.subject.clone()),
+            client: s.local.as_ref().map(|a| a.subject.clone()),
             label: s.label.clone(),
             source: s.source.unwrap_or(TokenSource::None),
             riot_client_up: s.client_up,
@@ -251,6 +254,12 @@ impl Session {
             s.generation += 1;
             log::info!("account generation {}{}", s.generation, if s.active.is_some() { "" } else { " (signed out)" });
         }
+    }
+
+    /// `ensure`, and the Riot Client is asked now who is signed in.
+    pub async fn recheck(&self) -> Result<(), Waiting> {
+        self.state().checked_at = 0;
+        self.ensure().await
     }
 
     /// Tokens, region, shard and version. Valorant itself doesn't have to run.

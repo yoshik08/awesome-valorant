@@ -251,9 +251,11 @@ impl Row {
 pub struct MapInfo {
     pub name: String,
     pub splash: Option<String>,
+    /// The wide little picture of map lists.
+    pub list_icon: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct AgentSelect {
     pub id: String,
     pub map: Option<MapInfo>,
@@ -269,7 +271,7 @@ pub struct AgentSelect {
     pub side_verified: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Game {
     pub id: String,
     pub map: Option<MapInfo>,
@@ -279,6 +281,10 @@ pub struct Game {
     pub ffa: bool,
     pub mine: Vec<Row>,
     pub theirs: Vec<Row>,
+    /// Still on the loading screen, if your presence says.
+    pub loading: Option<bool>,
+    /// Rounds on the scoreboard, from your presence.
+    pub rounds: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -334,7 +340,7 @@ impl Names {
         let own = |v: &Value| v.as_str().map(str::to_owned);
         Self {
             agents: list(&browse["agents"]).iter().map(|a| (text(&a["id"]).into(), (text(&a["name"]).into(), own(&a["icon"])))).collect(),
-            maps: list(&browse["maps"]).iter().map(|m| (text(&m["id"]).into(), MapInfo { name: text(&m["name"]).into(), splash: own(&m["splash"]) })).collect(),
+            maps: list(&browse["maps"]).iter().map(|m| (text(&m["id"]).into(), MapInfo { name: text(&m["name"]).into(), splash: own(&m["splash"]), list_icon: m["uuid"].as_str().map(|u| format!("https://media.valorant-api.com/maps/{u}/listviewicon.png")) })).collect(),
             ranks: list(&browse["ranks"]).iter().map(|r| (whole(&r["tier"]), Rank { tier: whole(&r["tier"]), name: text(&r["name"]).into(), icon: own(&r["icon"]) })).collect(),
             seasons: list(&browse["seasons"])
                 .iter()
@@ -355,7 +361,7 @@ impl Names {
 
     pub fn map(&self, url: &str) -> Option<MapInfo> {
         // A map newer than the list: the last part of its address.
-        let last = || url.rsplit('/').find(|p| !p.is_empty()).map(|n| MapInfo { name: n.into(), splash: None });
+        let last = || url.rsplit('/').find(|p| !p.is_empty()).map(|n| MapInfo { name: n.into(), ..Default::default() });
         self.maps.get(url).cloned().or_else(last)
     }
 
@@ -483,6 +489,13 @@ pub fn party_of(presence: &Value, decode: impl Fn(&str) -> Option<Vec<u8>>) -> O
     let v: Value = serde_json::from_slice(&decode(presence["private"].as_str()?)?).ok()?;
     let id = v["partyId"].as_str().or(v["partyPresenceData"]["partyId"].as_str()).filter(|p| !p.is_empty())?;
     Some((who.into(), id.into()))
+}
+
+/// Your own presence during a match: still loading (if it says), and rounds played.
+pub fn progress_of(presence: &Value, decode: impl Fn(&str) -> Option<Vec<u8>>) -> Option<(Option<bool>, i64)> {
+    let v: Value = serde_json::from_slice(&decode(presence["private"].as_str()?)?).ok()?;
+    let score = |k: &str| number(&v["partyPresenceData"][k]).or_else(|| number(&v[k])).unwrap_or(0.0) as i64;
+    Some((crate::overlay::presence_loading(&v), score("partyOwnerMatchScoreAllyTeam") + score("partyOwnerMatchScoreEnemyTeam")))
 }
 
 /// Parties of two or more on one team, lettered per team in row order.
@@ -624,6 +637,9 @@ pub struct Known {
     pub no_name: HashSet<String>,
     pub ranks: HashMap<String, Ranks>,
     pub parties: HashMap<String, String>,
+    /// Your own presence: on the loading screen, and rounds played.
+    pub loading: Option<bool>,
+    pub rounds: i64,
     /// Everyone's newest match ids; empty: Riot has none, or didn't say.
     pub history: HashMap<String, Vec<String>>,
     /// `None`: Riot no longer has it.
@@ -700,7 +716,7 @@ pub fn view(raw: &Raw, me: &str, names: &Names, known: &Known) -> Live {
         // "HURM" is team deathmatch; its path holds no "Deathmatch".
         let ffa = mode.to_lowercase().contains("deathmatch") || (rows.len() > 10 && one_team);
         let (mine, theirs) = rows.into_iter().partition(|r| r.team == team);
-        return Live::InGame(Box::new(Game { id: text(&j["MatchID"]).into(), map: names.map(text(&j["MapID"])), mode: mode_name(mode), queue: queue_tag(queue), ffa, mine, theirs }));
+        return Live::InGame(Box::new(Game { id: text(&j["MatchID"]).into(), map: names.map(text(&j["MapID"])), mode: mode_name(mode), queue: queue_tag(queue), ffa, mine, theirs, loading: known.loading, rounds: known.rounds }));
     }
     match &raw.party {
         Some(p) if raw.phase() == Phase::Queue => {

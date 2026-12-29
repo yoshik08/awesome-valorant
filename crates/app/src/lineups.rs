@@ -123,6 +123,13 @@ impl Lineups {
         Self { model, shell, tab: 0, agents: Vec::new(), maps: Vec::new(), agent: 0, map: 0, side: 0, ability: None, library: Load::default(), layout: None, stars, only_stars: false, over: None, menu: None, mine, show_agent: None, show_map: None, draft: Lineup::default(), title, link, notes, scroll: Scroller::default(), _subs: subs }
     }
 
+    /// 0 the library, 1 your own.
+    pub fn pick(&mut self, tab: usize, cx: &mut Context<Self>) {
+        self.tab = tab;
+        self.scroll.jump(0.0);
+        cx.notify();
+    }
+
     pub fn show(&mut self, cx: &mut Context<Self>) {
         if !self.agents.is_empty() {
             return;

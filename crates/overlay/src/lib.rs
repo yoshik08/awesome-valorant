@@ -1,4 +1,5 @@
-//! `main/overlay.ts`: the agent-select panel with the map and your starting side.
+//! `main/overlay.ts` and `main/rosterOverlay.ts`: the agent-select panel with the map and your starting side, and the
+//! ranks beside Valorant's own cards and scoreboard.
 //!
 //! An ordinary layered window: no injection, no hooks, no memory reading, no screen capture. It never takes focus, lets
 //! every click through and has no taskbar entry. Windows can draw it over Valorant in Windowed or Windowed Fullscreen,
@@ -53,6 +54,51 @@ pub struct Place {
     pub position: Position,
     /// `\\.\DISPLAY1`; none = the primary display.
     pub monitor: Option<String>,
+}
+
+/// Everyone's ranks, placed on Valorant's 1920x1080 menu canvas.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ranks {
+    /// left, top, width on the canvas.
+    pub place: (f32, f32, f32),
+    pub row_height: f32,
+    pub groups: Vec<Group>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Group {
+    pub title: String,
+    /// Where its first row starts on the canvas; without one the groups follow each other.
+    pub top: Option<f32>,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Line {
+    pub name: String,
+    pub me: bool,
+    pub party: Option<char>,
+    pub agent: Option<Arc<Bitmap>>,
+    pub rank: Rank,
+    /// "40 RR"
+    pub rr: Option<String>,
+    pub peak: Rank,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Rank {
+    /// Not known yet: nothing is said.
+    #[default]
+    Blank,
+    /// "Unrated", "None", "Loading"
+    Words(String),
+    Is(String, Option<Arc<Bitmap>>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Scene {
+    Map(Panel),
+    Ranks(Ranks),
 }
 
 #[derive(Clone, Debug, PartialEq)]

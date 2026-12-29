@@ -11,7 +11,9 @@ use crate::mastery::MasteryScreen;
 use crate::match_sheet::MatchSheet;
 use crate::missions::Missions;
 use crate::mmr::MmrScreen;
+use crate::palette::{Palette, To};
 use crate::party::PartyScreen;
+use crate::pill::Pill;
 use crate::motion::{ease_out, entered, glide};
 use crate::pictures;
 use crate::replays::Replays;
@@ -24,7 +26,6 @@ use crate::ui::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
-use sv_shared::connection::TokenSource;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -101,6 +102,10 @@ pub struct Shell {
     /// A box over the screen; the skin sheet opens above it.
     pub over: Option<AnyView>,
     over_back: Option<FocusHandle>,
+    /// Ctrl+K, above everything.
+    pub palette: Option<Entity<Palette>>,
+    palette_back: Option<FocusHandle>,
+    pub pill: Entity<Pill>,
     /// Where you came from: screens, and whose Career.
     trail: Vec<(View, Option<String>)>,
     player: Option<String>,
@@ -140,13 +145,14 @@ impl Shell {
         let mastery = cx.new(|cx| MasteryScreen::new(model.clone(), cx));
         let party = cx.new(|cx| PartyScreen::new(model.clone(), window, cx));
         let hub = cx.new(|cx| Hub::new(model.clone(), me.clone(), window, cx));
-        let lineups = cx.new(|cx| Lineups::new(model.clone(), me, window, cx));
+        let lineups = cx.new(|cx| Lineups::new(model.clone(), me.clone(), window, cx));
+        let pill = cx.new(|cx| Pill::new(model.clone(), me, cx));
         let replays = cx.new(|cx| Replays::new(model.clone(), cx));
         let settings = cx.new(|cx| Settings::new(model.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
-        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, loadout, missions, mastery, party, hub, lineups, replays, match_sheet: None, over: None, over_back: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
+        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, loadout, missions, mastery, party, hub, lineups, replays, match_sheet: None, over: None, over_back: None, palette: None, palette_back: None, pill, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
     /// A screen picked in the sidebar: Career is yours there.
@@ -200,6 +206,56 @@ impl Shell {
         self.over = None;
         self.returned_to = self.over_back.take();
         self.give_focus_back(cx);
+    }
+
+    /// Ctrl+K, and again to close it.
+    pub fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            return self.close_palette(window, cx);
+        }
+        self.palette_back = window.focused(cx);
+        crate::preview::block(false, cx);
+        let (model, me) = (self.model.clone(), cx.weak_entity());
+        let p = cx.new(|cx| Palette::new(model, me, window, cx));
+        // In the same key press: what is typed right after it isn't lost.
+        p.update(cx, |p, cx| p.focus(window, cx));
+        self.palette = Some(p);
+        cx.notify();
+    }
+
+    pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.take().is_none() {
+            return;
+        }
+        crate::preview::block(self.sheet.is_some(), cx);
+        let back = self.palette_back.take().unwrap_or(self.focus.clone());
+        back.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Where a row of Ctrl+K leads.
+    pub fn jump(&mut self, to: To, window: &mut Window, cx: &mut Context<Self>) {
+        match to {
+            To::View(v) => self.go(v, cx),
+            To::Store(tab) => {
+                self.go(View::Store, cx);
+                self.store.update(cx, |s, cx| s.show(tab, window, cx));
+            }
+            To::Hub(tab) => {
+                self.go(View::Hub, cx);
+                self.hub.update(cx, |h, cx| h.pick(tab, cx));
+            }
+            To::MyLineups => {
+                self.go(View::Lineups, cx);
+                self.lineups.update(cx, |l, cx| l.pick(1, cx));
+            }
+            To::Settings(tab) => self.show_settings(tab, cx),
+        }
+    }
+
+    pub fn show_settings(&mut self, tab: usize, cx: &mut Context<Self>) {
+        self.settings.update(cx, |s, cx| s.show(tab, cx));
+        self.go(View::Settings, cx);
     }
 
     fn give_focus_back(&mut self, cx: &mut Context<Self>) {
@@ -263,9 +319,12 @@ impl Shell {
         self.give_focus_back(cx);
     }
 
-    fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         if k.key == "escape" {
+            if self.pill.update(cx, |p, cx| p.close(cx)) {
+                return;
+            }
             match self.view {
                 View::Collection => self.collection.update(cx, |c, cx| c.close_menu(cx)),
                 View::Loadout => self.loadout.update(cx, |l, cx| l.close(cx)),
@@ -282,6 +341,10 @@ impl Shell {
         if !k.modifiers.control || k.modifiers.alt {
             return;
         }
+        if k.key == "k" {
+            cx.stop_propagation();
+            return self.toggle_palette(window, cx);
+        }
         // Ctrl+1…0: the sidebar in order.
         let n = match k.key.as_str() {
             "0" => 9,
@@ -292,13 +355,14 @@ impl Shell {
         };
         if let Some(i) = GROUPS.iter().copied().flatten().nth(n) {
             cx.stop_propagation();
+            self.close_palette(window, cx);
             self.go(i.0, cx);
         }
     }
 
     fn sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let height = f32::from(window.viewport_size().height);
-        let row = ((height - 296.0) / 14.8).clamp(26.0, 38.0);
+        let row = ((height - 340.0) / 14.8).clamp(26.0, 38.0);
         // Where the highlight goes: rows are 1 px apart, groups 10.
         let (mut y, mut at) = (0.0, None);
         for g in GROUPS {
@@ -336,15 +400,6 @@ impl Shell {
         let groups: Vec<_> = GROUPS.iter().map(|g| div().flex().flex_col().gap(px(1.0)).children(g.iter().map(|i| item(i, cx)).collect::<Vec<_>>())).collect();
         let settings = item(&SETTINGS, cx).when(self.view == View::Settings, |d| d.bg(white(0.1)));
 
-        let m = self.model.read(cx);
-        let (color, head, sub) = if m.is_connected() {
-            let source = if m.backend.config.mock.is_some() { "Mock" } else if m.source() == TokenSource::SignIn { "Saved sign-in" } else { "Riot Client" };
-            (WIN, m.account_name().unwrap_or("Connected".into()), format!("{source} · {}", m.live.phase().label()))
-        } else if let Some(t) = &m.trouble {
-            (WARN, "Waiting for Riot".into(), t.to_string())
-        } else {
-            (FAINT, "Connecting".into(), "Start the Riot Client".into())
-        };
         let glyph = svg().data(br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18 12 6l7 12M8.6 14h6.8"/></svg>"##).size(px(14.0)).text_color(BLACK);
         div()
             .relative()
@@ -372,17 +427,30 @@ impl Shell {
                     .child(div().flex().size(px(22.0)).flex_none().items_center().justify_center().rounded(px(7.0)).bg(WHITE).child(glyph))
                     .child(div().t_title(16.0).whitespace_nowrap().text_color(INK).child("Awesome Valorant")),
             )
-            .child(div().relative().flex().flex_col().flex_1().gap(px(10.0)).when(at.is_some(), |d| d.child(div().absolute().left_0().top(px(hy)).w_full().h(px(row)).rounded(px(22.0)).bg(white(0.1)))).children(groups).child(div().mt_auto().child(settings)))
             .child(
                 div()
-                    .mt(px(12.0))
-                    .rounded(px(28.0))
+                    .id("search")
+                    .mb(px(12.0))
+                    .flex()
+                    .flex_none()
+                    .h(px(36.0))
+                    .w_full()
+                    .items_center()
+                    .gap(px(10.0))
+                    .rounded(px(18.0))
                     .bg(white(0.05))
-                    .px(px(14.0))
-                    .py(px(12.0))
-                    .child(div().flex().items_center().gap(px(8.0)).t_sm().medium().text_color(INK).child(dot(8.0, color)).child(div().min_w_0().truncate().child(head)))
-                    .child(div().mt(px(2.0)).pl(px(16.0)).truncate().t_xs().text_color(MUTED).child(sub)),
+                    .px(px(12.0))
+                    .t_sm()
+                    .text_color(MUTED)
+                    .hover(|s| s.bg(white(0.09)).text_color(INK))
+                    .tooltip(tooltip("Jump to anything (Ctrl+K)"))
+                    .child(icon("magnifying-glass-bold", 15.0, MUTED))
+                    .child(div().flex_1().child("Search"))
+                    .child(div().rounded(px(8.0)).bg(white(0.08)).px(px(6.0)).py(px(1.0)).t_2xs().text_color(FAINT).child("Ctrl K"))
+                    .on_click(cx.listener(|s, _, window, cx| s.toggle_palette(window, cx))),
             )
+            .child(div().relative().flex().flex_col().flex_1().gap(px(10.0)).when(at.is_some(), |d| d.child(div().absolute().left_0().top(px(hy)).w_full().h(px(row)).rounded(px(22.0)).bg(white(0.1)))).children(groups).child(div().mt_auto().child(settings)))
+            .child(div().mt(px(12.0)).child(self.pill.clone()))
     }
 
     fn title_bar(&self, window: &Window) -> impl IntoElement {
@@ -447,6 +515,40 @@ impl Shell {
     }
 }
 
+impl Shell {
+    /// Riot asked a saved account for a new login.
+    fn sign_in_needed(&self, label: String, cx: &mut Context<Self>) -> Div {
+        let (later, again) = (self.model.clone(), cx.entity());
+        let drop_it = |m: &Entity<Model>, cx: &mut App| m.update(cx, |m, cx| {
+            m.expired = None;
+            cx.notify();
+        });
+        div().absolute().size_full().occlude().flex().items_center().justify_center().bg(alpha(BLACK, 0.7)).child(
+            div()
+                .w(px(440.0))
+                .rounded(px(28.0))
+                .bg(SHEET)
+                .border_1()
+                .border_color(white(0.1))
+                .p(px(28.0))
+                .child(div().t_head(18.0).text_color(INK).child("Sign-in needed"))
+                .child(div().mt(px(8.0)).t_sm().text_color(MUTED).child(format!("Riot asked {label} to log in again. The account, its history and your settings are kept; only the login is needed.")))
+                .child(
+                    div()
+                        .mt(px(24.0))
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(btn("expired-later", "Later").tone(Tone::Ghost).on_click(move |_, cx| drop_it(&later, cx)))
+                        .child(btn("expired-again", "Sign in again").tone(Tone::Primary).on_click(move |_, cx| again.update(cx, |s, cx| {
+                            drop_it(&s.model.clone(), cx);
+                            s.show_settings(crate::settings::ACCOUNTS, cx);
+                        }))),
+                ),
+        )
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         pictures::tick(cx);
@@ -472,10 +574,17 @@ impl Render for Shell {
         };
         let bar = self.title_bar(window);
         let toasts = self.toasts(window, cx);
+        let expired = self.model.read(cx).expired.clone().map(|l| self.sign_in_needed(l, cx));
         div()
             .id("shell")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            // The mouse's own Back button.
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(|s, _, _, cx| {
+                if s.sheet.is_none() && s.over.is_none() && s.match_sheet.is_none() && s.palette.is_none() {
+                    s.back(cx);
+                }
+            }))
             .relative()
             .flex()
             .size_full()
@@ -488,6 +597,8 @@ impl Render for Shell {
             .children(self.match_sheet.clone())
             .children(self.over.clone())
             .children(self.sheet.clone())
+            .children(expired)
+            .children(self.palette.clone())
             .child(bar)
             .child(toasts)
     }

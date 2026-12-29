@@ -17,14 +17,19 @@ use sv_core::val_web_sync::{ServerRefresh, ValDevice, ValError, ValWebStatus};
 use sv_shared::cache::CACHE_LIMITS;
 use sv_shared::format::fmt_bytes;
 use sv_shared::connection::{AuthUrls, TokenSource};
-use sv_overlay::{Overlay, Panel, Place, Position, Side, Size};
+use sv_overlay::{Overlay, Panel, Side};
 use sv_shared::types::{AccountInfo, AccountStatus};
 
 const TABS: [&str; 9] = ["General", "Overlays", "Accounts", "Data & Recovery", "Network", "Performance", "Stretch", "Boost", "Diagnostics"];
 pub const GENERAL: usize = 0;
 pub const OVERLAYS: usize = 1;
 pub const ACCOUNTS: usize = 2;
+pub const DATA: usize = 3;
 pub const NETWORK: usize = 4;
+pub const PERFORMANCE: usize = 5;
+pub const STRETCH: usize = 6;
+pub const BOOST: usize = 7;
+pub const DIAGNOSTICS: usize = 8;
 
 const CONSENT: [&str; 5] = [
     "Awesome Valorant sends your Riot sign-in cookies (the ones that keep you signed in, never your password) to a server I run on Cloudflare.",
@@ -106,6 +111,9 @@ impl Settings {
         self.limits = None;
         if tab == GENERAL {
             self.read_cache(None, cx);
+        }
+        if tab == OVERLAYS {
+            cx.global::<crate::overlays::TheOverlays>().0.clone().update(cx, |o, cx| o.check_mode(cx));
         }
         cx.notify();
     }
@@ -374,25 +382,13 @@ impl Settings {
         cx.notify();
     }
 
-    fn place(&self, cx: &App) -> Place {
-        let s = &self.model.read(cx).backend.settings;
-        let position = match s.text("overlayPosition").as_deref() {
-            // Checks never draw on a real screen.
-            _ if std::env::var_os("AV_OFFSCREEN").is_some() => Position::At(-20_000, -20_000),
-            Some("top-left") => Position::TopLeft,
-            Some("top-right") => Position::TopRight,
-            _ => Position::TopCenter,
-        };
-        Place { size: if s.text("overlayScale").as_deref() == Some("small") { Size::Small } else { Size::Medium }, position, monitor: None }
-    }
-
     /// Shows a made-up match for five seconds, so the place and size can be judged without queueing.
     pub fn sample_overlay(&mut self, cx: &mut Context<Self>) {
         let overlay = match Overlay::new() {
             Ok(o) => o,
             Err(e) => return self.model.read(cx).backend.toast(Level::Error, format!("The overlay couldn’t open: {}", e.message())),
         };
-        overlay.show(Panel { map: Some("Split".into()), icon: None, side: Some(Side::Attack), found: false }, self.place(cx));
+        overlay.show(Panel { map: Some("Split".into()), icon: None, side: Some(Side::Attack), found: false }, crate::overlays::place(&self.model.read(cx).backend.settings));
         let gone = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             _ = this.update(cx, |s, _| s.overlay = None);
@@ -553,38 +549,73 @@ impl Settings {
             .child(div().flex_1().min_w_0().child(videos).child(wait))
     }
 
-    fn overlays(&self, cx: &mut Context<Self>) -> Div {
+    fn overlays(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         const PLACES: [(&str, &str); 3] = [("top-center", "Top center"), ("top-left", "Top left"), ("top-right", "Top right")];
         const SIZES: [(&str, &str); 2] = [("small", "Small"), ("medium", "Medium")];
         let s = self.model.read(cx).backend.settings.clone();
         let at = |list: &[(&str, &str)], key: &str, default: usize| s.text(key).and_then(|v| list.iter().position(|x| x.0 == v)).unwrap_or(default);
         let me = cx.entity();
-        let pick = |id: &'static str, list: &'static [(&'static str, &'static str)], key: &'static str, on: usize| {
+        // The panel on screen and the sample follow every change at once.
+        let set = |key: &'static str| {
             let (s, me) = (s.clone(), me.clone());
-            segmented(id, list.iter().map(|x| x.1), on, move |i, _, cx| {
-                s.set(key, json!(list[i].0));
+            move |v: serde_json::Value, cx: &mut App| {
+                s.set(key, v);
+                crate::overlays::refresh(cx);
                 me.update(cx, |s, cx| {
-                    let place = s.place(cx);
                     if let Some((o, _)) = &s.overlay {
-                        o.show(Panel { map: Some("Split".into()), icon: None, side: Some(Side::Attack), found: false }, place);
+                        o.show(Panel { map: Some("Split".into()), icon: None, side: Some(Side::Attack), found: false }, crate::overlays::place(&s.model.read(cx).backend.settings));
                     }
                     cx.notify();
                 });
-            })
-            .small()
+            }
+        };
+        let pick = |id: &'static str, list: &'static [(&'static str, &'static str)], key: &'static str, on: usize| {
+            let set = set(key);
+            segmented(id, list.iter().map(|x| x.1), on, move |i, _, cx| set(json!(list[i].0), cx)).small()
         };
         let place = pick("overlay-place", &PLACES, "overlayPosition", at(&PLACES, "overlayPosition", 0));
         let size = pick("overlay-size", &SIZES, "overlayScale", at(&SIZES, "overlayScale", 1));
+        let mut switch = |key: &'static str, label: &'static str, hint: &'static str, cx: &mut Context<Self>| {
+            let set = set(key);
+            toggle(key, s.bool(key, true), label, hint, window, cx, move |v, _, cx| set(json!(v), cx))
+        };
+        let full = cx.global::<crate::overlays::TheOverlays>().0.read(cx).mode == Some(sv_shared::overlay::DisplayMode::Fullscreen);
+        let warning = (full && s.bool("overlayEnabled", true)).then(|| {
+            div().flex().items_center().gap(px(10.0)).py(px(14.0)).t_sm().text_color(INK).child(dot(8.0, WARN)).child("Valorant is in Fullscreen. Switch Display Mode to Windowed Fullscreen to see the overlay.").into_any_element()
+        });
+        let map = switch("overlayEnabled", "Show map and side over the game", "Works with Valorant in Windowed or Windowed Fullscreen. Windows can’t draw anything over exclusive Fullscreen.", cx);
+        let found = switch("overlayMatchFound", "Match found", "Pop up the moment your queue finds a match, before the map is known.", cx);
+        let ranks = switch("overlayRanks", "Ranks in agent select and on the loading screen", "Your team’s ranks next to their cards in agent select, then the enemy team’s ranks and peaks under VS while the match loads.", cx);
+        let tab = switch("overlayTab", "Hold Tab for ranks", "While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. Awesome Valorant only checks whether Tab is held while Valorant is in front, and only during a match; the game still gets the key.", cx);
+        let monitors = sv_overlay::monitors();
+        let display = (monitors.len() > 1).then(|| {
+            let known = s.text("overlayDisplay");
+            let on = monitors.iter().position(|m| Some(&m.device) == known.as_ref()).map_or(0, |i| i + 1);
+            let names: Vec<String> = std::iter::once("Primary".to_owned()).chain(monitors.iter().enumerate().map(|(i, m)| format!("{} · {}×{}", i + 1, m.bounds.2 - m.bounds.0, m.bounds.3 - m.bounds.1))).collect();
+            let set = set("overlayDisplay");
+            let pick = segmented("overlay-display", names, on, move |i, _, cx| set(if i == 0 { json!(null) } else { json!(monitors[i - 1].device) }, cx)).small();
+            split(words("Display", "The one Valorant is on."), pick).into_any_element()
+        });
         let sample = me.clone();
-        div()
-            .max_w(px(820.0))
+        let foot = |t: &'static str| div().mt(px(10.0)).px(px(4.0)).t_xs().text_color(FAINT).child(t);
+        let first = [
+            warning,
+            Some(map),
+            Some(found),
+            Some(split(words("Position", "Where it sits on the screen."), place).into_any_element()),
+            Some(split(words("Size", "How big it is."), size).into_any_element()),
+            display,
+            Some(split(words("Sample", "Shows a made-up match for five seconds. Clicks go through it."), btn("sample", "Show").on_click(move |_, cx| sample.update(cx, |s, cx| s.sample_overlay(cx)))).into_any_element()),
+        ];
+        let map = div()
             .child(heading("Agent select overlay"))
-            .child(rows([
-                split(words("Position", "Where it sits on the screen Valorant is on."), place).into_any_element(),
-                split(words("Size", "How big it is."), size).into_any_element(),
-                split(words("Sample", "Shows a made-up match for five seconds. Clicks go through it."), btn("sample", "Show").on_click(move |_, cx| sample.update(cx, |s, cx| s.sample_overlay(cx)))).into_any_element(),
-            ]))
-            .child(div().mt(px(10.0)).px(px(4.0)).t_xs().text_color(FAINT).child("Not built yet: showing it by itself in agent select, the match-found panel, the display choice and the ranks overlays."))
+            .child(rows(first.into_iter().flatten()))
+            .child(foot("A small always-on-top window, nothing more: no injection, no memory reading, no screen capture. It never takes focus and clicks pass through it. It shows only the map and your starting side, only during agent select."));
+        let ranks = div()
+            .child(heading("Ranks overlay"))
+            .child(rows([ranks, tab]))
+            .child(foot("Ranks and peaks over the game, in the same kind of window as the map overlay. It uses the ranks already loaded for Live, and shows names because Valorant’s own rows can’t be matched to players."));
+        div().flex().items_start().gap(px(32.0)).child(div().flex_1().min_w_0().child(map)).child(div().flex_1().min_w_0().child(ranks))
     }
 
     fn web_store(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -872,7 +903,7 @@ impl Render for Settings {
         let me = cx.entity();
         let body = match self.tab {
             GENERAL => self.general(window, cx).into_any_element(),
-            OVERLAYS => self.overlays(cx).into_any_element(),
+            OVERLAYS => self.overlays(window, cx).into_any_element(),
             ACCOUNTS => self.accounts(cx).into_any_element(),
             NETWORK => self.web_store(window, cx).into_any_element(),
             t => not_built(TABS[t]).into_any_element(),

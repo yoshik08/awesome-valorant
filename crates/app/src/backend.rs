@@ -58,6 +58,8 @@ pub struct Config {
     pub val_base: Option<String>,
     /// Where Valorant keeps downloaded replays; mock runs have a folder of their own. Only read.
     pub demos: PathBuf,
+    /// Valorant's own settings folder. Only read.
+    pub valorant: PathBuf,
 }
 
 impl Config {
@@ -66,8 +68,9 @@ impl Config {
         let data = var("AWESOME_VALORANT_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(var("APPDATA").unwrap_or_default()).join("Awesome Valorant"));
         let local = |k: &str| var(k).filter(|u| u.starts_with("http://127.0.0.1:"));
         let mock = local("AV_MOCK");
-        let demos = if mock.is_some() { data.join("demos") } else { PathBuf::from(var("LOCALAPPDATA").unwrap_or_default()).join("VALORANT").join("Saved").join("Demos") };
-        Self { data, demos, mock, val_base: local("SEXYVAL_VAL_BASE") }
+        let game = if mock.is_some() { data.join("valorant") } else { PathBuf::from(var("LOCALAPPDATA").unwrap_or_default()).join("VALORANT").join("Saved") };
+        let demos = if mock.is_some() { data.join("demos") } else { game.join("Demos") };
+        Self { data, demos, valorant: game.join("Config"), mock, val_base: local("SEXYVAL_VAL_BASE") }
     }
 }
 
@@ -85,6 +88,8 @@ pub enum Event {
     /// A name or rank arrived for someone who isn't in the game.
     Players,
     Accounts,
+    /// This saved sign-in needs a new login.
+    Expired(String),
     Val,
     /// Every bundle and store seen so far.
     Archive(Vec<ArchivedBundle>, Vec<ShopDay>),
@@ -274,7 +279,7 @@ impl Backend {
             time: time.clone(),
             on_event: Box::new(move |e| {
                 match e {
-                    AccountEvent::Expired { label } => _ = say.unbounded_send(Event::Toast(Level::Warn, format!("{label}: Riot asked for a new login. Your account and its data are kept.").into())),
+                    AccountEvent::Expired { label } => _ = say.unbounded_send(Event::Expired(label)),
                     AccountEvent::SignedIn { puuid, .. } => {
                         if let Some(v) = to_val.get() {
                             v.on_reauth(&puuid);
@@ -998,6 +1003,8 @@ pub struct Model {
     pub session: Option<SessionState>,
     pub trouble: Option<SharedString>,
     pub accounts: Vec<AccountInfo>,
+    /// Who has to sign in again; asked once.
+    pub expired: Option<String>,
     pub val: ValWebStatus,
     pub toasts: Vec<Toast>,
     seen: HashMap<String, ObservedPrice>,
@@ -1038,6 +1045,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
         Model {
             seen: load_prices(&backend),
             accounts: backend.accounts.list(),
+            expired: None,
             val: backend.val.status(),
             catalog: Arc::default(),
             skin_at: Arc::default(),
@@ -1146,6 +1154,10 @@ impl Model {
                 self.me = me;
             }
             Event::Players => {}
+            Event::Expired(label) => {
+                self.backend.say(Event::Tell("Sign-in needed".into(), format!("Riot asked {label} to log in again. Your account and its data are kept.")));
+                self.expired = Some(label);
+            }
             Event::Accounts => self.accounts = self.backend.accounts.list(),
             Event::Val => self.val = self.backend.val.status(),
             Event::Toast(level, text) => return self.toast(level, text, cx),
@@ -1209,7 +1221,8 @@ impl Model {
             return self.last.as_ref()?.label.clone();
         }
         let saved = self.accounts.iter().find(|a| a.puuid.is_some() && a.puuid == s.puuid);
-        s.label.clone().or_else(|| Some(format!("{}#{}", saved?.name.as_deref()?, saved?.tag.as_deref().unwrap_or_default())))
+        let known = || self.backend.players.name(s.puuid.as_ref()?).map(|(n, t)| format!("{n}#{t}"));
+        s.label.clone().or_else(known).or_else(|| Some(format!("{}#{}", saved?.name.as_deref()?, saved?.tag.as_deref().unwrap_or_default())))
     }
 
     pub fn source(&self) -> TokenSource {

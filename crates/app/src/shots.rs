@@ -248,6 +248,11 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                         "general" => crate::settings::GENERAL,
                         "network" => crate::settings::NETWORK,
                         "overlays" => crate::settings::OVERLAYS,
+                        "data" => crate::settings::DATA,
+                        "performance" => crate::settings::PERFORMANCE,
+                        "stretch" => crate::settings::STRETCH,
+                        "boost" => crate::settings::BOOST,
+                        "diagnostics" => crate::settings::DIAGNOSTICS,
                         _ => crate::settings::ACCOUNTS,
                     }, cx));
                     s.go(View::Settings, cx);
@@ -391,6 +396,52 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         }
         "confirm" => shell.read(cx).settings.clone().update(cx, |s, cx| s.confirmed(cx)),
         "overlay" => shell.read(cx).settings.clone().update(cx, |s, cx| s.sample_overlay(cx)),
+        "palette" => {
+            if shell.read(cx).palette.is_none() {
+                shell.update(cx, |s, cx| s.toggle_palette(window, cx));
+            }
+            if let Some(p) = shell.read(cx).palette.clone() {
+                p.update(cx, |p, cx| match arg.split_once(' ') {
+                    Some(("step", n)) => p.step(n.parse().unwrap_or(1), cx),
+                    Some(("open", n)) => p.open(n.parse().unwrap_or(0), window, cx),
+                    _ => p.set(arg, window, cx),
+                });
+            }
+        }
+        "pill" => {
+            let pill = shell.read(cx).pill.clone();
+            pill.update(cx, |p, cx| match arg {
+                "accounts" => p.toggle(crate::pill::Open::Accounts, cx),
+                "health" => p.toggle(crate::pill::Open::Health, cx),
+                "check" => p.recheck(cx),
+                "follow" => p.switch(None, "the Riot Client account".into(), cx),
+                _ => {
+                    let id = p.first_account(cx);
+                    p.switch(id, "it".into(), cx);
+                }
+            });
+        }
+        "expired" => crate::backend::AppModel::global(cx).0.clone().update(cx, |m, cx| {
+            m.expired = Some(arg.into());
+            cx.notify();
+        }),
+        "tab" => cx.global::<crate::overlays::TheOverlays>().0.clone().update(cx, |o, cx| o.set_tab(arg == "on", cx)),
+        // What is over the game right now, saved as pictures.
+        "over" => {
+            let states = cx.global::<crate::overlays::TheOverlays>().0.read(cx).states();
+            for (s, name) in states.into_iter().zip(["map", "ranks"]) {
+                let Some(s) = s else {
+                    say(format!("over {arg}: {name} not made"));
+                    continue;
+                };
+                say(format!("over {arg}: {name} visible {} at {:?}", s.visible, s.bounds));
+                if let Some(b) = s.picture {
+                    let rgba = b.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+                    let file = std::path::Path::new(&std::env::var("AV_SHOTS").unwrap_or("scratch/shots".into())).join(format!("{arg}-{name}.png"));
+                    _ = image::RgbaImage::from_raw(b.width, b.height, rgba).map(|i| i.save(file));
+                }
+            }
+        }
         "overlay-state" => say(format!("overlay: {:?}", shell.read(cx).settings.read(cx).overlay_state().map(|s| (s.visible, s.bounds)))),
         "account" => {
             let m = crate::backend::AppModel::global(cx).0.read(cx);
