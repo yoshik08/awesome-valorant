@@ -29,6 +29,10 @@ pub struct MasteryScreen {
     tab: usize,
     sort: Sort,
     scroll: Scroller,
+    seen: u64,
+    /// Set while hidden too; taken up when next drawn.
+    stale: bool,
+    again: Task<()>,
     _sub: Subscription,
 }
 
@@ -105,6 +109,7 @@ impl MasteryScreen {
     pub fn new(model: Entity<Model>, cx: &mut Context<Self>) -> Self {
         let _sub = cx.observe(&model, |s: &mut Self, m, cx| {
             let m = m.read(cx);
+            s.stale |= std::mem::replace(&mut s.seen, m.mastery) != m.mastery;
             // Another account, or the same one just signed in.
             let ready = m.is_connected() && s.view.v.as_ref().is_some_and(|v| !v.live) && !s.view.busy && s.view.err.is_none();
             if s.owner.is_some() && (m.whose() != s.owner || ready) {
@@ -112,12 +117,13 @@ impl MasteryScreen {
             }
             cx.notify();
         });
+        let seen = model.read(cx).mastery;
         let sort = match model.read(cx).backend.settings.text("masterySort").as_deref() {
             Some("act") => Sort::Act,
             Some("name") => Sort::Name,
             _ => Sort::Lifetime,
         };
-        Self { model, owner: None, view: Load::default(), open: None, detail: Load::default(), tab: 0, sort, scroll: Scroller::default(), _sub }
+        Self { model, owner: None, view: Load::default(), open: None, detail: Load::default(), tab: 0, sort, scroll: Scroller::default(), seen, stale: false, again: Task::ready(()), _sub }
     }
 
     pub fn show(&mut self, cx: &mut Context<Self>) {
@@ -146,6 +152,26 @@ impl MasteryScreen {
                     r?;
                 }
                 Ok(())
+            },
+        );
+    }
+
+    /// The newly saved numbers take the old ones' place, with nothing shown as loading.
+    fn take_saved(&mut self, cx: &mut Context<Self>) {
+        let Some(who) = self.owner.clone() else { return };
+        let b = self.model.read(cx).backend.clone();
+        self.again = load::run(
+            b,
+            cx,
+            move |b, show| async move {
+                show(b.mastery.view(&who).await);
+                Ok(())
+            },
+            |s: &mut Self, r, cx| {
+                if let Ok(v) = r {
+                    s.view.v = Some(v);
+                    cx.notify();
+                }
             },
         );
     }
@@ -838,6 +864,9 @@ crate::shell::page!(MasteryScreen);
 
 impl Render for MasteryScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.stale) {
+            self.take_saved(cx);
+        }
         crate::pictures::screen_drawn(cx);
         self.scroll.follow(window, cx);
         let m = self.model.read(cx);

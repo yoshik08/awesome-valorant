@@ -116,6 +116,8 @@ pub enum Event {
     /// Every bundle and store seen so far.
     Archive(Vec<ArchivedBundle>, Vec<ShopDay>),
     Spending,
+    /// New mastery numbers are saved.
+    Mastery,
     /// Stretch or Boost did something.
     Pc,
     /// The store's way out, other accounts' stores, or WARP.
@@ -571,6 +573,7 @@ impl Backend {
             moved: Default::default(),
             net,
         });
+        sv_core::pc::startup::sync(b.settings.bool("launchAtStartup", true));
         let me = Arc::downgrade(&b);
         _ = b.settings.changed.set(Box::new(move |key| {
             let Some(b) = me.upgrade() else { return };
@@ -996,10 +999,11 @@ impl Backend {
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
             let Some(b) = b.upgrade() else { return };
-            if let Some(me) = b.session.snapshot().puuid
-                && let Err(e) = b.mastery.refresh(&me).await
-            {
-                log::warn!("mastery after a match: {e}");
+            if let Some(me) = b.session.snapshot().puuid {
+                match b.mastery.refresh(&me).await {
+                    Ok(()) => b.say(Event::Mastery),
+                    Err(e) => log::warn!("mastery after a match: {e}"),
+                }
             }
         });
     }
@@ -1461,6 +1465,8 @@ pub struct Model {
     pub watch: Arc<std::collections::HashSet<String>>,
     /// Goes up when purchases changed.
     pub spending: u64,
+    /// Goes up when a match added to the saved mastery.
+    pub mastery: u64,
     pub live: Arc<Live>,
     pub me: Option<Box<Row>>,
     /// Whose saved store and collection are shown while nobody is signed in.
@@ -1531,6 +1537,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             days: Arc::default(),
             watch: Arc::default(),
             spending: 0,
+            mastery: 0,
             live: Arc::default(),
             me: None,
             last: None,
@@ -1617,6 +1624,7 @@ impl Model {
             }
             Event::Archive(b, d) => (self.bundles, self.days) = (Arc::new(b), Arc::new(d)),
             Event::Spending => self.spending += 1,
+            Event::Mastery => self.mastery += 1,
             Event::Pc | Event::Network | Event::Update | Event::Instant => {}
             Event::Lite(on) => {
                 self.lite = on;
