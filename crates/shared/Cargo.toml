@@ -16,3 +16,6 @@ url.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+flate2 = "1.2.0"
