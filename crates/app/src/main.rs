@@ -7,6 +7,7 @@ mod collection;
 mod motion;
 mod pictures;
 mod player;
+mod preview;
 mod settings;
 mod sheet;
 mod shell;

@@ -132,6 +132,7 @@ impl Scroller {
             self.last = None;
             return;
         }
+        crate::preview::scrolled(cx.entity_id(), cx);
         let next = self.top() + gap * (1.0 - (-dt.as_secs_f32() / FOLLOW).exp());
         self.handle.set_offset(point(px(0.0), px(-next)));
         window.request_animation_frame();

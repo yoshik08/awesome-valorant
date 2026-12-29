@@ -134,6 +134,26 @@ impl Frame {
         }
     }
 
+    /// Centred and large enough to fill the box, cut to its rounded corners.
+    pub fn cover(&self, room: Bounds<Pixels>, radius: Pixels, window: &mut Window) {
+        let scale = window.scale_factor();
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let r = (f32::from(room.size.width) * scale / w).max(f32::from(room.size.height) * scale / h);
+        let c = room.center();
+        let (left, top) = ((f32::from(c.x) * scale - w * r / 2.0).round(), (f32::from(c.y) * scale - h * r / 2.0).round());
+        let edge = |from: f32, v: u32| px((from + v as f32 * r).round() / scale);
+        for (x, y, image) in &self.pieces {
+            let s = image.size(0);
+            let whole = Bounds::from_corners(point(edge(left, *x), edge(top, *y)), point(edge(left, x + s.width.0 as u32), edge(top, y + s.height.0 as u32)));
+            let seen = whole.intersect(&room);
+            // Only the pieces in the card's corners are rounded, and only there.
+            let (l, t, rt, b) = (seen.left() <= room.left(), seen.top() <= room.top(), seen.right() >= room.right(), seen.bottom() >= room.bottom());
+            let at = |on: bool| if on { radius } else { px(0.0) };
+            let corners = Corners { top_left: at(l && t), top_right: at(rt && t), bottom_left: at(l && b), bottom_right: at(rt && b) };
+            _ = window.paint_image(seen, whole, corners, image.clone(), 0, false);
+        }
+    }
+
     pub fn drop_from(&self, cx: &mut App) {
         for (.., image) in &self.pieces {
             cx.drop_image(image.clone(), None);

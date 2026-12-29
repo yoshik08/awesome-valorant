@@ -121,11 +121,12 @@ impl Shell {
         let settings = cx.new(|cx| Settings::new(model.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify())];
+        let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
         Self { model, view: View::Store, since: Instant::now(), store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
     pub fn go(&mut self, v: View, cx: &mut Context<Self>) {
+        crate::preview::block(false, cx);
         self.sheet = None;
         if self.view != v {
             self.view = v;
@@ -135,6 +136,7 @@ impl Shell {
     }
 
     pub fn open_skin(&mut self, open: OpenSkin, window: &mut Window, cx: &mut Context<Self>) {
+        crate::preview::block(true, cx);
         self.returned_to = window.focused(cx);
         let (model, me) = (self.model.clone(), cx.weak_entity());
         self.sheet = Some(cx.new(|cx| Sheet::new(model, me, open, window, cx)));
@@ -143,6 +145,7 @@ impl Shell {
 
     /// Closes at once: the player and its connection go with it.
     pub fn close_skin(&mut self, cx: &mut Context<Self>) {
+        crate::preview::block(false, cx);
         self.sheet = None;
         let back = self.returned_to.take().unwrap_or(self.focus.clone());
         let window = self.window;

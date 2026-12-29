@@ -225,6 +225,11 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
             let open = OpenSkin { skin: k.id.clone(), ctx: SkinContext::default() };
             s.open_skin(open, window, cx);
         }),
+        "preview" => say(format!("preview {arg}: {}", crate::preview::state(cx))),
+        "wheel" => {
+            let at = window.mouse_position();
+            window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: at, delta: ScrollDelta::Lines(point(0.0, -arg.parse().unwrap_or(3.0))), ..Default::default() }), cx);
+        }
         "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),
         "release-video" => sv_media::release_device(),

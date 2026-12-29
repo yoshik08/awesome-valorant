@@ -413,6 +413,7 @@ impl Collection {
             watched: false,
             discount: None,
             price: price_tag(m.prices.get(&s.id), 13.0).into_any_element(),
+            clips: sv_shared::collection::level_videos(s),
             on_open: Some(click(move |w, cx| _ = shell.update(cx, |s, cx| s.open_skin(OpenSkin { skin: skin.clone(), ctx: SkinContext::default() }, w, cx)))),
         }
         .into_any_element()
@@ -559,6 +560,7 @@ impl Render for Collection {
                 .min_h_0()
                 .child(div().id("grid").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().min_h_full().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                     if s.scroll.wheel(e) {
+                        crate::preview::scrolled(cx.entity_id(), cx);
                         cx.stop_propagation();
                         cx.notify();
                     }

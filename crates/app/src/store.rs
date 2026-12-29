@@ -103,6 +103,7 @@ impl Store {
             watched: false,
             discount: i.discount_percent.filter(|_| sale),
             price: price.into_any_element(),
+            clips: skin.map(sv_shared::collection::level_videos).unwrap_or_default(),
             on_open: i.skin_id.clone().map(|skin| {
                 let shell = self.shell.clone();
                 click(move |w, cx| _ = shell.update(cx, |s, cx| s.open_skin(OpenSkin { skin: skin.clone(), ctx: ctx.clone() }, w, cx)))
@@ -270,6 +271,7 @@ impl Render for Store {
             .size_full()
             .child(div().id("store").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                 if s.scroll.wheel(e) {
+                    crate::preview::scrolled(cx.entity_id(), cx);
                     cx.stop_propagation();
                     cx.notify();
                 }

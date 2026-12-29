@@ -3,6 +3,7 @@
 
 use crate::motion::glide;
 use crate::pictures::Look;
+use crate::preview::{self, Card};
 use crate::theme::white;
 use crate::theme::*;
 use crate::ui::{Click, art, glow, icon, owned_mark};
@@ -22,6 +23,8 @@ pub struct Tile {
     pub watched: bool,
     pub discount: Option<i64>,
     pub price: AnyElement,
+    /// Clips to play while the pointer is on it, best first.
+    pub clips: Vec<String>,
     pub on_open: Option<Click>,
 }
 
@@ -37,6 +40,10 @@ impl RenderOnce for Tile {
         let caption = if stacked { CAPTION + 20.0 } else { CAPTION };
         let (w, h) = (self.width.floor(), (self.height - caption).floor());
         let (aw, ah) = ((w * 0.86).floor(), (h * 0.7).floor());
+        let scale = window.scale_factor();
+        let card = Card { id: self.id.clone(), clips: self.clips, size: (w * scale, h * scale), view: window.current_view() };
+        let clip = preview::layer(&self.id, cx);
+        let (pointed, id) = (card.clone(), self.id.clone());
         let picture = art(&self.art, aw, ah, Look::Render, 0.0, 1.0 + 0.045 * t, 4.0 * t, window, cx);
         let light = glow(w, h, SURFACE, self.color, false, 22.0, window, cx);
         let words = div().min_w_0().flex_1().child(div().truncate().t_base().semibold().text_color(INK).child(self.name)).child(div().mt(px(1.0)).truncate().t_xs().text_color(MUTED).child(self.sub));
@@ -50,7 +57,8 @@ impl RenderOnce for Tile {
                 hovered.update(cx, |h, cx| {
                     *h = *now;
                     cx.notify();
-                })
+                });
+                if *now { preview::enter(pointed.clone(), cx) } else { preview::leave(&id, cx) }
             })
             .child(
                 div()
@@ -61,6 +69,8 @@ impl RenderOnce for Tile {
                     .overflow_hidden()
                     .child(light)
                     .child(div().absolute().left(px((w * 0.07).floor())).top(px((h * 0.1).floor())).w(px(aw)).h(px(ah)).children(picture))
+                    .children(clip)
+                    .child(preview::watcher(card))
                     .child(div().absolute().size_full().rounded(px(22.0)).border_1().border_color(white(0.06 + 0.1 * t)))
                     .child(
                         div()
