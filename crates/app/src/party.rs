@@ -174,7 +174,7 @@ impl PartyScreen {
                                     .t_sm()
                                     .medium()
                                     .child(match name {
-                                        Some((n, t)) => div().flex().min_w_0().truncate().text_color(INK).child(n).child(div().text_color(FAINT).child(format!("#{t}"))),
+                                        Some(n) => div().flex().min_w_0().text_color(INK).child(crate::career::riot_id(("member-name", i), Some(&n), "", &self.model)),
                                         None => div().text_color(MUTED).child("Name unavailable"),
                                     })
                                     .when(x.is_owner, |d| d.child(div().t_2xs().semibold().text_color(WARN).child("Owner")))

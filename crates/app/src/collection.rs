@@ -494,7 +494,7 @@ impl Collection {
                     .px(px(16.0))
                     .pb(px(14.0))
                     .child(div().flex_1().min_w_0().truncate().t_sm().medium().text_color(INK).child(i.name))
-                    .when(i.anim.is_some(), |d| d.child(icon("sparkle-fill", 13.0, FAINT)))
+                    .when(i.anim.is_some(), |d| d.child(div().id("anim").flex_none().child(icon("sparkle-fill", 13.0, FAINT)).tooltip(tooltip("Animated"))))
                     .when(mine, |d| d.child(owned_mark(20.0))),
             )
             .into_any_element()
@@ -519,6 +519,9 @@ impl Render for Collection {
             (_, true, false) => div().child("Checking what you own…"),
             _ => div(),
         };
+        // A copy from the last quarter of an hour is simply the answer, unless asking again failed.
+        let now = m.backend.time.wall_ms();
+        let saved = m.owned.as_ref().map(|o| o.at).filter(|&at| at > 0 && (now - at >= 15 * 60_000 || error.is_some()));
         let [n] = glide(("owned-count", self.tab), [l.owned as f32], 700, window, cx);
         let me = cx.entity();
         let header = div()
@@ -532,7 +535,12 @@ impl Render for Collection {
                     .items_end()
                     .justify_between()
                     .gap(px(32.0))
-                    .child(div().child(div().t_page(win.width).text_color(INK).child(TITLES[self.tab])).child(div().mt(px(6.0)).h(px(20.0)).t_sm().text_color(MUTED).child(under)))
+                    .child(
+                        div()
+                            .child(div().t_page(win.width).text_color(INK).child(TITLES[self.tab]))
+                            .children(saved.map(|at| saved_note(at, now)))
+                            .child(div().mt(px(6.0)).h(px(20.0)).t_sm().text_color(MUTED).child(under)),
+                    )
                     .when(known, |d| {
                         d.child(
                             div()

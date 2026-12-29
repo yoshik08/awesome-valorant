@@ -424,7 +424,12 @@ impl Settings {
                             .gap(px(8.0))
                             .t_base()
                             .text_color(INK)
-                            .child(div().flex().child(name).child(div().text_color(FAINT).child(format!("#{}", a.tag.clone().unwrap_or_default()))))
+                            .child(crate::career::riot_id(
+                                SharedString::from(format!("account-name-{}", a.id)),
+                                a.name.clone().map(|n| (n, a.tag.clone().unwrap_or_default())).as_ref(),
+                                "Account",
+                                &self.model,
+                            ))
                             .when(is_shown, |d| d.child(badge("Showing", true)))
                             .when(!is_shown && a.active, |d| d.child(badge("Active", false))),
                     )
@@ -952,6 +957,7 @@ impl Settings {
             }
             other => {
                 let ended = other.as_ref().and_then(|d| d.ended.clone());
+                let (clear, me) = (ended.is_some(), me.clone());
                 let id = st.label.as_ref().map(|l| format!(" ({l})")).unwrap_or_default();
                 let boxes = (0..4).map(|i| {
                     let c = self.pin.chars().nth(i).map(|c| c.to_string()).unwrap_or_default();
@@ -1006,7 +1012,11 @@ impl Settings {
                                     .children(boxes),
                             )
                             .child(start)
-                            .child(btn("cancel", "Cancel").tone(Tone::Ghost).on_click(close)),
+                            // After an ended try the same button only takes its message away.
+                            .child(match clear {
+                                true => btn("clear", "Clear").tone(Tone::Ghost).on_click(move |_, cx| me.update(cx, |s, cx| s.val(async |v| Ok(v.cancel_device().await), cx, |_, _, _| {}))),
+                                false => btn("cancel", "Cancel").tone(Tone::Ghost).on_click(close),
+                            }),
                     )
             }
         }

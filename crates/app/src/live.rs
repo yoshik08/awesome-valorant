@@ -690,13 +690,23 @@ impl LiveScreen {
             .mx_auto()
             .px(px(side))
             .pt(px(24.0))
-            .child(div().mb(px(32.0)).flex().items_end().justify_between().gap(px(32.0)).child(div().t_page(window.viewport_size().width).text_color(INK).child(name)).child(
-                div().max_w(px(320.0)).text_right().t_sm().text_color(MUTED).child(if q.is_some() {
-                    "Searching for a match."
-                } else {
-                    "You are in the menus. Agent select and live matches show up here on their own."
-                }),
-            ))
+            .child(
+                div()
+                    .mb(px(32.0))
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .gap(px(32.0))
+                    .child(div().t_page(window.viewport_size().width).text_color(INK).child(match &me.name {
+                        Some(n) => crate::career::riot_id("live-me", Some(n), "", &self.model),
+                        None => name.into_any_element(),
+                    }))
+                    .child(div().max_w(px(320.0)).text_right().t_sm().text_color(MUTED).child(if q.is_some() {
+                        "Searching for a match."
+                    } else {
+                        "You are in the menus. Agent select and live matches show up here on their own."
+                    })),
+            )
             .children(q.map(|q| Self::queue(q, now)))
             .child(
                 div().flex().items_start().gap(px(20.0)).child(past).child(

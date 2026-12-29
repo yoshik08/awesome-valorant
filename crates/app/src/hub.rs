@@ -59,8 +59,8 @@ fn field(i: &Entity<InputState>, w: f32) -> Div {
     div().flex().w(px(w)).h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
 }
 
-fn riot_id(name: &str, tag: &str) -> Div {
-    div().flex().min_w_0().truncate().text_color(INK).child(name.to_owned()).when(!tag.is_empty(), |d| d.child(div().text_color(FAINT).child(format!("#{tag}"))))
+fn riot_id(id: impl Into<ElementId>, name: &str, tag: &str, model: &Entity<Model>) -> Div {
+    div().flex().min_w_0().text_color(INK).child(crate::career::riot_id(id, Some(&(name.to_owned(), tag.to_owned())), "", model))
 }
 
 impl Hub {
@@ -339,7 +339,15 @@ impl Hub {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(div().flex().items_center().gap(px(8.0)).t_sm().child(riot_id(&f.name, &f.tag)).children(f.note.as_ref().map(|n| div().t_xs().text_color(FAINT).child(format!("“{n}”")))))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .t_sm()
+                            .child(riot_id(ElementId::Name(format!("friend-{}", f.puuid).into()), &f.name, &f.tag, &self.model))
+                            .children(f.note.as_ref().map(|n| div().t_xs().text_color(FAINT).child(format!("“{n}”")))),
+                    )
                     .child(div().truncate().t_xs().tabular().text_color(MUTED).child(line)),
             )
             .children(rank)
@@ -397,7 +405,7 @@ impl Hub {
                         .py(px(12.0))
                         .t_sm()
                         .hover(|s| s.bg(white(0.04)))
-                        .child(riot_id(&f.name, &f.tag))
+                        .child(riot_id(ElementId::Name(format!("kept-{}", f.puuid).into()), &f.name, &f.tag, &self.model))
                         .on_click(self.open_player(f.puuid.clone()))
                 })
                 .collect();
@@ -462,7 +470,7 @@ impl Hub {
                     .py(px(10.0))
                     .t_sm()
                     .child(div().t_2xs().semibold().text_color(if r.incoming { WIN } else { MUTED }).child(if r.incoming { "In" } else { "Out" }))
-                    .child(div().flex_1().min_w_0().child(riot_id(&r.name, &r.tag)));
+                    .child(div().flex_1().min_w_0().child(riot_id(ElementId::Name(format!("ask-{}", r.puuid).into()), &r.name, &r.tag, &self.model)));
                 if r.incoming {
                     d.child(div().t_2xs().text_color(FAINT).child("accept in the client"))
                 } else {
@@ -603,7 +611,11 @@ impl Hub {
                     .t_sm()
                     .child(div().w(px(56.0)).t_num(15.0).text_color(MUTED).child(format!("#{}", p.rank)))
                     .child(picture)
-                    .child(div().flex_1().min_w_0().child(if p.anonymized { div().text_color(FAINT).child(p.name.clone()) } else { riot_id(&p.name, &p.tag) }))
+                    .child(div().flex_1().min_w_0().child(if p.anonymized {
+                        div().text_color(FAINT).child(p.name.clone())
+                    } else {
+                        riot_id(("place-name", p.rank as usize), &p.name, &p.tag, &self.model)
+                    }))
                     .child(div().w(px(130.0)).child(rank))
                     .child(div().w(px(80.0)).text_right().tabular().text_color(INK).child(format!("{} RR", p.rr)))
                     .child(div().w(px(64.0)).text_right().tabular().text_color(MUTED).child(format!("{} W", p.wins)))

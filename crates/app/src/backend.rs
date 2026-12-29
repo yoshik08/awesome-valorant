@@ -147,6 +147,9 @@ pub struct Owned {
     /// Every copy of each buddy level: one copy fits one weapon.
     #[serde(default)]
     pub copies: HashMap<String, Vec<String>>,
+    /// When Riot said so, so an old saved copy can say its age.
+    #[serde(default)]
+    pub at: i64,
 }
 
 /// `settings.json`. Keys this version doesn't use are kept as they are.
@@ -1303,7 +1306,7 @@ impl Backend {
         if self.session.generation() != generation {
             return false;
         }
-        let mut o = Owned::default();
+        let mut o = Owned { at: self.time.wall_ms(), ..Default::default() };
         let mut failed = 0;
         for ((t, kind), res) in TYPES.into_iter().zip(got) {
             let Ok(json) = res else {
