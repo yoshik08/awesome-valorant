@@ -130,6 +130,7 @@ fn open(mock: &Mock, val_base: &str, linked: bool) -> App {
 
         override_glz: None,
         http: http.clone(),
+        store_http: http.clone(),
         time: time.clone(),
         accounts: Some(accounts.clone()),
         mode: Box::new(|| AccountMode::Follow),
@@ -168,8 +169,24 @@ async fn until(what: &str, mut ok: impl FnMut() -> bool) {
     panic!("never happened: {what}");
 }
 
+/// Everything in the folder at one moment. A file being saved right then is renamed between the listing and the reading:
+/// then it looks again, so nothing is left out.
 fn every_file(dir: &Path) -> Vec<Vec<u8>> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten().flat_map(|e| if e.path().is_dir() { every_file(&e.path()) } else { vec![std::fs::read(e.path()).unwrap()] }).collect()
+    fn look(dir: &Path) -> std::io::Result<Vec<Vec<u8>>> {
+        let mut all = Vec::new();
+        for e in std::fs::read_dir(dir)? {
+            let p = e?.path();
+            if p.is_dir() { all.extend(look(&p)?) } else { all.push(std::fs::read(&p)?) }
+        }
+        Ok(all)
+    }
+    for _ in 0..50 {
+        if let Ok(all) = look(dir) {
+            return all;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    look(dir).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

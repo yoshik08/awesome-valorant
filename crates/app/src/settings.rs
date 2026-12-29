@@ -70,6 +70,8 @@ pub struct Settings {
     limits: Option<Instant>,
     pub recovery: Entity<crate::recovery::Recovery>,
     pub pc: Entity<crate::pc_settings::PcSettings>,
+    pub net: Entity<crate::network::Network>,
+    perf: Entity<crate::performance::Performance>,
     /// Only there while a sample is on screen.
     overlay: Option<(Overlay, Task<()>)>,
     _subs: [Subscription; 1],
@@ -108,10 +110,14 @@ impl Settings {
         let subs = [cx.observe(&model, |_, _, cx| cx.notify())];
         let recovery = cx.new(|_| crate::recovery::Recovery::new(model.clone()));
         let pc = cx.new(|cx| crate::pc_settings::PcSettings::new(model.clone(), window, cx));
+        let net = cx.new(|cx| crate::network::Network::new(model.clone(), window, cx));
+        let perf = cx.new(|cx| crate::performance::Performance::new(model.clone(), cx));
         Self {
             model,
             recovery,
             pc,
+            net,
+            perf,
             tab: GENERAL,
             scroll: Scroller::default(),
             busy: false,
@@ -143,6 +149,10 @@ impl Settings {
         if tab == DATA {
             self.recovery.update(cx, |r, cx| r.read(cx));
         }
+        self.perf.update(cx, |p, cx| if tab == PERFORMANCE { p.show(cx) } else { p.hide() });
+        if tab == NETWORK {
+            self.net.update(cx, |n, cx| n.show(cx));
+        }
         if matches!(tab, STRETCH | BOOST) {
             self.pc.update(cx, |p, cx| p.show(tab == BOOST, cx));
         }
@@ -150,6 +160,11 @@ impl Settings {
             cx.global::<crate::overlays::TheOverlays>().0.clone().update(cx, |o, cx| o.check_mode(cx));
         }
         cx.notify();
+    }
+
+    /// Another screen came up.
+    pub fn hide(&mut self, cx: &mut Context<Self>) {
+        self.perf.update(cx, |p, _| p.hide());
     }
 
     /// Escape: whatever is open over the page.
@@ -1050,7 +1065,8 @@ impl Render for Settings {
             DATA => self.recovery.clone().into_any_element(),
             STRETCH | BOOST => self.pc.clone().into_any_element(),
             ACCOUNTS => self.accounts(cx).into_any_element(),
-            NETWORK => self.web_store(window, cx).into_any_element(),
+            NETWORK => div().flex().flex_col().gap(px(24.0)).child(self.net.clone()).child(self.web_store(window, cx)).into_any_element(),
+            PERFORMANCE => self.perf.clone().into_any_element(),
             t => not_built(TABS[t]).into_any_element(),
         };
         let page = div()

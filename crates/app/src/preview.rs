@@ -139,9 +139,9 @@ fn begin(cx: &mut App) {
     p.timer = None;
     let Some(card) = p.under.clone().filter(|_| !p.blocked) else { return };
     let m = AppModel::global(cx).0.read(cx);
-    let wanted = m.backend.settings.bool("hoverPreviews", true) && !m.backend.settings.bool("dataSaver", false) && m.backend.settings.text("perfMode").as_deref() != Some("always");
+    let wanted = m.backend.settings.bool("hoverPreviews", true) && !m.backend.settings.bool("dataSaver", false);
     // While Valorant runs, only in the window in use (the checks' off-screen one counts): with the game in front nothing is decoded here.
-    let busy = m.session.as_ref().is_some_and(|s| s.valorant_running) && cx.active_window().is_none() && !crate::is_off_screen();
+    let busy = (m.lite || m.session.as_ref().is_some_and(|s| s.valorant_running)) && cx.active_window().is_none() && !crate::is_off_screen();
     if !wanted || busy || card.clips.is_empty() {
         return;
     }

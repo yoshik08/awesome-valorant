@@ -138,26 +138,34 @@ pub struct Segmented {
     options: Vec<SharedString>,
     selected: usize,
     small: bool,
+    tiny: bool,
     on_change: Rc<dyn Fn(usize, &mut Window, &mut App)>,
 }
 
 pub fn segmented(id: impl Into<ElementId>, options: impl IntoIterator<Item = impl Into<SharedString>>, selected: usize, on_change: impl Fn(usize, &mut Window, &mut App) + 'static) -> Segmented {
-    Segmented { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected, small: false, on_change: Rc::new(on_change) }
+    Segmented { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected, small: false, tiny: false, on_change: Rc::new(on_change) }
 }
 
 impl Segmented {
     pub fn small(self) -> Self {
         Self { small: true, ..self }
     }
+    /// For the sidebar.
+    pub fn tiny(self) -> Self {
+        Self { tiny: true, ..self }
+    }
 }
 
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        const PAD: f32 = 14.0;
-        let widths: Vec<f32> = self.options.iter().map(|o| (text_width(o, 13.0, window) + PAD * 2.0).ceil()).collect();
+        let (pad, letters, h) = match (self.tiny, self.small) {
+            (true, _) => (10.0, 12.0, 28.0),
+            (_, true) => (14.0, 13.0, 32.0),
+            _ => (14.0, 13.0, 36.0),
+        };
+        let widths: Vec<f32> = self.options.iter().map(|o| (text_width(o, letters, window) + pad * 2.0).ceil()).collect();
         let x: f32 = widths.iter().take(self.selected).sum();
         let [x, w] = glide((self.id.clone(), "thumb"), [x, widths.get(self.selected).copied().unwrap_or_default()], 320, window, cx);
-        let h = if self.small { 32.0 } else { 36.0 };
         let group = self.id.clone();
         div()
             .id(self.id)
@@ -178,7 +186,7 @@ impl RenderOnce for Segmented {
                     .w(px(widths[i]))
                     .items_center()
                     .justify_center()
-                    .t_sm()
+                    .body(letters, 18.0)
                     .medium()
                     .whitespace_nowrap()
                     .text_color(if on { INK } else { MUTED })

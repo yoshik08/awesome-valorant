@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 645 built, 172 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 671 built, 146 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -196,9 +196,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| warp-1 | 71 | control | Btn: Install Cloudflare WARP | missing | |
-| warp-2 | 77 | control | Btn: Retry | missing | |
-| warp-3 | 84 | control | Segmented: | missing | |
+| warp-1 | 71 | control | Btn: Install Cloudflare WARP | built | pretend WARP; never installed for real |
+| warp-2 | 77 | control | Btn: Retry | built | unit tests |
+| warp-3 | 84 | control | Segmented: | built | pretend WARP; never switched for real |
 
 ### screens/Collection
 
@@ -465,14 +465,14 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| PhoenixSettings-1 | 50 | part | Row: Store connection · No proxy entered below, so store requests go direct. / Applies to store and wallet requests only. Sign-in and live game data always go direct. | missing | |
-| PhoenixSettings-2 | 51 | control | Segmented: | missing | |
-| PhoenixSettings-3 | 66 | control | socks5://127.0.0.1:40000 | missing | |
-| PhoenixSettings-4 | 67 | control | Btn: Test | missing | |
-| PhoenixSettings-5 | 82 | control | Btn: Use WARP’s proxy | missing | |
-| PhoenixSettings-6 | 101 | heading | Sync status | missing | |
-| PhoenixSettings-7 | 102 | control | Btn: Sync now | missing | |
-| PhoenixSettings-8 | 143 | state | Note: A failed sync never signs an account out or clears its store: the last good store stays on screen with the time it was fetched, and the next rotation tries again. U | missing | |
+| PhoenixSettings-1 | 50 | part | Row: Store connection · No proxy entered below, so store requests go direct. / Applies to store and wallet requests only. Sign-in and live game data always go direct. | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-2 | 51 | control | Segmented: | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-3 | 66 | control | socks5://127.0.0.1:40000 | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-4 | 67 | control | Btn: Test | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-5 | 82 | control | Btn: Use WARP’s proxy | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-6 | 101 | heading | Sync status | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-7 | 102 | control | Btn: Sync now | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-8 | 143 | state | Note: A failed sync never signs an account out or clears its store: the last good store stays on screen with the time it was fetched, and the next rotation tries again. U | built | mock in Wine; screen not seen yet |
 | PhoenixSettings-9 | 219 | heading | Web store | built | mock, off-screen run of the app |
 | PhoenixSettings-10 | 221 | control | Toggle: Show my store at yoshik.xyz/val | built | mock, off-screen run of the app, fake /val |
 | PhoenixSettings-11 | 234 | control | (icon or computed) | built | mock, off-screen run of the app, fake /val |
@@ -487,9 +487,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | PhoenixSettings-20 | 377 | control | Btn: Starting… / Start | built | mock, off-screen run of the app, fake /val |
 | PhoenixSettings-21 | 380 | control | Btn: Clear / Cancel | missing | |
 | PhoenixSettings-22 | 402 | control | PIN digit … | built | typed |
-| PhoenixSettings-23 | 450 | part | Row: Lightweight mode · Keeps SexyVal out of the game’s way. Live, overlay, account switching and your store never wait. | missing | |
-| PhoenixSettings-24 | 480 | heading | What lightweight mode changes | missing | |
-| PhoenixSettings-25 | 490 | state | ErrorNote: Loading… | missing | |
+| PhoenixSettings-23 | 450 | part | Row: Lightweight mode · Keeps SexyVal out of the game’s way. Live, overlay, account switching and your store never wait. | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-24 | 480 | heading | What lightweight mode changes | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-25 | 490 | state | ErrorNote: Loading… | built | mock in Wine; screen not seen yet |
 
 ### screens/Profiles
 
@@ -839,9 +839,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc mmr:team | core/app.ts:886 | built | mock |
 | rpc mock:is | main/main.ts:638 | built | mock, off-screen run of the app |
 | rpc mock:phase | main/main.ts:639 | built | mock |
-| rpc network:status | core/app.ts:638 | missing |  |
-| rpc network:syncNow | core/app.ts:652 | missing |  |
-| rpc network:test | core/app.ts:648 | missing |  |
+| rpc network:status | core/app.ts:638 | built | unit tests; mock |
+| rpc network:syncNow | core/app.ts:652 | built | mock |
+| rpc network:test | core/app.ts:648 | built | unit tests with a SOCKS5 server |
 | rpc notify:openSettings | renderer only | Android only |  |
 | rpc notify:permission | renderer only | Android only |  |
 | rpc notify:request | renderer only | Android only |  |
@@ -858,7 +858,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc party:get | core/app.ts:772 | built | mock |
 | rpc perf:form | core/app.ts:888 | built | mock |
 | rpc perf:match | core/app.ts:887 | built | mock |
-| rpc perf:status | main/main.ts:557 | missing |  |
+| rpc perf:status | main/main.ts:557 | built | mock |
 | rpc prices:get | core/app.ts:625 | built | recorded answers of the original; no HenrikDev offers |
 | rpc profile:get | core/app.ts:808 | built | mock |
 | rpc profile:header | core/app.ts:787 | missing |  |
@@ -916,9 +916,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc vault:status | core/app.ts:922 | built | unit tests; mock |
 | rpc warehouse:export | core/app.ts:699 | missing |  |
 | rpc warehouse:get | core/app.ts:693 | missing |  |
-| rpc warp:install | main/main.ts:650 | missing |  |
-| rpc warp:set | main/main.ts:649 | missing |  |
-| rpc warp:status | main/main.ts:648 | missing |  |
+| rpc warp:install | main/main.ts:650 | built | unit tests, pretend PC |
+| rpc warp:set | main/main.ts:649 | built | unit tests, pretend PC |
+| rpc warp:status | main/main.ts:648 | built | unit tests, pretend PC |
 | rpc wishlist:get | core/app.ts:635 | missing |  |
 | rpc wishlist:info | core/app.ts:636 | missing |  |
 | rpc wishlist:toggle | core/app.ts:706 | missing |  |
@@ -934,12 +934,12 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | event mastery | mastery numbers | missing |  |
 | event owned | owned items | built | mock, off-screen run of the app |
 | event prices | price map | built | mock, off-screen run of the app |
-| event quiet | lightweight mode on or off | missing |  |
+| event quiet | lightweight mode on or off | built | mock |
 | event resume | go back to where you were after an update | missing |  |
 | event spending | purchases | missing |  |
 | event update | update state | missing |  |
 | event val | web store state | built | mock, off-screen run of the app |
-| event warp | WARP state | missing |  |
+| event warp | WARP state | built | mock |
 | event wishlist | watch list | missing |  |
 | event cache:expired | saved copy too old | missing |  |
 | event mmr-team | team MMR part | missing |  |
@@ -988,9 +988,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting stretchNativeOnAltTab | built | unit tests |
 | setting boostEnabled | built | unit tests |
 | setting boostTweaks | built | unit tests |
-| setting netMode | missing |  |
-| setting proxyUrl | missing |  |
-| setting perfMode | missing |  |
+| setting netMode | built | unit tests |
+| setting proxyUrl | built | unit tests |
+| setting perfMode | built | mock |
 | setting valWebSync | built | mock, off-screen run of the app, fake /val |
 
 ## Saved files

@@ -67,6 +67,8 @@ pub struct SessionOptions {
     /// And its `/glz`.
     pub override_glz: Option<String>,
     pub http: Arc<dyn Http>,
+    /// For the store and the wallet only (`net_route`).
+    pub store_http: Arc<dyn Http>,
     pub time: Arc<dyn Time>,
     pub accounts: Option<Arc<Accounts>>,
     pub mode: Box<dyn Fn() -> AccountMode + Send + Sync>,
@@ -144,6 +146,10 @@ impl Session {
 
     pub(super) fn http(&self) -> &Arc<dyn Http> {
         &self.o.http
+    }
+
+    pub(super) fn store_http(&self) -> &Arc<dyn Http> {
+        &self.o.store_http
     }
 
     /// The Riot Client's lockfile: there while it runs.

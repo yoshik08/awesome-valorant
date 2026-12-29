@@ -27,6 +27,7 @@ use sv_core::lineups::LineupService;
 use sv_core::live::LiveService;
 use sv_core::loadout::LoadoutService;
 use sv_core::mastery::MasteryService;
+use sv_core::net_route::Router;
 use sv_core::pc::{Pc, ThisPc, Wanted};
 use sv_core::players::Players;
 use sv_core::progression::ProgressionService;
@@ -39,12 +40,14 @@ use sv_core::spending::{PageJar, SpendingOptions, SpendingService};
 use sv_core::time::{SystemTimes, Time};
 use sv_core::val_web_sync::{ValWebHost, ValWebOptions, ValWebStatus, ValWebSync};
 use sv_core::vault::{Reason, Vault};
+use sv_core::warp::Warp;
 use sv_shared::archive::{ArchivedBundle, ShopDay, next_fetch};
 use sv_shared::cache::{Area, budget, cache_settings};
 use sv_shared::catalog_build::shared_name_prefix;
 use sv_shared::collection::{OwnedSets, parse_owned_items};
 use sv_shared::connection::{AuthUrls, TokenSource};
 use sv_shared::live::{Live, Names, Phase, Row};
+use sv_shared::net_route::{NetMode, Route};
 use sv_shared::plain_error::{riot_status_text, store_error_text};
 use sv_shared::pricing::{ObservedPrice, OfferPrices, PriceList, PriceMap, build_price_map, record_prices};
 use sv_shared::stretch::Res;
@@ -108,6 +111,10 @@ pub enum Event {
     Spending,
     /// Stretch or Boost did something.
     Pc,
+    /// The store's way out, other accounts' stores, or WARP.
+    Network,
+    /// Lightweight mode began or ended.
+    Lite(bool),
     /// Time for the tip about a backup.
     VaultTip,
     /// A Windows notification.
@@ -200,6 +207,7 @@ pub struct AccountSync {
     pub ok_at: Option<i64>,
     pub tried_at: i64,
     pub error: Option<String>,
+    pub by_proxy: bool,
 }
 
 struct Host {
@@ -276,11 +284,18 @@ pub struct Backend {
     pub spending: Arc<SpendingService>,
     /// When the other accounts' stores were last read; 0 asks for it now.
     others_at: std::sync::atomic::AtomicI64,
+    syncing: tokio::sync::Mutex<()>,
     pub syncs: Mutex<std::collections::BTreeMap<String, AccountSync>>,
     pub vault: Arc<Vault>,
     pub pc: Pc,
+    pub route: Arc<Router>,
+    pub warp: Arc<Warp>,
     /// Boost's "gets out of the way" is on.
     quiet: Arc<AtomicBool>,
+    /// Lightweight mode as it was applied last.
+    lite: AtomicBool,
+    /// What lightweight mode is holding back.
+    waits: Mutex<std::collections::BTreeSet<&'static str>>,
     pub live: Arc<LiveService>,
     pub loadout: LoadoutService,
     pub progression: ProgressionService,
@@ -358,6 +373,17 @@ impl Backend {
         });
         _ = val.set(sync.clone());
         let modes = settings.clone();
+        let (way, news) = (settings.clone(), events.clone());
+        let route = Arc::new(Router::new(
+            http.clone(),
+            time.clone(),
+            Box::new(move || (NetMode::read(way.text("netMode").as_deref()), way.text("proxyUrl").unwrap_or_default())),
+            Box::new(move || _ = news.unbounded_send(Event::Network)),
+        ));
+        let news = events.clone();
+        // On the mock WARP is a pretend one. Otherwise its state is read, and changed only once the owner says so.
+        let machine: Box<dyn sv_core::warp::Machine> = if config.mock.is_some() { Box::<sv_core::warp::Pretend>::default() } else { Box::new(sv_core::warp::ThisPc) };
+        let warp = Arc::new(Warp::new(machine, http.clone(), net.clone(), std::env::temp_dir(), config.mock.is_some() || sv_core::pc::REAL, Box::new(move || _ = news.unbounded_send(Event::Network))));
         let session = Arc::new(Session::new(SessionOptions {
             lockfile: config.mock.as_ref().map_or_else(|| d.join("no-riot-client"), |_| std::env::temp_dir().join("sexyval-mock").join("lockfile")),
             shooter_log: d.join("no-shooter-log"),
@@ -365,6 +391,7 @@ impl Backend {
             override_pd: Some(format!("{}/pd", config.mock.as_deref().unwrap_or("http://127.0.0.1:9"))),
             override_glz: Some(format!("{}/glz", config.mock.as_deref().unwrap_or("http://127.0.0.1:9"))),
             http: http.clone(),
+            store_http: route.clone(),
             time: time.clone(),
             accounts: Some(accounts.clone()),
             mode: Box::new(move || if modes.text("accountMode").as_deref() == Some("pinned") { AccountMode::Pinned } else { AccountMode::Follow }),
@@ -468,10 +495,15 @@ impl Backend {
             watch,
             spending,
             others_at: Default::default(),
+            syncing: Default::default(),
             syncs: Mutex::default(),
             vault,
             pc,
+            route,
+            warp,
             quiet,
+            lite: AtomicBool::new(false),
+            waits: Mutex::default(),
             live,
             loadout,
             progression,
@@ -485,8 +517,12 @@ impl Backend {
         });
         let me = Arc::downgrade(&b);
         _ = b.settings.changed.set(Box::new(move |key| {
-            if let Some(b) = me.upgrade().filter(|_| key.starts_with("stretch") || key.starts_with("boost")) {
-                b.pc.settings_changed();
+            let Some(b) = me.upgrade() else { return };
+            match key {
+                k if k.starts_with("stretch") || k.starts_with("boost") => b.pc.settings_changed(),
+                "netMode" | "proxyUrl" => b.route.forget(),
+                "perfMode" => b.apply_lite(),
+                _ => {}
             }
         }));
         if recovered > 0 {
@@ -507,7 +543,7 @@ impl Backend {
                 if tick % 2 == 0 {
                     b.save_kept().await;
                 }
-                let scan = !scanned && tick >= 3 && !b.is_lite();
+                let scan = !scanned && tick >= 3 && !b.holds("the check of the offline cache");
                 scanned |= scan;
                 if scan || tick % 5 == 0 {
                     _ = tokio::task::spawn_blocking(move || {
@@ -610,45 +646,65 @@ impl Backend {
                 let met = |p: &Option<String>| p.as_ref().is_none_or(|p| b.syncs.lock().unwrap().contains_key(p));
                 let new = b.accounts.list().iter().any(|a| !a.active && a.status == sv_shared::types::AccountStatus::Ok && !met(&a.puuid));
                 let due = last == 0 || new || next_fetch(last, &b.archive.ends(now), last) <= now;
-                if !due || b.session.snapshot().region.is_none() || (last != 0 && b.is_lite()) {
+                if !due || b.session.snapshot().region.is_none() || (last != 0 && b.holds("your other accounts’ stores")) {
                     continue;
                 }
-                b.others_at.store(now, Relaxed);
-                for a in b.accounts.list() {
-                    let Some(who) = a.puuid.as_ref().and_then(|p| b.accounts.sign_in_by_puuid(p)) else { continue };
-                    let still =
-                        || b.session.snapshot().puuid.as_ref() != Some(&who.puuid) && b.accounts.sign_in_by_puuid(&who.puuid).is_some_and(|w| w.status != sv_shared::types::AccountStatus::Expired);
-                    if !still() {
-                        continue;
-                    }
-                    let got = match b.accounts.tokens_for(&who.id).await {
-                        None => Err("Waiting for sign-in (network or session)".to_owned()),
-                        Some(t) => b.session.storefront_for(&who, &t).await.map_err(|e| sv_core::career::plain(&e)),
-                    };
-                    // It may have been removed or become the active one meanwhile.
-                    if !still() {
-                        continue;
-                    }
-                    let mut was = b.syncs.lock().unwrap().get(&who.puuid).cloned().unwrap_or_default();
-                    (was.label, was.tried_at) = (who.label.clone(), b.time.wall_ms());
-                    match got {
-                        Ok(sf) => {
-                            let view = view_of(parse_storefront(&sf, &SkinLookup::new(&b.known()), now), None, "other", &who.puuid, now);
-                            b.archive_store(&sf, &who.puuid, &who.label, &view, true);
-                            (was.ok_at, was.error) = (Some(was.tried_at), None);
-                        }
-                        Err(e) => {
-                            log::warn!("another account's store: {e}");
-                            was.error = Some(e);
-                        }
-                    }
-                    b.syncs.lock().unwrap().insert(who.puuid.clone(), was);
-                }
-                if !b.archive.unnamed().is_empty() {
-                    b.name_archive().await;
-                }
+                b.sync_others().await;
             }
         });
+    }
+
+    /// Every other saved account's store, one after another.
+    async fn sync_others(&self) {
+        let _one = self.syncing.lock().await;
+        let now = self.time.wall_ms();
+        self.others_at.store(now, Relaxed);
+        for a in self.accounts.list() {
+            let Some(who) = a.puuid.as_ref().and_then(|p| self.accounts.sign_in_by_puuid(p)) else { continue };
+            let still =
+                || self.session.snapshot().puuid.as_ref() != Some(&who.puuid) && self.accounts.sign_in_by_puuid(&who.puuid).is_some_and(|w| w.status != sv_shared::types::AccountStatus::Expired);
+            if !still() {
+                continue;
+            }
+            let got = match self.accounts.tokens_for(&who.id).await {
+                None => Err("Waiting for sign-in (network or session)".to_owned()),
+                Some(t) => self.session.storefront_for(&who, &t).await.map_err(|e| sv_core::career::plain(&e)),
+            };
+            // It may have been removed or become the active one meanwhile.
+            if !still() {
+                continue;
+            }
+            let mut was = self.syncs.lock().unwrap().get(&who.puuid).cloned().unwrap_or_default();
+            (was.label, was.tried_at) = (who.label.clone(), self.time.wall_ms());
+            match got {
+                Ok(sf) => {
+                    let view = view_of(parse_storefront(&sf, &SkinLookup::new(&self.known()), now), None, "other", &who.puuid, now);
+                    self.archive_store(&sf, &who.puuid, &who.label, &view, true);
+                    (was.ok_at, was.error) = (Some(was.tried_at), None);
+                    was.by_proxy = self.route.status().last == Some(Route::Proxy);
+                }
+                Err(e) => {
+                    log::warn!("another account's store: {e}");
+                    was.error = Some(e);
+                }
+            }
+            self.syncs.lock().unwrap().insert(who.puuid.clone(), was);
+        }
+        self.say(Event::Network);
+        if !self.archive.unnamed().is_empty() {
+            self.name_archive().await;
+        }
+    }
+
+    /// Settings › Network: your store and everyone else's, now.
+    pub fn sync_now(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
+        let b = self.clone();
+        self.rt.spawn(async move {
+            if let Some(p) = b.session.snapshot().puuid {
+                b.load_shop(&p).await;
+            }
+            b.sync_others().await;
+        })
     }
 
     /// Adds a skin to the watchlist of the account on screen, or takes it off.
@@ -660,6 +716,32 @@ impl Backend {
 
     pub fn is_lite(&self) -> bool {
         is_lite(&self.settings, &self.session, &self.quiet)
+    }
+
+    /// Whether this has to wait for Valorant to close; Settings › Performance names it meanwhile.
+    fn holds(&self, what: &'static str) -> bool {
+        let on = self.is_lite();
+        let mut w = self.waits.lock().unwrap();
+        if on {
+            w.insert(what)
+        } else {
+            w.remove(what)
+        };
+        on
+    }
+
+    pub fn waiting(&self) -> Vec<&'static str> {
+        self.waits.lock().unwrap().iter().copied().collect()
+    }
+
+    /// Lightweight mode may have begun or ended.
+    fn apply_lite(&self) {
+        let on = self.is_lite();
+        if self.lite.swap(on, Relaxed) != on {
+            log::info!("lightweight mode {}", if on { "on" } else { "off" });
+            crate::usage::step_aside(on);
+            self.say(Event::Lite(on));
+        }
     }
 
     fn known(&self) -> Arc<Catalog> {
@@ -776,7 +858,7 @@ impl Backend {
                 let Some(b) = b.upgrade() else { return };
                 let none = b.known().skins.is_empty();
                 // Only the first look may happen while Valorant runs.
-                if start || none || !b.is_lite() {
+                if start || none || !b.holds("the look for game updates") {
                     match b.catalogs.update(false).await {
                         Ok(Some(c)) => {
                             b.adopt(c).await;
@@ -924,6 +1006,7 @@ impl Backend {
                 let Some(b) = b.upgrade() else { return };
                 let trouble = b.session.ensure().await.err().map(|w| SharedString::from(w.0));
                 let s = b.session.snapshot();
+                b.apply_lite();
                 b.say(Event::Session(s.clone(), trouble.clone()));
                 if trouble.is_none() {
                     b.remember(&s);
@@ -1185,6 +1268,8 @@ pub struct Model {
     /// Who has to sign in again; asked once.
     pub expired: Option<String>,
     pub val: ValWebStatus,
+    /// Lightweight mode is on.
+    pub lite: bool,
     /// The tip about a backup is on screen.
     pub vault_tip: bool,
     pub toasts: Vec<Toast>,
@@ -1243,6 +1328,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             last: None,
             session: None,
             trouble: None,
+            lite: false,
             vault_tip: false,
             toasts: Vec::new(),
             next_toast: 0,
@@ -1317,7 +1403,11 @@ impl Model {
             }
             Event::Archive(b, d) => (self.bundles, self.days) = (Arc::new(b), Arc::new(d)),
             Event::Spending => self.spending += 1,
-            Event::Pc => {}
+            Event::Pc | Event::Network => {}
+            Event::Lite(on) => {
+                self.lite = on;
+                cx.set_reduce_motion(on);
+            }
             Event::VaultTip => self.vault_tip = true,
             Event::Tell(title, text) => {
                 if self.backend.settings.bool("notifications", true) {

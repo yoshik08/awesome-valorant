@@ -16,6 +16,7 @@ pub use pretend::Pretend;
 pub use programs::{foreground, is_running, name_of};
 pub use stretch::StretchStatus;
 pub use windows::ThisPc;
+pub(crate) use windows::{exec, system_file};
 
 use boost::Boost;
 use std::collections::BTreeMap;

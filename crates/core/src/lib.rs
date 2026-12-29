@@ -20,6 +20,7 @@ pub mod live;
 pub mod loadout;
 pub mod mastery;
 pub mod mmr;
+pub mod net_route;
 pub mod pc;
 pub mod players;
 pub mod progression;
@@ -32,6 +33,7 @@ pub mod spending;
 pub mod time;
 pub mod val_web_sync;
 pub mod vault;
+pub mod warp;
 
 /// Test-only temp folders, removed when dropped.
 #[cfg(test)]

@@ -50,6 +50,8 @@ impl From<Waiting> for RiotError {
 enum Host {
     /// Players, stores, matches.
     Pd,
+    /// The same servers, by the way chosen for the store in Settings › Network.
+    Store,
     /// The running game and the party.
     Glz,
 }
@@ -65,7 +67,8 @@ impl Session {
     /// A call for the active account, `make` giving it from the base address. It waits its turn; a 429 holds everyone for
     /// as long as Riot asks, a 5xx is tried again, and tokens Riot turns down are replaced once.
     async fn call(&self, owner: &str, host: Host, turn: Turn, path: &str, make: impl Fn(&str) -> Request) -> Result<Response, RiotError> {
-        let limiter = if host == Host::Pd { &self.pd } else { &self.glz };
+        let limiter = if host == Host::Glz { &self.glz } else { &self.pd };
+        let http = if host == Host::Store { self.store_http() } else { self.http() };
         let (mut refreshed, mut tries) = (false, 0);
         loop {
             let backoff = Duration::from_millis(500 << tries);
@@ -74,7 +77,7 @@ impl Session {
                 let (headers, pd) = self.request_parts(owner)?;
                 let base = if host == Host::Glz { self.glz_base()? } else { pd };
                 let r = headers.iter().fold(make(&format!("{base}{path}")), |r, (k, v)| r.header(k, v.clone()));
-                let res = self.http().send(r).await?;
+                let res = http.send(r).await?;
                 if res.status == 429 {
                     limiter.pause(retry_after(res.header("retry-after"), self.now()).unwrap_or(backoff));
                 }
@@ -152,11 +155,15 @@ impl Session {
     /// `POST /store/v3/storefront` (what the game calls), then the older GET.
     pub async fn storefront(&self, puuid: &str) -> Result<(Value, &'static str), RiotError> {
         let turn = Turn { priority: 0.0, retries: 3 };
-        match self.call(puuid, Host::Pd, turn, &format!("/store/v3/storefront/{puuid}"), |u| Request::post(u, json!({}))).await {
+        match self.call(puuid, Host::Store, turn, &format!("/store/v3/storefront/{puuid}"), |u| Request::post(u, json!({}))).await {
             Ok(r) => Ok((r.json(), "v3 POST")),
-            Err(RiotError::Http(_)) => Ok((self.pd_get(puuid, &format!("/store/v2/storefront/{puuid}"), 0.0).await?, "v2 GET")),
+            Err(RiotError::Http(_)) => Ok((self.store_get(puuid, &format!("/store/v2/storefront/{puuid}")).await?, "v2 GET")),
             Err(e) => Err(e),
         }
+    }
+
+    async fn store_get(&self, owner: &str, path: &str) -> Result<Value, RiotError> {
+        Ok(self.call(owner, Host::Store, Turn { priority: 0.0, retries: 3 }, path, |u| Request::get(u)).await?.json())
     }
 
     /// The store of an account that isn't the active one, with its own tokens.
@@ -166,7 +173,7 @@ impl Session {
             let r = if post { Request::post(format!("{pd}{path}"), json!({})) } else { Request::get(format!("{pd}{path}")) };
             let r = headers.iter().fold(r, |r, (k, v)| r.header(k, v.clone()));
             async move {
-                let res = self.pd.run(0.0, &path, async { Ok::<_, RiotError>(self.http().send(r).await?) }).await?;
+                let res = self.pd.run(0.0, &path, async { Ok::<_, RiotError>(self.store_http().send(r).await?) }).await?;
                 if res.status == 429 {
                     self.pd.pause(retry_after(res.header("retry-after"), self.now()).unwrap_or(Duration::from_secs(5)));
                 }
@@ -180,7 +187,7 @@ impl Session {
     }
 
     pub async fn wallet(&self, puuid: &str) -> Result<Value, RiotError> {
-        self.pd_get(puuid, &format!("/store/v1/wallet/{puuid}"), 0.0).await
+        self.store_get(puuid, &format!("/store/v1/wallet/{puuid}")).await
     }
 
     pub async fn owned_items(&self, puuid: &str, item_type: &str) -> Result<Value, RiotError> {

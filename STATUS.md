@@ -11,6 +11,9 @@ Worked on Linux. **The app also runs there under Wine** (`tools/linux/`: `setup.
 | Data & Recovery: vault, versions, restore, export, import, monthly tip | yes | unit tests on Windows (GitHub) and Wine; every button on the mock in Wine. **Screen not seen yet** |
 | Stretch: display mode while Valorant runs, Valorant's settings file, native while alt-tabbed, back after a crash | yes, **dry run only** | 10 tests against a pretend Windows; on the mock in Wine. **Screen not seen yet**. Never changed a real display |
 | Boost: ten Windows settings with a journal, the elevated task, the graphics preset | yes, **dry run only** | 8 tests against a pretend Windows. **Screen not seen yet**. Never changed a real setting, never asked for an administrator |
+| Network: store proxy (direct, fallback, proxy only), test, sync status of every account, Sync now | yes | tests with a small SOCKS5 proxy of their own; on the mock in Wine. **Screen not seen yet** |
+| Cloudflare WARP in the sidebar: state, on and off, its installer | yes, **only its state** outside the mock | 6 tests against a pretend PC. **Row not seen yet**. Never touched a real WARP |
+| Performance: lightweight mode (animations off, lower priority, background work waits), this app's processor and memory | yes | on the mock in Wine. **Screen not seen yet**. The effect on a real game was never measured |
 
 `sv_core::pc::REAL` is `false`: until the owner says yes, displays are only read, Boost's commands go to a pretend Windows and Valorant's own files are left alone. The tabs say so.
 

@@ -106,6 +106,7 @@ pub struct Shell {
     pub palette: Option<Entity<Palette>>,
     palette_back: Option<FocusHandle>,
     pub pill: Entity<Pill>,
+    warp: Entity<crate::warp_row::WarpRow>,
     /// Where you came from: screens, and whose Career.
     trail: Vec<(View, Option<String>)>,
     player: Option<String>,
@@ -147,6 +148,7 @@ impl Shell {
         let hub = cx.new(|cx| Hub::new(model.clone(), me.clone(), window, cx));
         let lineups = cx.new(|cx| Lineups::new(model.clone(), me.clone(), window, cx));
         let pill = cx.new(|cx| Pill::new(model.clone(), me, cx));
+        let warp = cx.new(|cx| crate::warp_row::WarpRow::new(model.clone(), window, cx));
         let replays = cx.new(|cx| Replays::new(model.clone(), cx));
         let settings = cx.new(|cx| Settings::new(model.clone(), window, cx));
         let focus = cx.focus_handle();
@@ -176,6 +178,7 @@ impl Shell {
             palette: None,
             palette_back: None,
             pill,
+            warp,
             trail: Vec::new(),
             player: None,
             store,
@@ -319,6 +322,9 @@ impl Shell {
         self.hub.update(cx, |h, _| h.hide());
         self.lineups.update(cx, |h, _| h.hide());
         self.replays.update(cx, |h, _| h.hide());
+        if v != View::Settings {
+            self.settings.update(cx, |s, cx| s.hide(cx));
+        }
         match v {
             View::Loadout => self.loadout.update(cx, |l, cx| l.show(cx)),
             View::Missions => self.missions.update(cx, |l, cx| l.show(cx)),
@@ -493,7 +499,7 @@ impl Shell {
                     .gap(px(10.0))
                     .when(at.is_some(), |d| d.child(div().absolute().left_0().top(px(hy)).w_full().h(px(row)).rounded(px(22.0)).bg(white(0.1))))
                     .children(groups)
-                    .child(div().mt_auto().child(settings)),
+                    .child(div().mt_auto().child(self.warp.clone()).child(settings)),
             )
             .child(div().mt(px(12.0)).child(self.pill.clone()))
     }

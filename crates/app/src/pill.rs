@@ -13,7 +13,8 @@ use serde_json::json;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sv_shared::connection::TokenSource;
-use sv_shared::health::{Action, Conn, Input, Report, State, StoreInput, StoreState, compute};
+use sv_shared::health::{Action, Conn, Input, Proxy, Report, State, StoreInput, StoreState, compute};
+use sv_shared::net_route::NetMode;
 use sv_shared::types::{AccountStatus, ShopStatus};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -47,6 +48,13 @@ pub fn pinned(b: &Backend) -> bool {
 pub fn health(m: &Model) -> Report {
     let s = m.session.as_ref();
     let shop = &m.shop;
+    let route = m.backend.route.status();
+    let mode = NetMode::read(m.backend.settings.text("netMode").as_deref());
+    let proxy = (mode != NetMode::Direct && m.backend.settings.text("proxyUrl").is_some_and(|u| !u.trim().is_empty())).then(|| Proxy {
+        fallback: mode == NetMode::Fallback,
+        worked: route.proxy_works,
+        error: route.proxy_error.clone(),
+    });
     let vault = m.backend.vault.quick();
     let vault = sv_shared::health::Vault { last: vault.0, error: vault.1 };
     let conn = match (s, &m.trouble) {
@@ -76,9 +84,9 @@ pub fn health(m: &Model) -> Report {
             cached: shop.cached == Some(true),
             fetched_at: shop.fetched_at,
             error: shop.error.clone(),
-            blocked: false,
+            blocked: route.blocked,
         },
-        proxy: None,
+        proxy,
     })
 }
 

@@ -5,24 +5,10 @@ use crate::collection::Collection;
 use crate::pictures::Pictures;
 use crate::shell::{OpenSkin, Shell, SkinContext, View};
 use crate::store::Tab;
+use crate::usage::{cpu, memory};
 use gpui_kit::*;
 use std::time::{Duration, Instant};
-use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-
-fn memory() -> (f64, f64) {
-    let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
-    let size = size_of_val(&c) as u32;
-    _ = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast(), size) };
-    (c.PrivateUsage as f64 / 1048576.0, c.WorkingSetSize as f64 / 1048576.0)
-}
-
-fn cpu() -> f64 {
-    let mut t = [windows::Win32::Foundation::FILETIME::default(); 4];
-    let [a, b, k, u] = &mut t;
-    _ = unsafe { GetProcessTimes(GetCurrentProcess(), a, b, k, u) };
-    [t[2], t[3]].iter().map(|f| ((u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)) as f64 / 1e7).sum()
-}
 
 /// Where the private memory is: Windows' heaps, and other blocks by size.
 fn map() -> String {

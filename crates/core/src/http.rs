@@ -12,6 +12,7 @@ use thiserror::Error;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     Get,
+    Head,
     Post,
     Put,
     Delete,
@@ -137,33 +138,54 @@ fn is_local_riot_client(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.host() == Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST)))
 }
 
+/// Everything through a proxy on this PC, names included, with a connection of its own that is closed afterwards.
+/// Certificates are checked as always.
+pub fn through(p: &sv_shared::net_route::Proxy) -> Result<std::sync::Arc<dyn Http>, NoAnswer> {
+    let host = if p.host.contains(':') { format!("[{}]", p.host) } else { p.host.clone() };
+    let proxy = reqwest::Proxy::all(format!("{}://{host}:{}", if p.socks { "socks5h" } else { "http" }, p.port)).map_err(no_answer)?;
+    let c = reqwest::Client::builder().use_rustls_tls().connect_timeout(Duration::from_secs(8)).pool_max_idle_per_host(0).proxy(proxy).build().map_err(no_answer)?;
+    Ok(std::sync::Arc::new(Through(c)))
+}
+
+struct Through(reqwest::Client);
+
+impl Http for Through {
+    fn send(&self, r: Request) -> BoxFuture<'_, Result<Response, NoAnswer>> {
+        send_with(&self.0, r)
+    }
+}
+
 impl Http for Net {
     fn send(&self, r: Request) -> BoxFuture<'_, Result<Response, NoAnswer>> {
-        let client = self.client_for(&r);
-        let mut req = match r.method {
-            Method::Get => client.get(&r.url),
-            Method::Post => client.post(&r.url),
-            Method::Put => client.put(&r.url),
-            Method::Delete => client.delete(&r.url),
-        }
-        .timeout(r.timeout);
-        for (k, v) in &r.headers {
-            req = req.header(k, v);
-        }
-        if let Some(b) = &r.body {
-            if !r.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
-                req = req.header("Content-Type", "application/json");
-            }
-            req = req.body(b.to_string());
-        }
-        Box::pin(async move {
-            let res = req.send().await.map_err(no_answer)?;
-            let status = res.status().as_u16();
-            let headers = res.headers().iter().map(|(k, v)| (k.as_str().to_owned(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
-            let body = res.bytes().await.map_err(no_answer)?.to_vec();
-            Ok(Response { status, headers, body })
-        })
+        send_with(self.client_for(&r), r)
     }
+}
+
+fn send_with(client: &reqwest::Client, r: Request) -> BoxFuture<'static, Result<Response, NoAnswer>> {
+    let mut req = match r.method {
+        Method::Get => client.get(&r.url),
+        Method::Head => client.head(&r.url),
+        Method::Post => client.post(&r.url),
+        Method::Put => client.put(&r.url),
+        Method::Delete => client.delete(&r.url),
+    }
+    .timeout(r.timeout);
+    for (k, v) in &r.headers {
+        req = req.header(k, v);
+    }
+    if let Some(b) = &r.body {
+        if !r.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
+            req = req.header("Content-Type", "application/json");
+        }
+        req = req.body(b.to_string());
+    }
+    Box::pin(async move {
+        let res = req.send().await.map_err(no_answer)?;
+        let status = res.status().as_u16();
+        let headers = res.headers().iter().map(|(k, v)| (k.as_str().to_owned(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
+        let body = res.bytes().await.map_err(no_answer)?.to_vec();
+        Ok(Response { status, headers, body })
+    })
 }
 
 impl crate::clips::Cdn for Net {
