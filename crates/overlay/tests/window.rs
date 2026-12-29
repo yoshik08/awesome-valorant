@@ -1,0 +1,89 @@
+//! The real window, off-screen: it takes no focus, lets clicks through, and is where and how big it should be.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use sv_media::Bitmap;
+use sv_overlay::{Overlay, Panel, Place, Position, Side, Size, State, monitors};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+const AT: (i32, i32) = (-20_000, -20_000);
+
+fn wait(o: &Overlay, ok: impl Fn(&State) -> bool) -> State {
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(5) {
+        let s = o.state();
+        if ok(&s) {
+            return s;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("never happened: {:?}", o.state());
+}
+
+fn split(side: Option<Side>, found: bool) -> Panel {
+    Panel { map: Some("Split".into()), icon: Some(Arc::new(Bitmap { width: 92, height: 46, bgra: [90, 120, 60, 255].repeat(92 * 46) })), side, found }
+}
+
+fn place(size: Size) -> Place {
+    Place { size, position: Position::At(AT.0, AT.1), monitor: None }
+}
+
+fn save(s: &State, name: &str) {
+    let b = s.picture.as_ref().unwrap();
+    let rgba = b.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scratch/shots");
+    std::fs::create_dir_all(&dir).unwrap();
+    image::RgbaImage::from_raw(b.width, b.height, rgba).unwrap().save(dir.join(name)).unwrap();
+}
+
+#[test]
+fn never_takes_focus_and_lets_every_click_through() {
+    let before = unsafe { GetForegroundWindow() };
+    let o = Overlay::new().unwrap();
+    o.show(split(Some(Side::Attack), false), place(Size::Medium));
+    let s = wait(&o, |s| s.visible);
+    std::thread::sleep(Duration::from_millis(250));
+    let hwnd = HWND(s.hwnd as *mut _);
+    let ex = WINDOW_EX_STYLE(unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32);
+    for (style, name) in [(WS_EX_LAYERED, "layered"), (WS_EX_TRANSPARENT, "click-through"), (WS_EX_NOACTIVATE, "no focus"), (WS_EX_TOPMOST, "on top"), (WS_EX_TOOLWINDOW, "no taskbar entry")] {
+        assert!(ex.contains(style), "{name}");
+    }
+    unsafe {
+        assert!(IsWindowVisible(hwnd).as_bool());
+        assert_ne!(GetForegroundWindow(), hwnd);
+        assert_eq!(GetForegroundWindow(), before);
+        // Windows asks the panel whose click this is, and it says "whoever is underneath". (`WindowFromPoint` can't be
+        // used here: it answers nothing for a point on no monitor.)
+        assert_eq!(SendMessageW(hwnd, WM_NCHITTEST, None, None).0, HTTRANSPARENT as isize);
+        assert_eq!(SendMessageW(hwnd, WM_MOUSEACTIVATE, None, None).0, MA_NOACTIVATE as isize);
+    }
+    o.hide();
+    wait(&o, |s| !s.visible);
+    assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
+    drop(o);
+    let t = Instant::now();
+    while unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        assert!(t.elapsed() < Duration::from_secs(2), "the window outlived its owner");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn sizes_to_its_content_and_updates_in_place() {
+    let scale = monitors().iter().find(|m| m.primary).map_or(1.0, |m| m.scale);
+    let o = Overlay::new().unwrap();
+    o.show(Panel { found: true, ..Default::default() }, place(Size::Medium));
+    let found = wait(&o, |s| s.visible);
+    save(&found, "overlay-found.png");
+    o.show(split(Some(Side::Attack), false), place(Size::Medium));
+    let medium = wait(&o, |s| s.bounds.2 != found.bounds.2);
+    save(&medium, "overlay-attack.png");
+    o.show(split(Some(Side::Defense), true), place(Size::Small));
+    let small = wait(&o, |s| s.bounds.3 != medium.bounds.3);
+    save(&small, "overlay-small.png");
+    assert_eq!((medium.bounds.3, small.bounds.3), ((62.0 * scale).ceil() as i32, (50.0 * scale).ceil() as i32));
+    // SexyVal's own panels: 288 px (Split, Attack first, medium) and 237 px (small, Attack first), give or take rounding.
+    let dip = medium.bounds.2 as f32 / scale;
+    assert!((280.0..296.0).contains(&dip), "{dip}");
+}

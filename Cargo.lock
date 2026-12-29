@@ -1657,6 +1657,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fast_image_resize"
+version = "6.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f056f6b866ac980e0ebf973c6579170fa03285cb79d448435bd4d8fa2a74b511"
+dependencies = [
+ "cfg-if",
+ "document-features",
+ "num-traits",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6552,6 +6564,29 @@ dependencies = [
  "tokio",
  "url",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "sv-media"
+version = "0.1.0"
+dependencies = [
+ "fast_image_resize",
+ "image",
+ "log",
+ "thiserror 2.0.27",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "sv-overlay"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "log",
+ "sv-media",
+ "windows 0.62.2",
+ "windows-numerics 0.3.1",
 ]
 
 [[package]]

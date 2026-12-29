@@ -1,0 +1,29 @@
+[package]
+name = "sv-media"
+description = "Game art decoded at the size it is shown, and skin videos through Media Foundation."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+fast_image_resize.workspace = true
+image.workspace = true
+log.workspace = true
+thiserror.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D10",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+] }
+windows-core.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+windows = { workspace = true, features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }

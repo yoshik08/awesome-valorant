@@ -11,12 +11,16 @@ license = "LicenseRef-Proprietary"
 [workspace.dependencies]
 fake-val = { path = "crates/fake-val" }
 sv-core = { path = "crates/core" }
+sv-media = { path = "crates/media" }
+sv-overlay = { path = "crates/overlay" }
 sv-shared = { path = "crates/shared" }
 
 base64 = "=0.22.1"
+fast_image_resize = "=6.2.0"
 futures = "0.3.31"
 getrandom = "0.3.3"
 gpui-kit = "=1.2.0"
+image = { version = "=0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 jiff = "0.2.15"
 log = "0.4.27"
 reqwest = { version = "=0.12.28", default-features = false, features = ["brotli", "gzip", "http2", "rustls-tls-native-roots", "socks"] }
@@ -29,6 +33,7 @@ tokio = { version = "1.45", features = ["macros", "rt-multi-thread", "sync", "ti
 unicode-normalization = "0.1.24"
 url = "2.5.4"
 windows = { version = "=0.62.2", features = [] }
+windows-core = "=0.62.2"
 
 [workspace.lints.clippy]
 dbg_macro = "deny"
