@@ -24,6 +24,7 @@ pub mod progression;
 pub mod reauth_policy;
 pub mod rounds;
 pub mod skin_art;
+pub mod social;
 pub mod spending;
 pub mod team;
 pub mod types;

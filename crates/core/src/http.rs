@@ -14,6 +14,7 @@ pub enum Method {
     Get,
     Post,
     Put,
+    Delete,
 }
 
 /// No `Debug`: headers and bodies hold tokens and cookies.
@@ -39,6 +40,9 @@ impl Request {
     }
     pub fn put(url: impl Into<String>, body: Value) -> Self {
         Self { body: Some(body), ..Self::new(Method::Put, url) }
+    }
+    pub fn with(method: Method, url: impl Into<String>, body: Value) -> Self {
+        Self { body: Some(body), ..Self::new(method, url) }
     }
     pub fn header(mut self, name: &str, value: impl Into<String>) -> Self {
         self.headers.push((name.into(), value.into()));
@@ -140,6 +144,7 @@ impl Http for Net {
             Method::Get => client.get(&r.url),
             Method::Post => client.post(&r.url),
             Method::Put => client.put(&r.url),
+            Method::Delete => client.delete(&r.url),
         }
         .timeout(r.timeout);
         for (k, v) in &r.headers {

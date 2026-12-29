@@ -6,7 +6,7 @@ mod session;
 pub use local::{Lockfile, SessionInfo, parse_lockfile, parse_shooter_log, parse_valorant_session};
 pub use session::{AccountMode, Session, SessionOptions, SessionState, Waiting};
 
-use crate::http::{NoAnswer, Request, Response};
+use crate::http::{Method, NoAnswer, Request, Response};
 use crate::limiter::retry_after;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -30,6 +30,9 @@ pub enum RiotError {
     Waiting(String),
     #[error("Riot answered HTTP {0}")]
     Http(u16),
+    /// A change Riot turned down, with its own words for it.
+    #[error("Riot answered HTTP {0}: {1}")]
+    Refused(u16, String),
     #[error("Riot can’t be reached ({0})")]
     NoAnswer(#[from] NoAnswer),
     /// The account changed while the call was on its way: its answer belongs to nobody on screen.
@@ -90,7 +93,10 @@ impl Session {
                     tokio::time::sleep(backoff).await;
                     tries += 1;
                 }
-                s => return Err(RiotError::Http(s)),
+                s => {
+                    let said = res.json()["message"].as_str().map(|m| m.chars().take(160).collect::<String>()).filter(|m| !m.is_empty() && turn.retries == 0);
+                    return Err(said.map_or(RiotError::Http(s), |m| RiotError::Refused(s, m)));
+                }
             }
         }
     }
@@ -117,6 +123,11 @@ impl Session {
     /// A read about the running game; `None`: not in one.
     pub async fn glz(&self, owner: &str, path: String) -> Result<Option<Value>, RiotError> {
         found(self.call(owner, Host::Glz, Turn { priority: 0.0, retries: 1 }, &path, |u| Request::get(u)).await.map(|r| r.json()))
+    }
+
+    /// A change to the party or the game, asked for with a button. Never tried twice.
+    pub async fn glz_send(&self, owner: &str, method: Method, path: &str, body: Value) -> Result<Value, RiotError> {
+        Ok(self.call(owner, Host::Glz, Turn { priority: 0.0, retries: 0 }, path, |u| Request::with(method, u, body.clone())).await?.json())
     }
 
     pub async fn names(&self, owner: &str, who: &[String]) -> Result<Value, RiotError> {

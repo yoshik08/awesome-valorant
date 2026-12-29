@@ -6,7 +6,7 @@ use super::local::{Lockfile, parse_lockfile, parse_shooter_log, parse_valorant_s
 use crate::accounts::Accounts;
 use crate::files;
 use crate::limiter::{Limiter, LimiterOptions};
-use crate::http::{Http, NoAnswer, Request, Response};
+use crate::http::{Http, Method, NoAnswer, Request, Response};
 use crate::time::Time;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -167,9 +167,13 @@ impl Session {
 
     /// The Riot Client's local API (Basic riot:password).
     async fn local(&self, lock: &Lockfile, path: &str) -> Result<Response, NoAnswer> {
+        self.local_send(lock, path, Request::get).await
+    }
+
+    async fn local_send(&self, lock: &Lockfile, path: &str, make: impl FnOnce(String) -> Request) -> Result<Response, NoAnswer> {
         let basic = base64::engine::general_purpose::STANDARD.encode(format!("riot:{}", lock.password));
         let url = format!("{}://127.0.0.1:{}{path}", if lock.https { "https" } else { "http" }, lock.port);
-        self.o.http.send(Request::get(url).header("Authorization", format!("Basic {basic}")).timeout(Duration::from_secs(5))).await
+        self.o.http.send(make(url).header("Authorization", format!("Basic {basic}")).timeout(Duration::from_secs(5))).await
     }
 
     /// Lockfile, running game, local tokens. Trouble here means "client down", never an error.
@@ -383,6 +387,13 @@ impl Session {
     pub async fn client_get(&self, path: &str) -> Option<Value> {
         let lock = self.state().lock.clone()?;
         self.local(&lock, path).await.ok().filter(|r| r.status == 200).map(|r| r.json())
+    }
+
+    /// Something for the Riot Client to do; the status when it didn't (0: no answer).
+    pub async fn client_send(&self, method: Method, path: &str, body: Value) -> Result<(), u16> {
+        let lock = self.state().lock.clone().ok_or(0u16)?;
+        let r = self.local_send(&lock, path, |u| Request::with(method, u, body)).await.map_err(|_| 0u16)?;
+        if r.is_success() { Ok(()) } else { Err(r.status) }
     }
 
     /// Everyone in the Riot Client's friends list who is online, you included.

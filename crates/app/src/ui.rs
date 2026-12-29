@@ -402,6 +402,14 @@ pub fn rank_icon(icon: Option<&String>, size: f32, window: &mut Window, cx: &mut
     div().relative().size(px(size)).flex_none().when(icon.is_none(), |d| d.rounded_full().border_1().border_color(white(0.15))).children(picture)
 }
 
+/// A rank's icon and name.
+pub fn rank_badge(rank: Option<&sv_shared::live::Rank>, window: &mut Window, cx: &mut App) -> Div {
+    match rank.filter(|r| r.tier > 2) {
+        None => div().t_xs().text_color(FAINT).child("Unranked"),
+        Some(r) => div().flex().min_w_0().items_center().gap(px(6.0)).child(rank_icon(r.icon.as_ref(), 24.0, window, cx)).child(div().truncate().t_sm().medium().text_color(alpha(INK, 0.9)).child(title_case(&r.name))),
+    }
+}
+
 /// "DIAMOND 1" -> "Diamond 1".
 pub fn title_case(s: &str) -> String {
     let mut c = s.chars();

@@ -16,6 +16,7 @@ pub struct LoadoutService {
 
 fn explain(e: &RiotError) -> String {
     match e {
+        RiotError::Refused(s, said) => format!("Riot refused the change (HTTP {s}: {said})."),
         RiotError::Http(404) => "Riot does not know this loadout endpoint for your account (HTTP 404).".into(),
         RiotError::Http(s @ (400 | 403 | 409 | 422)) => format!("Riot refused the change (HTTP {s})."),
         e => crate::career::plain(e),
@@ -45,7 +46,7 @@ impl LoadoutService {
         let body = next.merge_into(&live);
         let sent = match self.session.pd_send(who, true, &path, body.clone()).await {
             // Some places want it without the fields only Riot sets.
-            Err(RiotError::Http(400 | 422)) => {
+            Err(RiotError::Http(400 | 422) | RiotError::Refused(400 | 422, _)) => {
                 let mut lean = body;
                 if let Some(o) = lean.as_object_mut() {
                     o.remove("Subject");

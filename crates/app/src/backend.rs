@@ -28,6 +28,7 @@ use sv_core::mastery::MasteryService;
 use sv_core::progression::ProgressionService;
 use sv_core::players::Players;
 use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
+use sv_core::social::SocialService;
 use sv_core::saved::{LastAccount, SavedStores, SavedViews};
 use sv_core::spending::{PageJar, SpendingOptions, SpendingService};
 use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
@@ -229,6 +230,7 @@ pub struct Backend {
     pub loadout: LoadoutService,
     pub progression: ProgressionService,
     pub mastery: Arc<MasteryService>,
+    pub social: Arc<SocialService>,
     pub players: Arc<Players>,
     pub career: Arc<CareerService>,
     live_changed: Arc<tokio::sync::Notify>,
@@ -315,6 +317,7 @@ impl Backend {
         let career = CareerService::new(players.clone(), d.clone(), index.clone(), time.clone());
         let progression = ProgressionService::new(session.clone(), catalogs.clone(), players.clone(), time.clone());
         let mastery = MasteryService::new(session.clone(), catalogs.clone(), players.clone(), career.clone(), time.clone(), d.join("mastery"));
+        let social = Arc::new(SocialService::new(session.clone(), players.clone(), catalogs.clone(), d.join("friend-watch.json")));
         let (jars, folder, to_spending, own) = (accounts.clone(), d.clone(), events.clone(), accounts.clone());
         let spending = SpendingService::new(session.clone(), http.clone(), time.clone(), catalogs.clone(), SpendingOptions {
             data: d.clone(),
@@ -334,7 +337,7 @@ impl Backend {
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, loadout, progression, mastery, players, career, live_changed });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, loadout, progression, mastery, social, players, career, live_changed });
         (b, images, inbox)
     }
 
@@ -540,6 +543,20 @@ impl Backend {
                     tokio::time::sleep(Duration::from_millis(80)).await;
                     b.say(Event::Live(Box::new(b.live.view()), b.live.me().map(Box::new)));
                     b.say(Event::Players);
+                }
+            }
+        });
+    }
+
+    /// Friends you watch: coming online or finishing a match is worth a notification. Quiet in lightweight mode.
+    fn keep_friends(self: &Arc<Self>) {
+        let b = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                let Some(b) = b.upgrade() else { return };
+                if !is_lite(&b.settings, &b.session) {
+                    b.social.news().await.into_iter().for_each(|m| b.say(Event::Tell("Friend".into(), m)));
                 }
             }
         });
@@ -1047,6 +1064,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
     backend.keep_index();
     backend.keep_live();
     backend.keep_others();
+    backend.keep_friends();
     backend.show_archive();
     model
 }

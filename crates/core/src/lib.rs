@@ -23,6 +23,7 @@ pub mod progression;
 pub mod riot;
 pub mod saved;
 pub mod shop;
+pub mod social;
 pub mod spending;
 pub mod time;
 pub mod val_web_sync;
