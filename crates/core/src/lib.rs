@@ -5,11 +5,14 @@
 
 pub mod accounts;
 pub mod catalog;
+pub mod clips;
+pub mod disk_cache;
 pub mod files;
 pub mod http;
 pub mod images;
 pub mod jar;
 pub mod riot;
+pub mod saved;
 pub mod shop;
 pub mod time;
 pub mod val_web_sync;

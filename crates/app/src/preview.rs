@@ -10,6 +10,7 @@ use futures::channel::mpsc::unbounded;
 use gpui_kit::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use sv_core::clips::ClipSource;
 use sv_media::{Player, PlayerOptions, VideoState};
 
 /// Crossing a grid: the next card waits this long after the last one stopped. A card simply pointed at doesn't wait.
@@ -138,7 +139,7 @@ fn begin(cx: &mut App) {
     p.timer = None;
     let Some(card) = p.under.clone().filter(|_| !p.blocked) else { return };
     let m = AppModel::global(cx).0.read(cx);
-    let wanted = m.backend.settings.bool("hoverPreviews", true) && !m.backend.settings.bool("dataSaver", false);
+    let wanted = m.backend.settings.bool("hoverPreviews", true) && !m.backend.settings.bool("dataSaver", false) && m.backend.settings.text("perfMode").as_deref() != Some("always");
     // While Valorant runs, only in the window in use (the checks' off-screen one counts): with the game in front nothing is decoded here.
     let busy = m.session.as_ref().is_some_and(|s| s.valorant_running) && cx.active_window().is_none() && !crate::is_off_screen();
     if !wanted || busy || card.clips.is_empty() {
@@ -210,7 +211,8 @@ pub struct Clip {
     clips: Vec<String>,
     at: usize,
     room: (u32, u32),
-    player: Option<Player>,
+    /// With what it plays from.
+    player: Option<(Player, ClipSource)>,
     frame: Option<Arc<Frame>>,
     /// The frame before, kept until its successor is on screen (see `player.rs`).
     last: Option<Arc<Frame>>,
@@ -251,11 +253,13 @@ impl Clip {
 
     fn open(&mut self, cx: &mut Context<Self>) {
         self.player = None;
+        let store = AppModel::global(cx).0.read(cx).backend.clips.clone();
         // None of them plays: the artwork stays.
-        let Some(source) = self.clips.get(self.at).cloned() else { return };
+        let Some(source) = self.clips[self.at.min(self.clips.len())..].iter().find_map(|c| store.open(c, true, false)) else { return };
         let (tx, mut rx) = unbounded();
         let (width, height) = self.room;
-        self.player = Some(Player::open(PlayerOptions { source, width, height, muted: true, looped: true, autoplay: true }, move || _ = tx.unbounded_send(())));
+        let player = Player::open(PlayerOptions { source: source.address.clone(), width, height, muted: true, looped: true, autoplay: true }, move || _ = tx.unbounded_send(()));
+        self.player = Some((player, source));
         self._wake = cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 while rx.try_recv().is_ok() {}
@@ -267,7 +271,7 @@ impl Clip {
     }
 
     fn on_wake(&mut self, cx: &mut Context<Self>) {
-        let Some(p) = &self.player else { return };
+        let Some((p, _)) = &self.player else { return };
         if p.status().state == VideoState::Failed {
             self.at += 1;
             self.open(cx);

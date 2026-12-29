@@ -11,14 +11,18 @@ use crate::ui::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::json;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use sv_core::accounts::CompleteError;
+use sv_core::disk_cache::CacheStats;
 use sv_core::val_web_sync::{ServerRefresh, ValDevice, ValError, ValWebStatus};
+use sv_shared::cache::CACHE_LIMITS;
+use sv_shared::format::fmt_bytes;
 use sv_shared::connection::{AuthUrls, TokenSource};
 use sv_overlay::{Overlay, Panel, Place, Position, Side, Size};
 use sv_shared::types::{AccountInfo, AccountStatus};
 
 const TABS: [&str; 9] = ["General", "Overlays", "Accounts", "Data & Recovery", "Network", "Performance", "Stretch", "Boost", "Diagnostics"];
+pub const GENERAL: usize = 0;
 pub const OVERLAYS: usize = 1;
 pub const ACCOUNTS: usize = 2;
 pub const NETWORK: usize = 4;
@@ -37,6 +41,8 @@ enum Ask {
     Remove { id: String, name: String },
     TurnOff,
     SignOutPhones,
+    /// A cache category, or "all".
+    Clear(&'static str),
 }
 
 pub struct Settings {
@@ -51,6 +57,10 @@ pub struct Settings {
     pin: String,
     pin_focus: FocusHandle,
     ask: Option<Ask>,
+    cache: Option<CacheStats>,
+    cache_busy: bool,
+    cache_message: Option<(String, Rgba)>,
+    limits: Option<Instant>,
     /// Only there while a sample is on screen.
     overlay: Option<(Overlay, Task<()>)>,
     _subs: [Subscription; 1],
@@ -87,13 +97,17 @@ fn words(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
 impl Settings {
     pub fn new(model: Entity<Model>, cx: &mut Context<Self>) -> Self {
         let subs = [cx.observe(&model, |_, _, cx| cx.notify())];
-        Self { model, tab: ACCOUNTS, scroll: Scroller::default(), busy: false, signing_in: false, consenting: false, agree: false, adding: false, pin: String::new(), pin_focus: cx.focus_handle(), ask: None, overlay: None, _subs: subs, _tick: None }
+        Self { model, tab: GENERAL, scroll: Scroller::default(), busy: false, signing_in: false, consenting: false, agree: false, adding: false, pin: String::new(), pin_focus: cx.focus_handle(), ask: None, cache: None, cache_busy: false, cache_message: None, limits: None, overlay: None, _subs: subs, _tick: None }
     }
 
     pub fn show(&mut self, tab: usize, cx: &mut Context<Self>) {
         self.tab = tab;
         self.ask = None;
         self.scroll.jump(0.0);
+        self.limits = None;
+        if tab == GENERAL {
+            self.read_cache(None, cx);
+        }
         cx.notify();
     }
 
@@ -339,6 +353,9 @@ impl Settings {
             Some(Ask::Remove { id, .. }) => {
                 let b = self.model.read(cx).backend.clone();
                 let linked = b.accounts.list().into_iter().find(|a| a.id == id).and_then(|a| a.puuid).is_some_and(|p| b.val.status().puuid == Some(p));
+                if let Some(p) = b.accounts.list().into_iter().find(|a| a.id == id).and_then(|a| a.puuid) {
+                    b.forget(&p);
+                }
                 b.accounts.remove(&id);
                 // The account the web store is linked to takes its key off the server too. If that fails the link stays,
                 // with the reason shown, so it can be turned off there.
@@ -347,6 +364,7 @@ impl Settings {
                 }
                 b.check_now();
             }
+            Some(Ask::Clear(what)) => self.read_cache(Some(what), cx),
             Some(Ask::TurnOff) => {
                 self.adding = false;
                 self.val(async |v| v.disconnect().await, cx, |_, _, _| {});
@@ -386,6 +404,153 @@ impl Settings {
     #[cfg(feature = "shots")]
     pub fn overlay_state(&self) -> Option<sv_overlay::State> {
         self.overlay.as_ref().map(|o| o.0.state())
+    }
+
+    /// Reads what the cache holds; `clear` first empties a category, or "all".
+    pub fn read_cache(&mut self, clear: Option<&'static str>, cx: &mut Context<Self>) {
+        let job = self.model.read(cx).backend.cache(clear.map(str::to_owned));
+        self.cache_busy = true;
+        self.cache_message = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let r = job.await;
+            _ = this.update(cx, |s, cx| {
+                s.cache_busy = false;
+                match r {
+                    Ok(stats) => {
+                        s.cache_message = clear.map(|c| match stats.kept {
+                            Some((files, bytes)) if bytes > 0 => {
+                                let what = if c == "all" { "Cache" } else { c };
+                                (format!("{what} partly cleared. {files} file{} in use ({}). Close the skin or video that’s open and clear again.", if files == 1 { " is" } else { "s are" }, fmt_bytes(bytes)), WARN)
+                            }
+                            _ => ("Cache cleared. Open screens may still show loaded data.".into(), WIN),
+                        });
+                        s.cache = Some(stats);
+                    }
+                    Err(_) => s.cache_message = Some(("Could not read cache storage.".into(), WARN)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn set_limit(&mut self, mb: u64, cx: &mut Context<Self>) {
+        self.limits = None;
+        self.model.read(cx).backend.settings.set("cacheLimitMb", json!(mb));
+        self.read_cache(None, cx);
+    }
+
+    fn general(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let me = cx.entity();
+        let info = self.cache.clone();
+        let total: u64 = info.iter().flat_map(|i| i.groups.values()).sum();
+        let limit = info.as_ref().map(|i| i.limit_mb);
+        let open = self.limits.is_some();
+        let pick = limit.map(|now| {
+            let toggle = me.clone();
+            let button = menu_button("cache-limit", fmt_bytes(now * 1_048_576), open, move |_, cx| {
+                toggle.update(cx, |s, cx| {
+                    s.limits = if open { None } else { Some(Instant::now()) };
+                    cx.notify();
+                })
+            })
+            .when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()));
+            let list = self.limits.map(|at| {
+                // A limit from an earlier version stays, and stays selectable.
+                let mut sizes = CACHE_LIMITS.to_vec();
+                sizes.push(now);
+                sizes.sort_unstable();
+                sizes.dedup();
+                let rows = sizes.into_iter().map(|m| {
+                    let me = me.clone();
+                    menu_row(("limit", m), fmt_bytes(m * 1_048_576), None, m == now, move |_, cx| me.update(cx, |s, cx| s.set_limit(m, cx)))
+                });
+                let away = me.clone();
+                menu(
+                    130.0,
+                    330.0,
+                    at,
+                    window,
+                    cx,
+                    move |_, cx| {
+                        away.update(cx, |s, cx| {
+                            s.limits = None;
+                            cx.notify();
+                        })
+                    },
+                    div().children(rows),
+                )
+            });
+            div().flex().flex_col().flex_none().child(button).children(list)
+        });
+        let part = limit.map_or(0.0, |l| (total as f64 / (l * 1_048_576) as f64).min(1.0) as f32);
+        let [part] = crate::motion::glide("cache-used", [part], 420, window, cx);
+        let ask = |c: &'static str| {
+            let me = me.clone();
+            move |_: &mut Window, cx: &mut App| me.update(cx, |s, cx| s.confirm(Ask::Clear(c), cx))
+        };
+        let mut groups: Vec<(&'static str, u64)> = info.iter().flat_map(|i| i.groups.iter().map(|(n, b)| (*n, *b))).collect();
+        groups.sort_by_key(|g| std::cmp::Reverse(g.1));
+        let busy = self.cache_busy;
+        let used = div()
+            .py(px(16.0))
+            .child(div().mb(px(8.0)).flex().h(px(36.0)).items_center().justify_between().t_sm().text_color(INK).child(if info.is_some() { format!("{} used", fmt_bytes(total)) } else { "Checking…".into() }).children(pick))
+            .child(div().h(px(6.0)).rounded_full().bg(white(0.1)).child(div().h_full().w(relative(part)).rounded_full().bg(WHITE)))
+            .child(div().mt(px(8.0)).t_xs().text_color(MUTED).child(match info.as_ref().map(|i| i.synced) {
+                None => "Last sync · …".into(),
+                Some(0) => "Last sync · No saved reads yet".into(),
+                Some(t) => format!("Last sync · {}", ago(t, self.model.read(cx).backend.time.wall_ms())),
+            }));
+        let list = div().py(px(8.0)).flex().flex_wrap().justify_between().children(groups.into_iter().map(|(g, bytes)| {
+            div()
+                .w(relative(0.48))
+                .flex()
+                .h(px(40.0))
+                .items_center()
+                .gap(px(8.0))
+                .t_sm()
+                .text_color(INK)
+                .child(div().flex_1().child(g))
+                .child(div().tabular().text_color(MUTED).child(fmt_bytes(bytes)))
+                .child(btn(SharedString::from(format!("clear-{g}")), "Clear").small().tone(Tone::Ghost).disabled(busy || bytes == 0).on_click(ask(g)))
+        }));
+        let (text, color) = if busy { ("Checking…".into(), MUTED) } else { self.cache_message.clone().unwrap_or((String::new(), MUTED)) };
+        let all = div()
+            .py(px(16.0))
+            .flex()
+            .items_center()
+            .gap(px(16.0))
+            .child(btn("clear-all", "Clear all cache").small().tone(Tone::Danger).disabled(busy || total == 0).on_click(ask("all")))
+            .child(div().min_w_0().t_xs().text_color(color).child(text));
+        let cache = div()
+            .child(heading("Offline cache"))
+            .child(rows([Some(used), (total > 0).then_some(list), Some(all)].into_iter().flatten().map(IntoElement::into_any_element)))
+            .child(foot("All accounts share the limit. Half is reserved for videos, a quarter for images and a quarter for data. Your settings and saved accounts are kept separately."));
+
+        let s = self.model.read(cx).backend.settings.clone();
+        let mut switch = |key: &'static str, default: bool, label: &'static str, hint: &'static str, cx: &mut Context<Self>| {
+            let (set, me) = (s.clone(), me.clone());
+            toggle(key, s.bool(key, default), label, hint, window, cx, move |v, _, cx| {
+                set.set(key, json!(v));
+                me.update(cx, |_, cx| cx.notify());
+            })
+            .into_any_element()
+        };
+        let videos = [
+            switch("soundOn", true, "Play with sound", "Skin videos in the detail view start with their weapon audio.", cx),
+            switch("hoverPreviews", true, "Hover previews", "Point at a skin to play its highest level, muted. While Valorant runs this works only with Awesome Valorant in front.", cx),
+            switch("cacheVideos", false, "Keep watched videos on this PC", "A clip you open, or keep pointing at, is saved in full once and plays without a connection afterwards.", cx),
+            switch("dataSaver", false, "Data saver", "No hover previews, videos wait for you to press play, and nothing is saved in the background.", cx),
+        ];
+        let videos = div().child(heading("Skin videos")).child(rows(videos)).child(foot("Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time."));
+        let wait = foot("Not built yet: launch at startup, close to tray, Windows notifications, updates, and refreshing the saved data by hand.");
+        div()
+            .flex()
+            .items_start()
+            .gap(px(32.0))
+            .child(div().flex_1().min_w_0().child(cache))
+            .child(div().flex_1().min_w_0().child(videos).child(wait))
     }
 
     fn overlays(&self, cx: &mut Context<Self>) -> Div {
@@ -640,6 +805,15 @@ impl Settings {
             Ask::Remove { name, .. } => (format!("Remove {name}?"), "Its saved login is deleted. You can sign in again later.", "Remove"),
             Ask::TurnOff => ("Turn off the web store?".into(), "Your Riot cookies and saved store are deleted from the server right away.", "Turn off"),
             Ask::SignOutPhones => ("Sign out all phones?".into(), "Every phone signed in at yoshik.xyz/val, the Android widget and every iPhone widget key stop working right away. This PC stays linked; add phones again with Add device.", "Sign out"),
+            Ask::Clear(_) => Default::default(),
+        };
+        let (title, text, go) = match ask {
+            Ask::Clear(c) => (
+                if *c == "all" { "Clear all cached data?".into() } else { format!("Clear {} cache?", c.to_lowercase()) },
+                "This is for all accounts. Saved accounts, settings and personal data stay on this PC.",
+                "Clear",
+            ),
+            _ => (title, text, go),
         };
         let me = cx.entity();
         let no = me.clone();
@@ -675,6 +849,11 @@ impl Settings {
     }
 }
 
+/// The small print under a group.
+fn foot(text: &'static str) -> Div {
+    div().mt(px(10.0)).px(px(4.0)).t_xs().text_color(FAINT).child(text)
+}
+
 trait Plain {
     fn into_plain(self) -> Div;
 }
@@ -692,6 +871,7 @@ impl Render for Settings {
         let side = if win >= px(1280.0) { 40.0 } else { 24.0 };
         let me = cx.entity();
         let body = match self.tab {
+            GENERAL => self.general(window, cx).into_any_element(),
             OVERLAYS => self.overlays(cx).into_any_element(),
             ACCOUNTS => self.accounts(cx).into_any_element(),
             NETWORK => self.web_store(window, cx).into_any_element(),

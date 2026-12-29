@@ -4,10 +4,13 @@
 //! recorded TypeScript answers comparable.
 
 pub mod authorize;
+pub mod cache;
+pub mod catalog_build;
 pub mod collection;
 pub mod connection;
 pub mod dates;
 pub mod format;
+pub mod plain_error;
 pub mod pricing;
 pub mod reauth_policy;
 pub mod skin_art;

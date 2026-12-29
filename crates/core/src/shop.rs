@@ -169,6 +169,11 @@ pub fn parse_wallet(json: &Value) -> Option<Wallet> {
     Some(Wallet { vp: of(VP), rad: of(RAD), kc: of(KC) })
 }
 
+/// Whether the answer says how much VP there is.
+pub fn has_balance(json: &Value) -> bool {
+    !json["Balances"][VP].is_null()
+}
+
 /// Riot's two answers as one store.
 pub fn view_of(sf: Storefront, wallet: Option<Wallet>, source: &str, puuid: &str, now: i64) -> ShopView {
     ShopView {

@@ -128,6 +128,11 @@ impl Session {
         &self.o.http
     }
 
+    /// The Riot Client's lockfile: there while it runs.
+    pub fn client_file(&self) -> &std::path::Path {
+        &self.o.lockfile
+    }
+
     pub fn snapshot(&self) -> SessionState {
         let s = self.state();
         SessionState {

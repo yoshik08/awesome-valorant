@@ -1,6 +1,7 @@
 //! The skin video player (`components/VideoPlayer.tsx`): the still render is always underneath and the clip fades in on
 //! its first frame, so there is never an empty box.
 
+use crate::backend::AppModel;
 use crate::motion::{ease_out, entered};
 use crate::pictures::Frame;
 use crate::theme::white;
@@ -14,6 +15,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use sv_core::clips::ClipSource;
 use sv_media::{Player, PlayerOptions, Status, VideoState};
 use sv_shared::format::clock;
 
@@ -28,7 +30,8 @@ pub enum PlayerEvent {
 
 pub struct VideoPlayer {
     source: String,
-    player: Player,
+    /// With what it plays from: the saved file, or the address the clip arrives at. None yet with Data saver on.
+    player: Option<(Player, ClipSource)>,
     status: Status,
     frame: Option<Arc<Frame>>,
     /// The frame before. It goes once its successor is on screen, so their shared texture is never empty and stays.
@@ -56,16 +59,31 @@ impl VideoPlayer {
             crate::shell::video_closed(cx);
         })
         .detach();
-        let (player, _wake) = Self::open(&source, sound, room, cx);
-        Self { source, player, _wake, status: Status::default(), frame: None, last: None, first_frame: None, sound, moved: Instant::now(), drag: None, track: Rc::default(), room, focus: cx.focus_handle(), _hide: Task::ready(()) }
+        // Data saver: a video starts only when you press play.
+        let waits = AppModel::global(cx).0.read(cx).backend.settings.bool("dataSaver", false);
+        let status = Status { state: if waits { VideoState::Paused } else { VideoState::Loading }, ..Status::default() };
+        let mut s = Self { source, player: None, _wake: Task::ready(()), status, frame: None, last: None, first_frame: None, sound, moved: Instant::now(), drag: None, track: Rc::default(), room, focus: cx.focus_handle(), _hide: Task::ready(()) };
+        if !waits {
+            s.open(false, cx);
+        }
+        s
     }
 
-    fn open(source: &str, sound: bool, room: (u32, u32), cx: &mut Context<Self>) -> (Player, Task<()>) {
+    /// `fresh`: the saved copy is suspect, so the clip is downloaded again.
+    fn open(&mut self, fresh: bool, cx: &mut Context<Self>) {
+        self.player = None;
+        let clips = AppModel::global(cx).0.read(cx).backend.clips.clone();
+        let Some(source) = clips.open(&self.source, false, fresh) else {
+            self.status.state = VideoState::Failed;
+            return;
+        };
+        self.status = Status::default();
         let (tx, mut rx) = unbounded();
         // Checks and screenshots never make a sound.
-        let muted = !sound || std::env::var_os("AV_MUTE").is_some();
-        let player = Player::open(PlayerOptions { source: source.into(), width: room.0, height: room.1, muted, looped: false, autoplay: true }, move || _ = tx.unbounded_send(()));
-        let wake = cx.spawn(async move |this, cx| {
+        let muted = !self.sound || std::env::var_os("AV_MUTE").is_some();
+        let player = Player::open(PlayerOptions { source: source.address.clone(), width: self.room.0, height: self.room.1, muted, looped: false, autoplay: true }, move || _ = tx.unbounded_send(()));
+        self.player = Some((player, source));
+        self._wake = cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 while rx.try_recv().is_ok() {}
                 if this.update(cx, |s: &mut Self, cx| s.on_wake(cx)).is_err() {
@@ -73,13 +91,13 @@ impl VideoPlayer {
                 }
             }
         });
-        (player, wake)
     }
 
     fn on_wake(&mut self, cx: &mut Context<Self>) {
+        let Some((player, _)) = &self.player else { return };
         let before = self.status.state;
-        self.status = self.player.status();
-        if let Some(b) = self.player.take_frame() {
+        self.status = player.status();
+        if let Some(b) = player.take_frame() {
             self.first_frame.get_or_insert_with(Instant::now);
             let before = self.frame.replace(Arc::new(Frame::new(&b)));
             if let Some(old) = std::mem::replace(&mut self.last, before) {
@@ -112,28 +130,32 @@ impl VideoPlayer {
     }
 
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
-        if self.status.state == VideoState::Playing { self.player.pause() } else { self.player.play() }
+        match &self.player {
+            Some((p, _)) if self.status.state == VideoState::Playing => p.pause(),
+            Some((p, _)) => p.play(),
+            None => self.open(false, cx),
+        }
         self.poke(cx);
     }
 
     pub fn seek(&mut self, to: f64, cx: &mut Context<Self>) {
-        self.player.seek(to.clamp(0.0, self.status.duration));
+        let Some((p, _)) = &self.player else { return };
+        p.seek(to.clamp(0.0, self.status.duration));
         self.status.time = to;
         self.poke(cx);
     }
 
     fn set_sound(&mut self, on: bool, cx: &mut Context<Self>) {
         self.sound = on;
-        self.player.set_muted(!on || std::env::var_os("AV_MUTE").is_some());
+        if let Some((p, _)) = &self.player {
+            p.set_muted(!on || std::env::var_os("AV_MUTE").is_some());
+        }
         cx.emit(PlayerEvent::Sound(on));
         self.poke(cx);
     }
 
     fn retry(&mut self, cx: &mut Context<Self>) {
-        let (player, wake) = Self::open(&self.source, self.sound, self.room, cx);
-        self.player = player;
-        self._wake = wake;
-        self.status = Status::default();
+        self.open(true, cx);
         cx.notify();
     }
 

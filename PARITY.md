@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-At gate 1 (2026-12-29): **5 matches, 106 built, 683 missing**, 34 Android only. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+After the cache slice (2026-12-29): **5 matches, 126 built, 663 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -65,7 +65,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| HoverPreview-1 | 153 | control | … | missing | |
+| HoverPreview-1 | 153 | control | … | built | mock: enter, cross, leave, scroll, open; plays from disk the second time |
 
 ### components/PlayerName
 
@@ -110,7 +110,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| SkinTile-1 | 38 | control | … … … … … … | built | side by side; no hover preview or watch mark yet |
+| SkinTile-1 | 38 | control | … … … … … … | built | side by side; no watch mark yet |
 
 ### components/VideoPlayer
 
@@ -224,7 +224,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Collection-18 | 366 | heading | Nothing matches | built | seen |
 | Collection-19 | 369 | control | Btn: Clear filters | built | not clicked in a run yet |
 | Collection-20 | 388 | control | SkinCard: | Android only | |
-| Collection-21 | 395 | control | SkinTile: | built | side by side with 07-collection; no hover preview yet |
+| Collection-21 | 395 | control | SkinTile: | built | side by side with 07-collection |
 
 ### screens/DataRecovery
 
@@ -596,11 +596,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | --- | --- | --- | --- | --- | --- |
 | Settings-1 | 47 | part | PageHeader: Settings | missing | |
 | Settings-2 | 48 | control | Segmented: | built | side by side with 24-settings-accounts; six of nine tabs are not built and say so, no Beta mark |
-| Settings-3 | 111 | part | Group: Offline cache · All accounts share the limit. Half is reserved for videos, a quarter for images and a quarter for data. Your archive, match records, presets and Va | missing | |
+| Settings-3 | 111 | part | Group: Offline cache · All accounts share the limit. Half is reserved for videos, a quarter for images and a quarter for data. Your archive, match records, presets and Va | built | mock, off-screen, screenshots; limit, use per kind, last sync; no "Refresh now" yet |
 | Settings-4 | 115 | control | Select: | missing | |
 | Settings-5 | 125 | control | Btn: Clear | missing | |
 | Settings-6 | 131 | control | Btn: Refreshing… / Refresh now | missing | |
-| Settings-7 | 132 | control | Btn: Clear all cache | missing | |
+| Settings-7 | 132 | control | Btn: Clear all cache | built | mock: files gone, catalog rebuilt at the next start |
 | Settings-8 | 190 | part | Group: Updates | missing | |
 | Settings-9 | 192 | part | Row: Debug build / Portable build · This build can't update itself. | missing | |
 | Settings-10 | 193 | control | Btn: New version on GitHub | missing | |
@@ -628,11 +628,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-32 | 372 | control | Toggle: Live watch · Get the map and starting side (ATK or DEF) for Competitive matches even with the app closed. A quiet notification stays visible while watching. Live  | Android only | |
 | Settings-33 | 378 | control | Toggle: Data saver · No skin videos and nothing loaded ahead of time. Animations are kept to a minimum. | Android only | |
 | Settings-34 | 381 | control | Toggle: Windows notifications · A skin on your watchlist shows up in your store, or a session expires. | missing | |
-| Settings-35 | 389 | part | Group: Skin videos · Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time. | missing | |
-| Settings-36 | 390 | control | Toggle: Play with sound · Skin videos in the detail view start with their weapon audio. | missing | |
-| Settings-37 | 394 | control | Toggle: Hover previews · Point at a skin to play its highest level, muted. While Valorant runs this works only with SexyVal in front. | missing | |
-| Settings-38 | 395 | control | Toggle: Keep watched videos on this PC · A clip you open, or keep pointing at, is saved in full once and plays without a connection afterwards. | missing | |
-| Settings-39 | 396 | control | Toggle: Data saver · No hover previews, videos wait for you to press play, and nothing is saved in the background. | missing | |
+| Settings-35 | 389 | part | Group: Skin videos · Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time. | built | mock, off-screen, screenshots |
+| Settings-36 | 390 | control | Toggle: Play with sound · Skin videos in the detail view start with their weapon audio. | built | mock, off-screen, screenshots |
+| Settings-37 | 394 | control | Toggle: Hover previews · Point at a skin to play its highest level, muted. While Valorant runs this works only with SexyVal in front. | built | mock, off-screen, screenshots |
+| Settings-38 | 395 | control | Toggle: Keep watched videos on this PC · A clip you open, or keep pointing at, is saved in full once and plays without a connection afterwards. | built | mock, off-screen, screenshots |
+| Settings-39 | 396 | control | Toggle: Data saver · No hover previews, videos wait for you to press play, and nothing is saved in the background. | built | mock, off-screen, screenshots |
 | Settings-40 | 402 | part | Group: Store history · Your stores are kept on this phone only. The background check signs in with your saved Riot sign-in, like the Store widget, and fetches only your s | Android only | |
 | Settings-41 | 403 | control | Toggle: Save stores in the background · A few minutes after each daily reset, SexyVal fetches your new store even when the app is closed, so Store › History has every day | Android only | |
 | Settings-42 | 412 | part | Group: Live and history | missing | |
@@ -670,7 +670,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| Shop-1 | 136 | control | SkinTile: | built | side by side; no hover preview or watch mark yet |
+| Shop-1 | 136 | control | SkinTile: | built | side by side; no watch mark yet |
 | Shop-2 | 152 | control | SkinTile: | Android only | |
 | Shop-3 | 162 | control | BarButton: Refresh store | Android only | |
 | Shop-4 | 167 | control | PullToRefresh: | Android only | |
@@ -804,7 +804,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc cache:peek | renderer only | Android only |  |
 | rpc cache:refresh | renderer only | Android only |  |
 | rpc cache:sync | renderer only | Android only |  |
-| rpc catalog:get | core/app.ts:619 | missing | reads the saved catalog; does not build it from valorant-api.com yet |
+| rpc catalog:get | core/app.ts:619 | built | built from valorant-api.com; every field equal to SexyVal’s own answer on the same day’s data |
 | rpc catalog:refresh | core/app.ts:620 | missing |  |
 | rpc clipboard:write | core/app.ts:989 | missing |  |
 | rpc debug:get | core/app.ts:1017 | missing |  |
@@ -929,7 +929,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | --- | --- | --- | --- |
 | event accounts | account list changed | built | mock, off-screen run of the app |
 | event alert | sign-in needed dialog | missing |  |
-| event catalog | catalog arrived or changed | missing |  |
+| event catalog | catalog arrived or changed | built | new version, three days old, or an unknown skin in the store |
 | event health | connection health | missing |  |
 | event mastery | mastery numbers | missing |  |
 | event owned | owned items | built | mock, off-screen run of the app |
@@ -961,11 +961,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting notifications | missing |  |
 | setting backgroundStore | Android only |  |
 | setting liveWatch | Android only |  |
-| setting dataSaver | missing |  |
-| setting cacheVideos | missing |  |
+| setting dataSaver | built | switch in Settings |
+| setting cacheVideos | built | switch in Settings |
 | setting videoCacheMaxMb | missing |  |
-| setting cacheLimitMb | missing |  |
-| setting hoverPreviews | missing |  |
+| setting cacheLimitMb | built | menu in Settings |
+| setting hoverPreviews | built | switch in Settings |
 | setting soundOn | built | not listened to |
 | setting appIcon | missing |  |
 | setting platformType | missing |  |
@@ -1003,12 +1003,12 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file val-web.json | built | own format; importing SexyVal’s data is phase 4 |
 | file connection-cache.json | built | own format; importing SexyVal’s data is phase 4 |
 | file prices.json | built | own format; importing SexyVal’s data is phase 4 |
-| file catalog/catalog.json | missing | read, not written yet |
+| file catalog/catalog.json | built | written and read |
 | file assets/img | built | own format; importing SexyVal’s data is phase 4 |
 | file browse.json | missing |  |
 | file bundles.json | missing |  |
 | file shop-history.json | missing |  |
-| file store-cache.json | missing |  |
+| file store-cache.json | built | shown at once on the next start and offline |
 | file wishlist.json | missing |  |
 | file spending.json | missing |  |
 | file offers.json | missing |  |
@@ -1018,7 +1018,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file encounters-v1.json | missing |  |
 | file last5-index.json | missing |  |
 | file last5-summaries-v1.json | missing |  |
-| file last-account.json | missing |  |
+| file last-account.json | built | shown while nobody is signed in |
 | file last-version.txt | missing |  |
 | file resume.json | missing |  |
 | file calibration.json | missing |  |
@@ -1027,7 +1027,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file friend-watch.json | missing |  |
 | file lineups.json | missing |  |
 | file loadout-presets.json | missing |  |
-| file matches/, views/, mmr-updates/, mastery/, warehouse/, videos/ and cache-index.json | missing |  |
+| file matches/, views/, mmr-updates/, mastery/, warehouse/, videos/ and cache-index.json | missing | videos/, cache-index.json and views/Collection (what you own) work; the rest comes with its screens |
 | file <match>.vrf.json | missing |  |
 | file vault-state.json and the Vault folder | missing |  |
 | file stretch-state.txt | missing |  |
@@ -1051,8 +1051,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Friend watch | core/app.ts:464 | missing |  |
 | Backups (Data vault) | core/services/vault.ts:220 | missing |  |
 | Price list scrape per game version, offers | core/services/priceScrape.ts, offers.ts | missing |  |
-| Disk cache scan and limit, saved clips | main/services/diskCache.ts, main/videoStore.ts | missing |  |
-| Catalog check | core/services/catalog.ts | missing |  |
+| Disk cache scan and limit, saved clips | main/services/diskCache.ts, main/videoStore.ts | built | original tests ported; mock runs: shared download, restart, offline, 64 MB limit, clear |
+| Catalog check | core/services/catalog.ts | built | original rules; differences in DECISIONS.md |
 | Update check, download, install at a safe moment | main/update.ts:71-111 | missing |  |
 | Lightweight mode while Valorant runs | main/services/perf.ts:21 | missing |  |
 | Stretch watcher and restore | main/services/stretch.ts | missing |  |

@@ -6,24 +6,32 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::{BoxFuture, FutureExt};
 use gpui_kit::{App, AppContext, Context, Entity, Global, SharedString, Task};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use sv_core::accounts::{AccountEvent, Accounts, AccountsOptions, SignIn};
+use sv_core::catalog::CatalogService;
+use sv_core::clips::{ClipOptions, Clips};
+use sv_core::disk_cache::{CacheStats, DiskCache};
 use sv_core::files;
 use sv_core::http::{Http, Net, Request};
 use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
-use sv_core::riot::{AccountMode, Session, SessionOptions, SessionState, item_types};
-use sv_core::shop::{SkinLookup, parse_storefront, parse_wallet, view_of};
+use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
+use sv_core::saved::{LastAccount, SavedStores, SavedViews};
+use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
 use sv_core::time::{SystemTimes, Time};
 use sv_core::val_web_sync::{ValWebHost, ValWebOptions, ValWebStatus, ValWebSync};
+use sv_shared::cache::{Area, budget, cache_settings};
+use sv_shared::catalog_build::shared_name_prefix;
 use sv_shared::collection::{OwnedSets, parse_owned_items};
 use sv_shared::connection::{AuthUrls, TokenSource};
+use sv_shared::plain_error::store_error_text;
 use sv_shared::pricing::{ObservedPrice, OfferPrices, PriceList, PriceMap, build_price_map, record_prices};
-use sv_shared::types::{AccountInfo, Catalog, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
+use sv_shared::types::{AccountInfo, Catalog, CatalogStatus, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
 use sv_shared::val_web::ValCookie;
 
 /// Where this run keeps its data and whom it talks to.
@@ -49,7 +57,12 @@ impl Config {
 pub enum Event {
     Session(SessionState, Option<SharedString>),
     Shop(Box<ShopView>),
-    Owned(Result<Owned, SharedString>),
+    /// What an account owns: saved from before (`true`) or just answered.
+    Owned(Owned, bool),
+    OwnedFailed(SharedString),
+    /// The account last on screen, while nobody is signed in yet.
+    Last(Option<LastAccount>),
+    Catalog(Arc<Catalog>, Arc<HashMap<String, usize>>),
     Accounts,
     Val,
     Toast(Level, SharedString),
@@ -63,7 +76,7 @@ pub enum Level {
     Error,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Owned {
     pub sets: OwnedSets,
     /// buddies, sprays, cards, titles
@@ -78,7 +91,11 @@ pub struct SettingsFile {
 
 impl SettingsFile {
     fn load(file: PathBuf) -> Self {
-        let values = files::read_json(&file).ok().unwrap_or_default();
+        let mut values: Map<String, Value> = files::read_json(&file).ok().unwrap_or_default();
+        // Decided once: writing another setting must not make this profile look like an old one.
+        let (clips, limit) = cache_settings(&values);
+        values.entry("cacheVideos").or_insert(json!(clips));
+        values.entry("cacheLimitMb").or_insert(json!(limit));
         Self { file, values: Mutex::new(values) }
     }
     pub fn bool(&self, key: &str, default: bool) -> bool {
@@ -86,6 +103,9 @@ impl SettingsFile {
     }
     pub fn text(&self, key: &str) -> Option<String> {
         self.values.lock().unwrap().get(key).and_then(Value::as_str).map(str::to_owned)
+    }
+    pub fn cache_limit_mb(&self) -> u64 {
+        self.values.lock().unwrap().get("cacheLimitMb").and_then(Value::as_f64).map_or(512, |n| n as u64)
     }
     pub fn set(&self, key: &str, v: Value) {
         let mut all = self.values.lock().unwrap();
@@ -121,7 +141,7 @@ impl ValWebHost for Host {
         self.accounts.sso_cookies(id)
     }
     fn current_shop(&self) -> Option<ShopView> {
-        Some(self.shop.lock().unwrap().clone()).filter(|s| s.status == ShopStatus::Done)
+        Some(self.shop.lock().unwrap().clone()).filter(|s| s.status == ShopStatus::Done && s.cached != Some(true))
     }
     fn changed(&self) {
         _ = self.events.unbounded_send(Event::Val);
@@ -149,13 +169,22 @@ pub struct Backend {
     pub val: Arc<ValWebSync>,
     pub settings: Arc<SettingsFile>,
     pub time: Arc<dyn Time>,
+    pub clips: Arc<Clips>,
+    index: Arc<DiskCache>,
+    stores: SavedStores,
+    views: SavedViews,
+    last: Mutex<Option<LastAccount>>,
+    /// The store failure last said out loud: one outage is one message.
+    told: Mutex<Option<String>>,
     http: Arc<dyn Http>,
+    me: Weak<Self>,
     /// Name and picture of every bundle seen since the start.
     bundles: Mutex<HashMap<String, (String, Option<String>)>>,
     shop: Arc<Mutex<ShopView>>,
     events: UnboundedSender<Event>,
     recheck: Arc<tokio::sync::Notify>,
-    catalog: Arc<OnceLock<Arc<Catalog>>>,
+    catalog: Mutex<Arc<Catalog>>,
+    pub catalogs: CatalogService,
 }
 
 impl Backend {
@@ -163,10 +192,17 @@ impl Backend {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(6).thread_stack_size(1024 * 1024).thread_keep_alive(Duration::from_secs(5)).thread_name("services").enable_all().build().expect("threads");
         let _in = rt.enter();
         let d = &config.data;
-        let http: Arc<dyn Http> = Arc::new(Net::new().expect("Windows' certificate store"));
+        let net = Arc::new(Net::new().expect("Windows' certificate store"));
+        let http: Arc<dyn Http> = net.clone();
         let time: Arc<dyn Time> = SystemTimes::new();
         let settings = Arc::new(SettingsFile::load(d.join("settings.json")));
-        let images = Arc::new(ImageStore::new(d.join("assets").join("img"), http.clone()));
+        let limit = settings.clone();
+        let index = DiskCache::load(d.clone(), time.clone(), move || limit.cache_limit_mb());
+        let images = Arc::new(ImageStore::new(d.join("assets").join("img"), http.clone(), index.clone()));
+        let catalogs = CatalogService::new(d.join("catalog"), http.clone(), time.clone(), index.clone());
+        let stores = SavedStores::load(d.join("store-cache.json"), index.clone());
+        let views = SavedViews::new(d, index.clone());
+        let last = Mutex::new(LastAccount::load(&d.join("last-account.json")));
         let (events, inbox) = unbounded();
         let val: Arc<OnceLock<Arc<ValWebSync>>> = Arc::default();
         let recheck = Arc::new(tokio::sync::Notify::new());
@@ -207,11 +243,179 @@ impl Backend {
             accounts: Some(accounts.clone()),
             mode: Box::new(move || if modes.text("accountMode").as_deref() == Some("pinned") { AccountMode::Pinned } else { AccountMode::Follow }),
         }));
+        let (saving, max, lite, game) = (settings.clone(), settings.clone(), settings.clone(), session.clone());
+        let clips = Clips::new(
+            ClipOptions {
+                dir: d.join("videos"),
+                cdn: net,
+                saving: Box::new(move || saving.bool("cacheVideos", false) && !saving.bool("dataSaver", false)),
+                background: Box::new(move || !is_lite(&lite, &game)),
+                max_bytes: Box::new(move || budget(max.cache_limit_mb(), Area::Videos)),
+                index: Some(index.clone()),
+                linger: ClipOptions::LINGER,
+                handoff: ClipOptions::HANDOFF,
+            },
+            rt.handle().clone(),
+        );
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new(Self { rt, config, accounts, session, val: sync, settings, time, http, bundles: Mutex::default(), shop, events, recheck, catalog: Arc::default() });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs });
         (b, images, inbox)
+    }
+
+    /// Keeps the cache's index: saved every 20 s, and checked against the folders once, after the first screens are up.
+    /// Lightweight mode puts that off until the game closes.
+    fn keep_index(self: &Arc<Self>) {
+        let b = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            let mut scanned = false;
+            for tick in 1u64.. {
+                tokio::time::sleep(Duration::from_secs(4)).await;
+                let Some(b) = b.upgrade() else { return };
+                let scan = !scanned && tick >= 3 && !is_lite(&b.settings, &b.session);
+                scanned |= scan;
+                if scan || tick % 5 == 0 {
+                    _ = tokio::task::spawn_blocking(move || {
+                        if scan {
+                            b.index.scan();
+                        }
+                        b.index.flush();
+                    })
+                    .await;
+                }
+            }
+        });
+    }
+
+    fn known(&self) -> Arc<Catalog> {
+        self.catalog.lock().unwrap().clone()
+    }
+
+    /// A new catalog, for the store's names and the screens.
+    async fn adopt(&self, c: Catalog) {
+        let made = tokio::task::spawn_blocking(move || {
+            let at = sv_shared::collection::skin_index(&c.skins);
+            (Arc::new(c), Arc::new(at))
+        });
+        if let Ok((c, at)) = made.await {
+            *self.catalog.lock().unwrap() = c.clone();
+            self.say(Event::Catalog(c, at));
+        }
+    }
+
+    /// The saved catalog, then a newer one when there is reason to look: at the start, and every six hours after that.
+    fn keep_catalog(self: &Arc<Self>) {
+        let b = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            // The Riot side starts once names are known, or a moment later when they have to be downloaded first.
+            if let Some(b) = b.upgrade() {
+                let me = b.clone();
+                let saved = tokio::task::spawn_blocking(move || me.catalogs.saved()).await.unwrap_or_default();
+                if !saved.skins.is_empty() {
+                    b.adopt(saved).await;
+                }
+                b.watch();
+            }
+            let mut start = true;
+            loop {
+                let Some(b) = b.upgrade() else { return };
+                let none = b.known().skins.is_empty();
+                // Only the first look may happen while Valorant runs.
+                if start || none || !is_lite(&b.settings, &b.session) {
+                    match b.catalogs.update(false).await {
+                        Ok(Some(c)) => {
+                            b.adopt(c).await;
+                            b.refresh_shop();
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            log::warn!("catalog: {e}");
+                            if none {
+                                b.say(Event::Catalog(Arc::new(Catalog { status: CatalogStatus::Error, error: Some(format!("{e}. Awesome Valorant tries again in a minute.")), ..Default::default() }), Arc::default()));
+                            }
+                        }
+                    }
+                }
+                start = false;
+                let wait = if b.known().skins.is_empty() { 60 } else { 30 * 60 };
+                drop(b);
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+            }
+        });
+    }
+
+    /// Cache usage for Settings; `clear` first empties one category, or "all".
+    pub fn cache(self: &Arc<Self>, clear: Option<String>) -> tokio::task::JoinHandle<CacheStats> {
+        let b = self.clone();
+        self.rt.spawn_blocking(move || {
+            let is = |n: &str| clear.as_deref().is_some_and(|c| c == "all" || c == n);
+            if is("Videos") {
+                b.clips.stop();
+            }
+            if is("Store") {
+                b.stores.clear();
+            }
+            b.index.info(clear.as_deref())
+        })
+    }
+
+    /// Quitting: unfinished clips take their files with them, and the index is saved.
+    pub fn close(&self) {
+        self.clips.stop();
+        self.index.flush();
+    }
+
+    /// Nobody is signed in: the last account's store and collection, from disk, until Riot answers.
+    async fn show_saved(self: &Arc<Self>) {
+        // An account whose sign-in was removed isn't shown again: `forget` took it out.
+        let last = self.last.lock().unwrap().clone();
+        let pinned = (self.settings.text("accountMode").as_deref() == Some("pinned")).then(|| self.accounts.list().into_iter().find(|a| a.active)).flatten();
+        let who = match pinned {
+            Some(a) if a.puuid.is_some() => Some(LastAccount { puuid: a.puuid.unwrap_or_default(), label: a.name.map(|n| format!("{n}#{}", a.tag.unwrap_or_default())), region: None }),
+            _ => last,
+        };
+        let puuid = who.as_ref().map(|w| w.puuid.clone());
+        self.say(Event::Last(who));
+        self.show_account(puuid.as_deref()).await;
+    }
+
+    /// What is known about an account from before, at once; never the previous account's.
+    async fn show_account(self: &Arc<Self>, puuid: Option<&str>) {
+        let generation = self.session.generation();
+        let signed_in = self.session.snapshot().puuid;
+        if (puuid.is_some() && self.shop.lock().unwrap().puuid.as_deref() == puuid) || (signed_in.is_some() && signed_in.as_deref() != puuid) {
+            return;
+        }
+        let v = puuid.and_then(|p| self.stores.get(p)).unwrap_or_default();
+        *self.shop.lock().unwrap() = v.clone();
+        self.say(Event::Shop(Box::new(v)));
+        let Some(p) = puuid.map(str::to_owned) else { return };
+        let b = self.clone();
+        let saved = tokio::task::spawn_blocking(move || b.views.get::<Owned>("Collection", &p)).await.ok().flatten();
+        if let Some(o) = saved.filter(|_| self.session.generation() == generation) {
+            self.say(Event::Owned(o, true));
+        }
+    }
+
+    fn remember(&self, s: &SessionState) {
+        let Some(puuid) = s.puuid.clone() else { return };
+        let mut last = self.last.lock().unwrap();
+        let before = last.as_ref().filter(|l| l.puuid == puuid);
+        let now = LastAccount { label: s.label.clone().or_else(|| before.and_then(|l| l.label.clone())), region: s.region.clone(), puuid };
+        if last.as_ref() != Some(&now) {
+            LastAccount::save(&self.config.data.join("last-account.json"), Some(&now));
+            *last = Some(now);
+        }
+    }
+
+    /// Its sign-in was removed: not shown again unless somebody signs in to it.
+    pub fn forget(&self, puuid: &str) {
+        let mut last = self.last.lock().unwrap();
+        if last.as_ref().is_some_and(|l| l.puuid == puuid) {
+            *last = None;
+            LastAccount::save(&self.config.data.join("last-account.json"), None);
+        }
     }
 
     fn say(&self, e: Event) {
@@ -227,28 +431,52 @@ impl Backend {
         let b = Arc::downgrade(self);
         let recheck = self.recheck.clone();
         self.rt.spawn(async move {
-            let (mut known, mut failed_at, mut first) = (0, None::<Instant>, true);
+            let (mut known, mut failed_at) = (None, None::<Instant>);
+            // The Riot Client says who is playing within a moment. Without it, or when it takes long, the last account is
+            // shown straight away.
+            if let Some(b) = b.upgrade() {
+                let wait = if b.session.client_file().exists() && b.settings.text("accountMode").as_deref() != Some("pinned") { 1500 } else { 0 };
+                b.rt.spawn({
+                    let b = b.clone();
+                    async move {
+                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                        if b.session.snapshot().puuid.is_none() {
+                            b.show_saved().await;
+                        }
+                    }
+                });
+            }
             loop {
                 let Some(b) = b.upgrade() else { return };
                 let trouble = b.session.ensure().await.err().map(|w| SharedString::from(w.0));
                 let s = b.session.snapshot();
                 b.say(Event::Session(s.clone(), trouble.clone()));
+                if trouble.is_none() {
+                    b.remember(&s);
+                }
                 let ends = b.shop.lock().unwrap().daily_ends_at;
-                let rotated = ends.is_some_and(|e| b.time.wall_ms() > e + 60_000);
+                let rotated = ends.is_some_and(|e| b.time.wall_ms() > e + 60_000) && failed_at.is_none();
                 let retry = failed_at.is_some_and(|t| t.elapsed() > Duration::from_secs(60));
-                if s.generation != known || (trouble.is_none() && (rotated || retry)) {
-                    if s.generation != known && !first {
-                        *b.shop.lock().unwrap() = ShopView::default();
-                        b.say(Event::Shop(Box::default()));
+                // Something in it has no name yet: valorant-api.com may know it by now. And at least once an hour.
+                let due = {
+                    let shop = b.shop.lock().unwrap();
+                    let wait = if shop.is_pending() || shop.bundles.iter().flatten().any(|x| !b.bundles.lock().unwrap().contains_key(&x.id)) { 30 } else { 60 };
+                    shop.status == ShopStatus::Done && shop.cached != Some(true) && shop.fetched_at.is_some_and(|t| b.time.wall_ms() - t > wait * 60_000)
+                };
+                if known != Some(s.generation) || (trouble.is_none() && (rotated || retry || due)) {
+                    let switched = known.is_some_and(|k| k != s.generation);
+                    known = Some(s.generation);
+                    if s.puuid.is_some() {
+                        b.show_account(s.puuid.as_deref()).await;
+                    } else if switched {
+                        b.show_saved().await;
                     }
-                    known = s.generation;
                     if let Some(p) = s.puuid.filter(|_| trouble.is_none()) {
                         b.val.on_account_active(&p);
                         let (shop, ()) = tokio::join!(b.load_shop(&p), b.load_owned(&p));
                         failed_at = (!shop).then(Instant::now);
                     }
                 }
-                first = false;
                 drop(b);
                 tokio::select! {
                     () = tokio::time::sleep(Duration::from_secs(5)) => {}
@@ -260,28 +488,48 @@ impl Backend {
 
     async fn load_shop(&self, puuid: &str) -> bool {
         let generation = self.session.generation();
-        let before = self.shop.lock().unwrap().clone();
+        let before = Some(self.shop.lock().unwrap().clone()).filter(|s| s.puuid.as_deref() == Some(puuid)).or_else(|| self.stores.get(puuid)).unwrap_or_default();
         self.say(Event::Shop(Box::new(ShopView { status: ShopStatus::Loading, error: None, ..before.clone() })));
         let (sf, wallet) = tokio::join!(self.session.storefront(puuid), self.session.wallet(puuid));
         // Never put one account's store under another.
         if self.session.generation() != generation {
             return true;
         }
-        let empty = Arc::default();
-        let catalog = self.catalog.get().unwrap_or(&empty);
         let now = self.time.wall_ms();
+        let wallet = wallet.inspect_err(|e| log::warn!("wallet failed: {e}")).ok();
         let view = match sf {
             Ok((sf, source)) => {
-                let v = view_of(parse_storefront(&sf, &SkinLookup::new(catalog), now), wallet.ok().as_ref().and_then(parse_wallet), source, puuid, now);
-                if v.daily.is_empty() { Err("Incomplete store. Try again shortly.".to_owned()) } else { Ok(v) }
+                let v = view_of(parse_storefront(&sf, &SkinLookup::new(&self.known()), now), wallet.as_ref().and_then(parse_wallet), source, puuid, now);
+                self.stores.check(puuid, &v, wallet.as_ref().is_some_and(has_balance)).map(|()| v).map_err(str::to_owned)
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => {
+                log::warn!("store refresh failed: {e}");
+                Err(match &e {
+                    RiotError::Http(status) => store_error_text(Some(*status), ""),
+                    RiotError::NoAnswer(_) => store_error_text(None, ""),
+                    e => store_error_text(None, &e.to_string()),
+                })
+            }
         };
         let ok = view.is_ok();
+        if let Err(e) = &view {
+            // The minute-by-minute retries of one outage say so once.
+            if self.told.lock().unwrap().replace(e.clone()).as_ref() != Some(e) {
+                self.toast(Level::Error, e.clone());
+            }
+        } else {
+            *self.told.lock().unwrap() = None;
+        }
         let mut view = view.unwrap_or_else(|e| ShopView { status: ShopStatus::Error, error: Some(e), cached: Some(!before.daily.is_empty()), ..before });
         for b in view.bundles.iter_mut().flatten() {
             if let Some(k) = self.bundles.lock().unwrap().get(&b.id).cloned() {
                 (b.name, b.icon) = k;
+            } else if ok {
+                // Not on valorant-api.com yet: named after what its skins share.
+                let names: Vec<&str> = b.items.iter().filter(|i| i.pending != Some(true)).map(|i| i.name.as_str()).collect();
+                if let Some(n) = shared_name_prefix(&names) {
+                    b.name = n;
+                }
             }
         }
         *self.shop.lock().unwrap() = view.clone();
@@ -295,7 +543,22 @@ impl Backend {
             }
             *self.shop.lock().unwrap() = view.clone();
             self.say(Event::Shop(Box::new(view.clone())));
-            self.val.on_shop(view, puuid);
+            self.val.on_shop(view.clone(), puuid);
+            // Last: with its bundles' names.
+            if let Some(b) = self.me.upgrade() {
+                // A bundle newer than the catalog: on screen as "New skin", and looked up right away. (Without any catalog
+                // the first one is already on its way.)
+                if view.is_pending() && !self.known().skins.is_empty() {
+                    let b = b.clone();
+                    self.rt.spawn(async move {
+                        if let Some(c) = b.catalogs.learn().await {
+                            b.adopt(c).await;
+                            b.refresh_shop();
+                        }
+                    });
+                }
+                _ = tokio::task::spawn_blocking(move || b.stores.keep(&view)).await;
+            }
         }
         ok
     }
@@ -345,7 +608,15 @@ impl Backend {
                 None => o.sets.chromas = ids,
             }
         }
-        self.say(Event::Owned(if failed == TYPES.len() { Err("Riot didn’t say what you own. Try Refresh in a moment.".into()) } else { Ok(o) }));
+        if failed == TYPES.len() {
+            return self.say(Event::OwnedFailed("Riot didn’t say what you own. Try Refresh in a moment.".into()));
+        }
+        self.say(Event::Owned(o.clone(), false));
+        // Only a whole answer is worth keeping.
+        if let Some(b) = self.me.upgrade().filter(|_| failed == 0 && !o.sets.levels.is_empty()) {
+            let key = puuid.to_owned();
+            _ = tokio::task::spawn_blocking(move || b.views.keep("Collection", &key, &o)).await;
+        }
     }
 
     pub fn check_now(&self) {
@@ -369,6 +640,15 @@ impl Backend {
     }
 }
 
+/// Lightweight mode (`shared/perf.ts`): by itself while Valorant runs, unless Settings say otherwise.
+fn is_lite(settings: &SettingsFile, session: &Session) -> bool {
+    match settings.text("perfMode").as_deref() {
+        Some("always") => true,
+        Some("normal") => false,
+        _ => session.snapshot().valorant_running,
+    }
+}
+
 pub struct Toast {
     pub id: u64,
     pub level: Level,
@@ -385,6 +665,8 @@ pub struct Model {
     pub owned: Option<Arc<Owned>>,
     pub owned_error: Option<SharedString>,
     pub shop: ShopView,
+    /// Whose saved store and collection are shown while nobody is signed in.
+    last: Option<LastAccount>,
     pub session: Option<SessionState>,
     pub trouble: Option<SharedString>,
     pub accounts: Vec<AccountInfo>,
@@ -435,6 +717,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             owned: None,
             owned_error: None,
             shop: ShopView::default(),
+            last: None,
             session: None,
             trouble: None,
             toasts: Vec::new(),
@@ -445,27 +728,18 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
         }
     });
     cx.set_global(AppModel(model.clone()));
+    cx.on_app_quit({
+        let model = model.clone();
+        move |cx| {
+            model.read(cx).backend.close();
+            async {}
+        }
+    })
+    .detach();
     // The catalog is 3.7 MB of JSON: read beside the first frame, not before it.
-    model.update(cx, |m, cx| {
-        let file = m.backend.config.data.join("catalog").join("catalog.json");
-        let load = m.backend.rt.spawn_blocking(move || {
-            let c = sv_core::catalog::load(&file);
-            let at = sv_shared::collection::skin_index(&c.skins);
-            (Arc::new(c), Arc::new(at))
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok((catalog, at)) = load.await else { return };
-            _ = this.update(cx, |m, cx| {
-                _ = m.backend.catalog.set(catalog.clone());
-                m.catalog = catalog;
-                m.skin_at = at;
-                m.price();
-                m.backend.watch();
-                cx.notify();
-            });
-        })
-        .detach();
-    });
+    let backend = model.read(cx).backend.clone();
+    backend.keep_catalog();
+    backend.keep_index();
     model
 }
 
@@ -480,7 +754,9 @@ impl Model {
                 if self.session.as_ref() == Some(&s) && self.trouble == trouble {
                     return;
                 }
-                if self.session.as_ref().is_some_and(|old| old.puuid != s.puuid) {
+                // Another account; the saved view of the same one stays while it signs in.
+                let shown = self.session.as_ref().and_then(|s| s.puuid.as_ref()).or(self.last.as_ref().map(|l| &l.puuid));
+                if s.puuid.is_some() && s.puuid.as_ref() != shown {
                     self.owned = None;
                 }
                 self.session = Some(s);
@@ -488,17 +764,31 @@ impl Model {
             }
             Event::Shop(v) => {
                 self.shop = *v;
-                if self.shop.status == ShopStatus::Done && record_prices(&mut self.seen, &self.shop, self.backend.time.wall_ms()) {
+                if self.shop.status == ShopStatus::Done && self.shop.cached != Some(true) && record_prices(&mut self.seen, &self.shop, self.backend.time.wall_ms()) {
                     self.price();
                     let (file, seen) = (self.backend.config.data.join("prices.json"), json!({ "v": 1, "prices": self.seen }));
                     self.backend.rt.spawn_blocking(move || files::write_json(&file, &seen));
                 }
             }
-            Event::Owned(Ok(o)) => {
-                self.owned = Some(Arc::new(o));
+            // A saved answer never replaces a newer one.
+            Event::Owned(o, saved) => {
+                if !saved || self.owned.is_none() {
+                    self.owned = Some(Arc::new(o));
+                }
                 self.owned_error = None;
             }
-            Event::Owned(Err(e)) => self.owned_error = Some(e),
+            Event::OwnedFailed(e) => self.owned_error = Some(e),
+            Event::Last(l) => {
+                if self.last != l {
+                    self.owned = None;
+                }
+                self.last = l;
+            }
+            Event::Catalog(c, at) => {
+                self.catalog = c;
+                self.skin_at = at;
+                self.price();
+            }
             Event::Accounts => self.accounts = self.backend.accounts.list(),
             Event::Val => self.val = self.backend.val.status(),
             Event::Toast(level, text) => return self.toast(level, text, cx),
@@ -540,6 +830,9 @@ impl Model {
     /// The Riot ID on the connection pill: a saved sign-in knows its own.
     pub fn account_name(&self) -> Option<String> {
         let s = self.session.as_ref()?;
+        if s.puuid.is_none() {
+            return self.last.as_ref()?.label.clone();
+        }
         let saved = self.accounts.iter().find(|a| a.puuid.is_some() && a.puuid == s.puuid);
         s.label.clone().or_else(|| Some(format!("{}#{}", saved?.name.as_deref()?, saved?.tag.as_deref().unwrap_or_default())))
     }

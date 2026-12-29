@@ -101,6 +101,8 @@ pub struct Net {
     internet: reqwest::Client,
     internet_no_redirects: reqwest::Client,
     riot_client: reqwest::Client,
+    /// Skin clips: no total time limit, only one on silence.
+    clips: reqwest::Client,
 }
 
 impl Net {
@@ -111,6 +113,7 @@ impl Net {
             internet_no_redirects: base().redirect(Policy::none()).build()?,
             // Never follows a redirect either: that would take the "no checks" client off this PC.
             riot_client: base().no_proxy().danger_accept_invalid_certs(true).redirect(Policy::none()).build()?,
+            clips: base().read_timeout(Duration::from_secs(30)).build()?,
         })
     }
 
@@ -154,6 +157,31 @@ impl Http for Net {
             let headers = res.headers().iter().map(|(k, v)| (k.as_str().to_owned(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
             let body = res.bytes().await.map_err(no_answer)?.to_vec();
             Ok(Response { status, headers, body })
+        })
+    }
+}
+
+impl crate::clips::Cdn for Net {
+    fn get(&self, url: &str, range: Option<String>) -> BoxFuture<'static, Result<crate::clips::Answer, String>> {
+        let mut r = self.clips.get(url);
+        // Lengths must be the file's own: never a compressed answer.
+        r = r.header("Accept-Encoding", "identity");
+        if let Some(v) = range {
+            r = r.header("Range", v);
+        }
+        Box::pin(async move {
+            let res = r.send().await.map_err(|e| no_answer(e).to_string())?;
+            let text = |k: &str| res.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_owned);
+            let (status, length, content_range) = (res.status().as_u16(), text("content-length").and_then(|v| v.parse().ok()), text("content-range"));
+            let body = futures::stream::unfold(Some(res), |res| async move {
+                let mut res = res?;
+                match res.chunk().await {
+                    Ok(Some(b)) => Some((Ok(b.to_vec()), Some(res))),
+                    Ok(None) => None,
+                    Err(e) => Some((Err(no_answer(e).to_string()), None)),
+                }
+            });
+            Ok(crate::clips::Answer { status, length, content_range, body: Box::pin(body) })
         })
     }
 }

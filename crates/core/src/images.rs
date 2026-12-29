@@ -1,6 +1,7 @@
 //! `main/protocol.ts` (svasset) and `main/artGuard.ts`: game art from valorant-api.com, kept on disk under the same file
 //! names as SexyVal, never Riot's grey X.
 
+use crate::disk_cache::DiskCache;
 use crate::files;
 use crate::http::{Http, Request};
 use futures::future::{BoxFuture, FutureExt, Shared};
@@ -24,6 +25,7 @@ type Loading = Shared<BoxFuture<'static, Result<Arc<Vec<u8>>, NoPicture>>>;
 pub struct ImageStore {
     dir: PathBuf,
     http: Arc<dyn Http>,
+    index: Arc<DiskCache>,
     loading: Arc<Mutex<HashMap<String, Loading>>>,
 }
 
@@ -35,8 +37,8 @@ fn allowed(u: &Url) -> bool {
 
 impl ImageStore {
     /// `dir`: `assets/img`.
-    pub fn new(dir: PathBuf, http: Arc<dyn Http>) -> Self {
-        Self { dir, http, loading: Arc::default() }
+    pub fn new(dir: PathBuf, http: Arc<dyn Http>, index: Arc<DiskCache>) -> Self {
+        Self { dir, http, index, loading: Arc::default() }
     }
 
     /// One file per URL: its SHA-1 and extension.
@@ -55,9 +57,9 @@ impl ImageStore {
         if let Some(l) = loading.get(u.as_str()) {
             return l.clone();
         }
-        let (file, http, key, map) = (self.file(&u), self.http.clone(), u.as_str().to_owned(), self.loading.clone());
+        let (file, http, index, key, map) = (self.file(&u), self.http.clone(), self.index.clone(), u.as_str().to_owned(), self.loading.clone());
         let job = async move {
-            let got = load(file, http, &key).await;
+            let got = load(file, http, index, &key).await;
             map.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
             got
         }
@@ -68,15 +70,17 @@ impl ImageStore {
     }
 }
 
-async fn load(file: PathBuf, http: Arc<dyn Http>, url: &str) -> Result<Arc<Vec<u8>>, NoPicture> {
+async fn load(file: PathBuf, http: Arc<dyn Http>, index: Arc<DiskCache>, url: &str) -> Result<Arc<Vec<u8>>, NoPicture> {
     let on_disk = file.clone();
     let cached = tokio::task::spawn_blocking(move || std::fs::read(on_disk).ok()).await.ok().flatten();
     // An empty file is a save cut short: downloaded again.
     if let Some(b) = cached.filter(|b| !b.is_empty()) {
         if !is_placeholder_art(&b) {
+            index.touch(&file);
             return Ok(Arc::new(b));
         }
         let _ = std::fs::remove_file(&file);
+        index.gone(&file);
         return Err(NoPicture::Refused);
     }
     let get = || http.send(Request::get(url).timeout(Duration::from_secs(20)));
@@ -93,8 +97,9 @@ async fn load(file: PathBuf, http: Arc<dyn Http>, url: &str) -> Result<Arc<Vec<u
             let copy = data.clone();
             // Saved behind the answer: a full disk must never cost the picture.
             tokio::task::spawn_blocking(move || {
-                if let Err(e) = files::write_atomic(&file, &copy) {
-                    log::warn!("picture not saved: {e}");
+                match files::write_atomic(&file, &copy) {
+                    Ok(()) => index.wrote(&file, copy.len() as u64),
+                    Err(e) => log::warn!("picture not saved: {e}"),
                 }
             });
             Ok(data)
@@ -139,6 +144,9 @@ mod tests {
             futures::future::ready(res).boxed()
         }
     }
+    fn index(d: &TempDir) -> Arc<DiskCache> {
+        DiskCache::load(d.path().into(), crate::time::SystemTimes::new(), || 512)
+    }
     const HOST: &str = "https://media.valorant-api.com";
     /// `sha1("https://media.valorant-api.com/flaky.png")`
     const EXPECTED: &str = "e3e8081ed92abca8c32d0e2120379c65122e8d31.png";
@@ -147,7 +155,7 @@ mod tests {
     async fn downloads_once_retries_a_reset_and_answers_from_disk() {
         let d = TempDir::new("images");
         let cdn = Arc::new(Cdn(AtomicUsize::new(0)));
-        let s = ImageStore::new(d.path().into(), cdn.clone());
+        let s = ImageStore::new(d.path().into(), cdn.clone(), index(&d));
         let url = format!("{HOST}/flaky.png");
         let (a, b) = tokio::join!(s.bytes(&url), s.bytes(&url));
         assert!(a.unwrap() == b.unwrap());
@@ -158,14 +166,14 @@ mod tests {
             tokio::task::yield_now().await;
         }
         assert_eq!(saved().unwrap(), EXPECTED);
-        assert!(ImageStore::new(d.path().into(), cdn.clone()).bytes(&url).await.is_ok());
+        assert!(ImageStore::new(d.path().into(), cdn.clone(), index(&d)).bytes(&url).await.is_ok());
         assert_eq!(cdn.0.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]
     async fn refuses_other_hosts_and_falls_back_to_the_next_picture() {
         let d = TempDir::new("images");
-        let s = ImageStore::new(d.path().into(), Arc::new(Cdn(AtomicUsize::new(9))));
+        let s = ImageStore::new(d.path().into(), Arc::new(Cdn(AtomicUsize::new(9))), index(&d));
         for bad in ["https://evil.example/a.png", "http://media.valorant-api.com/a.png", "https://valorant-api.com.evil.example/a.png", "file:///c:/x", ""] {
             assert_eq!(s.bytes(bad).await.err(), Some(NoPicture::Refused), "{bad}");
         }

@@ -2,9 +2,27 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
-## 2026-12-29: phases 0 and 1 done, waiting at gate 1
+## 2026-12-29, later: phase 2 started, the cache is in
 
-**Stopped here on purpose: phase 2 starts when the owner has seen gate 1 and says go.**
+The owner said go ("copy the whole cache over, start with saved clips, slowly go over and complete the port"). Still **mock only**: nothing has touched the real account.
+
+| Piece | Built | Tested on the mock |
+| --- | --- | --- |
+| Saved clips: hover and big player share one download, kept only when whole | yes | first frame 1.1 to 1.3 s from the internet, 0.2 to 0.25 s again, 0.4 s right after a start, 0.14 s in the sheet; plays with the internet cut |
+| One size limit: half videos, a quarter pictures, a quarter data; oldest use goes first | yes | 64 MB limit, four clips watched: 31 MB of videos kept |
+| Last store and what you own, shown at once and offline ("Saved store, fetched …") | yes | restart with nobody signed in and no internet: there in 0.45 s |
+| A half answer from Riot never replaces a good store; failures in plain words, said once | yes | unit tests |
+| Settings › General: Offline cache, Skin videos | yes | screenshots; clear one, clear all |
+| Catalog built from valorant-api.com, checked every six hours, rebuilt on a new version, after three days, or when the store sells an unknown skin | yes | **every field of all 1,401 skins and the rest equal to SexyVal's own code on the same data**; brand-new folder to a full store in 1.1 s; cleared and rebuilt |
+
+155 tests pass (one more needs `node tools/record-catalog.mjs` first), lint is clean.
+
+Not done in this slice: "Refresh now" (it refreshes profile, missions and loadout, which don't exist here yet), saved Career, match and player data (come with their screens), the wait for the Riot Client's account is tested only on the mock.
+
+### Next
+Tray, single instance and close-to-tray, then request limiter, live loop, history, store sync, archive, vault; each with its screen.
+
+## 2026-12-29: phases 0 and 1 done, gate 1
 
 ### The five pieces
 
@@ -25,15 +43,12 @@ Newest first. What works, how it was tested, what failed, what's next.
 - If Riot answers the silent sign-in with a check page, the account is kept and retried. SexyVal then tries a hidden web page; that fallback isn't built.
 
 ### Not good enough yet
-- Hover previews stream every time: the first frame took 1 to 2 s, one clip more than 2.5 s. SexyVal keeps watched clips on disk; that clip store isn't built. The `hoverPreviews` and `dataSaver` settings are obeyed but have no switch yet.
+- Hover previews streamed every time. Solved by the clip store above.
 - Video: 212 MB against a target of 200, and the first clip after a start takes about half a second longer than in SexyVal.
 - Tray after a video: 65 MB against 60.
 
 ### Missing on the screens that exist
 Watch button, full-screen video, the picture growing out of its tile, Past bundles, History, Spending, Ctrl+K search, the WARP row, account switcher, the Beta mark, price source settings. The app never pretends: unbuilt screens say so.
-
-### Next (phase 2, after the owner's go)
-Port the logic by area with the original's tests: catalog building, request limiter, live loop, history, store sync, archive, vault. Tray, single instance and close-to-tray early, since the memory gain depends on them.
 
 ## How to run it
 

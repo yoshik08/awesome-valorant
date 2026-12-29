@@ -34,7 +34,7 @@ pub fn parse_owned_items(json: &Value, item_type_id: &str) -> (Vec<OwnedItem>, &
     (Vec::new(), "unknown")
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OwnedSets {
     pub levels: HashSet<String>,
     pub chromas: HashSet<String>,

@@ -11,7 +11,7 @@ use crate::ui::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::Duration;
-use sv_shared::format::{countdown, fmt_num};
+use sv_shared::format::{cache_label, countdown, fmt_num};
 use sv_shared::types::{ShopBundle, ShopItem, ShopStatus};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -259,7 +259,7 @@ impl Render for Store {
                     .justify_between()
                     .gap(px(32.0))
                     .child(div().child(div().t_page(window.viewport_size().width).text_color(INK).child(title)).child(
-                        div().mt(px(6.0)).h(px(20.0)).flex().t_sm().tabular().text_color(MUTED).children(ends.map(|e| format!("Resets in {}", countdown(e - now)))).child(div().text_color(FAINT).child(line)).when(shop.cached == Some(true), |d| d.child(div().text_color(WARN).child(" · Saved store"))),
+                        div().mt(px(6.0)).h(px(20.0)).flex().t_sm().tabular().text_color(MUTED).children(ends.map(|e| format!("Resets in {}", countdown(e - now)))).child(div().text_color(FAINT).child(line)).when(shop.cached == Some(true), |d| d.child(div().text_color(WARN).child(format!(" · Saved store, {}", cache_label(shop.fetched_at, now).to_lowercase())))),
                     ))
                     .child(div().flex().flex_none().items_center().gap(px(28.0)).children(wallet.into_iter().flatten()).child(round_button("refresh-store", "arrow-clockwise-bold", 16.0, "Refresh store", refresh))),
             )

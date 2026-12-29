@@ -3,6 +3,32 @@
 use std::cmp::Ordering;
 use unicode_normalization::UnicodeNormalization;
 
+/// "512 KB", "3.4 MB", "1.5 GB".
+pub fn fmt_bytes(n: u64) -> String {
+    const MB: f64 = 1048576.0;
+    let b = n as f64;
+    if b < MB {
+        format!("{} KB", (b / 1024.0).round())
+    } else if b < 1024.0 * MB {
+        format!("{:.*} MB", usize::from(b < 10.0 * MB), b / MB)
+    } else {
+        format!("{:.1} GB", b / (1024.0 * MB))
+    }
+}
+
+/// How old a saved answer is: "Fetched 5 min ago".
+pub fn cache_label(fetched_at: Option<i64>, now: i64) -> String {
+    let Some(at) = fetched_at.filter(|t| *t > 0) else { return String::new() };
+    let round = |a: i64, b: i64| (a + b / 2).div_euclid(b);
+    let m = round(now - at, 60_000);
+    match (m, round(m, 60)) {
+        (..1, _) => "Fetched just now".into(),
+        (1..60, _) => format!("Fetched {m} min ago"),
+        (_, h @ ..48) => format!("Fetched {h} h ago"),
+        (_, h) => format!("Fetched {} days ago", round(h, 24)),
+    }
+}
+
 /// 1775 -> "1,775".
 pub fn fmt_num(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();
@@ -87,6 +113,15 @@ fn primary_weight(c: char) -> (u8, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_and_ages_read_like_sexyvals() {
+        const MB: u64 = 1048576;
+        assert_eq!([500, 600 * 1024, 3 * MB + MB / 2, 64 * MB, 1536 * MB].map(fmt_bytes), ["0 KB", "600 KB", "3.5 MB", "64 MB", "1.5 GB"]);
+        let ago = |min: i64| cache_label(Some(1_000_000_000), 1_000_000_000 + min * 60_000);
+        assert_eq!([0, 5, 60, 47 * 60, 72 * 60].map(ago), ["Fetched just now", "Fetched 5 min ago", "Fetched 1 h ago", "Fetched 47 h ago", "Fetched 3 days ago"]);
+        assert_eq!(cache_label(None, 5), "");
+    }
 
     #[test]
     fn numbers_and_times_read_as_before() {

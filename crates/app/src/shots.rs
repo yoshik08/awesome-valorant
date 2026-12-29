@@ -209,6 +209,7 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                 }
                 "settings" => {
                     s.settings.update(cx, |p, cx| p.show(match sub {
+                        "general" => crate::settings::GENERAL,
                         "network" => crate::settings::NETWORK,
                         "overlays" => crate::settings::OVERLAYS,
                         _ => crate::settings::ACCOUNTS,
@@ -248,6 +249,15 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         "consent" => shell.read(cx).settings.clone().update(cx, |s, cx| s.agree(cx)),
         "turn-on" => shell.read(cx).settings.clone().update(cx, |s, cx| s.turn_on(cx)),
         "turn-off" => shell.read(cx).settings.clone().update(cx, |s, cx| s.turn_off(cx)),
+        "clear" => {
+            let what = if arg == "all" { "all" } else { ["Videos", "Images", "Store", "Collection"].into_iter().find(|c| *c == arg).unwrap_or("Videos") };
+            shell.read(cx).settings.clone().update(cx, |s, cx| s.read_cache(Some(what), cx));
+        }
+        "limit" => shell.read(cx).settings.clone().update(cx, |s, cx| s.set_limit(arg.parse().unwrap_or(512), cx)),
+        "set" => {
+            let (k, v) = arg.split_once(' ').unwrap_or((arg, "true"));
+            crate::backend::AppModel::global(cx).0.read(cx).backend.settings.set(k, serde_json::from_str(v).unwrap_or(serde_json::Value::Null));
+        }
         "confirm" => shell.read(cx).settings.clone().update(cx, |s, cx| s.confirmed(cx)),
         "overlay" => shell.read(cx).settings.clone().update(cx, |s, cx| s.sample_overlay(cx)),
         "overlay-state" => say(format!("overlay: {:?}", shell.read(cx).settings.read(cx).overlay_state().map(|s| (s.visible, s.bounds)))),
@@ -289,7 +299,7 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         }
         "shop" => {
             let m = crate::backend::AppModel::global(cx).0.read(cx);
-            say(format!("shop {:?}, {} skins, owned {}, trouble {:?}, val linked {}", m.shop.status, m.catalog.skins.len(), m.owned.as_ref().map_or(0, |o| o.sets.levels.len()), m.trouble, m.val.linked));
+            say(format!("shop {:?} saved {:?} error {:?}, {} skins, owned {}, trouble {:?}, val linked {}", m.shop.status, m.shop.cached, m.shop.error, m.catalog.skins.len(), m.owned.as_ref().map_or(0, |o| o.sets.levels.len()), m.trouble, m.val.linked));
         }
         _ => say(format!("unknown step {verb}")),
     }

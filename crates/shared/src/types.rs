@@ -302,6 +302,15 @@ pub struct ShopView {
     pub cached: Option<bool>,
 }
 
+impl ShopView {
+    /// Something in it is newer than the catalog and has no name yet.
+    pub fn is_pending(&self) -> bool {
+        let night = self.night.iter().flat_map(|n| &n.items);
+        let bundles = self.bundles.iter().flatten().flat_map(|b| &b.items);
+        self.daily.iter().chain(night).chain(bundles).any(|i| i.pending == Some(true))
+    }
+}
+
 // ---------- accounts ----------
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
