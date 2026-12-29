@@ -347,8 +347,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Live-14 | 418 | part | TeamColumn: Your team · …/… locked | Android only | |
 | Live-15 | 433 | part | TeamColumn: Enemy team · …/… locked | Android only | |
 | Live-16 | 583 | part | TeamColumn: Players · … | built | mock: not seen yet, unit test only |
-| Live-17 | 586 | part | TeamColumn: Your team | built | mock: side by side with 22; no SV yet |
-| Live-18 | 587 | part | TeamColumn: Enemy team | built | mock: side by side with 22; no SV yet |
+| Live-17 | 586 | part | TeamColumn: Your team | built | mock: side by side with 22; no Tracker Score estimate yet |
+| Live-18 | 587 | part | TeamColumn: Enemy team | built | mock: side by side with 22; no Tracker Score estimate yet |
 
 ### screens/Loadout
 

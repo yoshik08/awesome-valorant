@@ -308,7 +308,9 @@ impl LiveService {
 
     /// A match never changes once it is over: from disk when it was read before.
     async fn read_match(self: &Arc<Self>, me: &str, id: &str) -> Result<Option<Match>, RiotError> {
-        let (s, key) = (self.clone(), id.to_owned());
+        // The number changes when more is kept of a match: older copies are read again.
+        let name = format!("2:{id}");
+        let (s, key) = (self.clone(), name.clone());
         if let Ok(Some(m)) = tokio::task::spawn_blocking(move || s.saved.get::<Match>("Matches", &key)).await {
             return Ok(Some(m));
         }
@@ -316,7 +318,7 @@ impl LiveService {
         let Some(j) = self.session.match_details(me, id).await? else { return Ok(None) };
         let m = Match::trim(&j);
         drop(j);
-        let (s, key, copy) = (self.clone(), id.to_owned(), m.clone());
+        let (s, key, copy) = (self.clone(), name, m.clone());
         tokio::task::spawn_blocking(move || s.saved.keep("Matches", &key, &copy));
         Ok(Some(m))
     }

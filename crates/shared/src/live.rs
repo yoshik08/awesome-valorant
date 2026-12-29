@@ -520,14 +520,57 @@ struct Line {
     score: i64,
     rounds: i64,
     kda: [i64; 3],
+    adv: Option<Rounds>,
+}
+
+/// From the rounds, when Riot sent them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Rounds {
+    /// Average damage per round.
+    adr: Option<i64>,
+    /// Headshots in percent of hits.
+    hs: Option<i64>,
+    first_kills: i64,
+}
+
+/// Damage, headshots, hits and first kills of everyone.
+fn advanced(rounds: &[Value]) -> HashMap<&str, [f64; 4]> {
+    let mut out: HashMap<&str, [f64; 4]> = HashMap::new();
+    for r in rounds {
+        let mut first: Option<(f64, &str)> = None;
+        for p in list(&r["playerStats"]) {
+            let Some(who) = p["subject"].as_str() else { continue };
+            let a = out.entry(who).or_default();
+            for d in list(&p["damage"]) {
+                let n = |k: &str| number(&d[k]).unwrap_or(0.0);
+                a[0] += n("damage");
+                a[1] += n("headshots");
+                a[2] += n("headshots") + n("bodyshots") + n("legshots");
+            }
+            for k in list(&p["kills"]) {
+                let t = number(&k["roundTime"]).unwrap_or(0.0);
+                if let Some(killer) = k["killer"].as_str().filter(|_| first.is_none_or(|f| t < f.0)) {
+                    first = Some((t, killer));
+                }
+            }
+        }
+        if let Some((_, killer)) = first {
+            out.entry(killer).or_default()[3] += 1.0;
+        }
+    }
+    out
 }
 
 impl Match {
     /// Riot's details, which are far larger.
     pub fn trim(j: &Value) -> Self {
+        let rounds = list(&j["roundResults"]);
+        let (adv, has) = (advanced(rounds), rounds.iter().any(|r| !list(&r["playerStats"]).is_empty()));
         let line = |p: &Value| {
             let s = &p["stats"];
-            Line { who: text(&p["subject"]).into(), team: text(&p["teamId"]).into(), agent: text(&p["characterId"]).into(), score: whole(&s["score"]), rounds: whole(&s["roundsPlayed"]), kda: ["kills", "deaths", "assists"].map(|k| whole(&s[k])) }
+            let n = whole(&s["roundsPlayed"]) as f64;
+            let one = |a: Option<&[f64; 4]>| a.map_or(Rounds::default(), |a| Rounds { adr: (n > 0.0).then(|| (a[0] / n).round() as i64), hs: (a[2] > 0.0).then(|| (a[1] / a[2] * 100.0).round() as i64), first_kills: a[3] as i64 });
+            Line { adv: has.then(|| one(adv.get(text(&p["subject"])))), who: text(&p["subject"]).into(), team: text(&p["teamId"]).into(), agent: text(&p["characterId"]).into(), score: whole(&s["score"]), rounds: whole(&s["roundsPlayed"]), kda: ["kills", "deaths", "assists"].map(|k| whole(&s[k])) }
         };
         let info = &j["matchInfo"];
         Self {
@@ -556,6 +599,8 @@ impl Match {
             queue: queue_tag(self.queue.as_deref()),
             kda: p.kda,
             // Deathmatch reports the whole match as one round: no average there.
+            rounds: if p.rounds > 1 { p.rounds } else { 0 },
+            adv: p.adv,
             acs: (p.rounds > 1).then(|| (p.score as f64 / p.rounds as f64).round() as i64),
         })
     }
@@ -580,6 +625,46 @@ pub struct Past {
     pub queue: String,
     pub kda: [i64; 3],
     pub acs: Option<i64>,
+    rounds: i64,
+    adv: Option<Rounds>,
+}
+
+/// SV Score (`shared/score.ts`): SexyVal's own 0 to 1000, not Tracker's. Each stat is placed between an ordinary low and
+/// a high, then weighed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Score {
+    pub score: i64,
+    pub matches: usize,
+    pub acs: f64,
+    pub kd: f64,
+    pub adr: f64,
+    pub hs: f64,
+    pub first_kills: f64,
+    pub won: usize,
+    pub lost: usize,
+}
+
+/// `None` with fewer than three matches that have round data.
+pub fn sv_score(past: &[Past]) -> Option<Score> {
+    // Rounds, ACS, damage, headshots, first kills, and the match.
+    let used: Vec<_> = past.iter().filter_map(|p| Some((p.rounds as f64, p.acs? as f64, p.adv?.adr? as f64, p.adv?.hs, p.adv?.first_kills as f64, p))).filter(|m| m.0 > 0.0).collect();
+    if used.len() < 3 {
+        return None;
+    }
+    let rounds: f64 = used.iter().map(|m| m.0).sum();
+    let (kills, deaths) = used.iter().fold((0, 0), |a, m| (a.0 + m.5.kda[0], a.1 + m.5.kda[1]));
+    let count = |o| used.iter().filter(|m| m.5.result == o).count();
+    let (won, lost) = (count(Outcome::Won), count(Outcome::Lost));
+    let hits = used.iter().filter_map(|m| Some((m.0, m.3? as f64))).fold((0.0, 0.0), |a, h| (a.0 + h.0, a.1 + h.0 * h.1));
+    let acs = used.iter().map(|m| m.1 * m.0).sum::<f64>() / rounds;
+    let kd = if deaths > 0 { kills as f64 / deaths as f64 } else { kills as f64 };
+    let adr = used.iter().map(|m| m.2 * m.0).sum::<f64>() / rounds;
+    let hs = if hits.0 > 0.0 { hits.1 / hits.0 } else { 0.0 };
+    let first_kills = used.iter().map(|m| m.4).sum::<f64>() / rounds;
+    let win_rate = if won + lost > 0 { won as f64 / (won + lost) as f64 } else { 0.5 };
+    let part = |v: f64, lo: f64, hi: f64| ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
+    let blend = 0.3 * part(acs, 130.0, 300.0) + 0.2 * part(kd, 0.6, 1.6) + 0.15 * part(adr, 90.0, 180.0) + 0.1 * part(hs, 10.0, 35.0) + 0.1 * part(first_kills, 0.04, 0.2) + 0.15 * part(win_rate, 0.3, 0.7);
+    Some(Score { score: (blend * 1000.0).round() as i64, matches: used.len(), acs, kd, adr, hs, first_kills, won, lost })
 }
 
 /// The newest matches in a history answer.
@@ -804,6 +889,32 @@ mod tests {
         assert!(!Known::default().me("me", &names()).past_done);
         let h = json!({ "History": [{ "MatchID": "old", "GameStartTime": 1 }, { "MatchID": "new", "GameStartTime": 9 }, { "MatchID": "new", "GameStartTime": 9 }] });
         assert_eq!(newest(&h, 5), ["new", "old"]);
+    }
+
+    #[test]
+    fn sv_score_ranks_players_and_needs_three_matches() {
+        let m = |acs, k, d, adr, hs, fk, result| Past { result, score: String::new(), agent: None, map: String::new(), queue: String::new(), kda: [k, d, 0], acs: Some(acs), rounds: 20, adv: Some(Rounds { adr: Some(adr), hs: Some(hs), first_kills: fk }) };
+        let (w, l) = (Outcome::Won, Outcome::Lost);
+        let strong = [m(300, 26, 14, 182, 34, 5, w), m(285, 24, 15, 170, 30, 4, w), m(310, 27, 13, 190, 36, 5, l), m(290, 25, 16, 175, 31, 4, w), m(295, 24, 14, 178, 33, 4, w)];
+        let average = [m(200, 15, 15, 135, 20, 2, w), m(200, 15, 15, 135, 20, 2, l), m(210, 16, 15, 135, 20, 2, w), m(190, 14, 16, 135, 20, 2, l), m(205, 15, 15, 135, 20, 2, w)];
+        let a = sv_score(&average).unwrap();
+        assert!(sv_score(&strong).unwrap().score > 850 && (350..650).contains(&a.score));
+        assert_eq!((a.matches, a.won, a.lost, a.acs.round(), a.adr, a.hs), (5, 3, 2, 201.0, 135.0, 20.0));
+        let no_rounds = Past { adv: None, ..average[0].clone() };
+        assert!(sv_score(&[average[0].clone(), average[1].clone(), no_rounds]).is_none());
+    }
+
+    #[test]
+    fn first_kills_and_damage_come_from_the_rounds() {
+        let round = |t: i64| json!({ "playerStats": [
+            { "subject": "a", "damage": [{ "damage": 150, "headshots": 1, "bodyshots": 1, "legshots": 0 }], "kills": [{ "killer": "a", "roundTime": 500 }] },
+            { "subject": "b", "damage": [{ "damage": 50, "bodyshots": 2 }], "kills": [{ "killer": "b", "roundTime": t }] }] });
+        let p = |id: &str| json!({ "subject": id, "stats": { "roundsPlayed": 2 } });
+        let m = Match::trim(&json!({ "roundResults": [round(100), round(900)], "players": [p("a"), p("b"), p("idle")] }));
+        let adv = |i: usize| m.players[i].adv.unwrap();
+        assert_eq!(adv(0), Rounds { adr: Some(150), hs: Some(50), first_kills: 1 });
+        assert_eq!((adv(1), adv(2)), (Rounds { adr: Some(50), hs: Some(0), first_kills: 1 }, Rounds::default()));
+        assert_eq!(Match::trim(&json!({ "players": [p("a")] })).players[0].adv, None);
     }
 
     #[test]

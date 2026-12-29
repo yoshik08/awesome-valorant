@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::Duration;
 use sv_shared::format::clock;
-use sv_shared::live::{AgentSelect, Game, Live, MapInfo, Outcome, Past, Queue, Rank, Ranks, Row, StartSide, form, mains};
+use sv_shared::live::{AgentSelect, Game, Live, MapInfo, Outcome, Past, Queue, Rank, Ranks, Row, StartSide, form, mains, sv_score};
 
 const ATTACK: Rgba = Rgba { r: 1.0, g: 0.42, b: 0.38, a: 1.0 };
 const PARTIES: [u32; 5] = [0xf5c451, 0x5ab0ff, 0xc38cff, 0x5fd39a, 0xff8a5c];
@@ -120,7 +120,20 @@ impl LiveScreen {
                     .child(div().mt(px(1.0)).flex().t_xs().text_color(MUTED).child(div().text_color(color).child(doing)).child(agent).children(r.level.map(|l| div().text_color(FAINT).child(format!(" · Lv {l}")))).children(self.mains(r, id("mains"), window, cx))),
             )
             .child(self.ranks(r, id("rank"), window, cx))
+            .child(Self::score(r, id("score")))
             .child(Self::pips(r, &id("pip")))
+    }
+
+    fn score(r: &Row, id: SharedString) -> Stateful<Div> {
+        let d = div().id(id.clone()).flex().flex_none().w(px(36.0)).justify_end();
+        match sv_score(&r.past) {
+            Some(s) => d.t_num(15.0).text_color(INK).child(s.score.to_string()).tooltip(tooltip(format!(
+                "SV Score {} from {} matches\nACS {:.0} · K/D {:.2} · ADR {:.0}\nHS {:.0}% · first kills {:.2} a round · {}W {}L",
+                s.score, s.matches, s.acs, s.kd, s.adr, s.hs, s.first_kills, s.won, s.lost
+            ))),
+            None if !r.past_done => d.child(div().w(px(32.0)).h(px(14.0)).child(skeleton(id, 7.0))),
+            None => d.t_sm().text_color(FAINT).child("—").tooltip(tooltip("Fewer than 3 recent matches with round data")),
+        }
     }
 
     fn mains(&self, r: &Row, id: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -208,7 +221,7 @@ impl LiveScreen {
             .min_w_0()
             .pb(px(8.0))
             .child(div().flex().items_center().gap(px(10.0)).px(px(20.0)).pt(px(20.0)).pb(px(8.0)).child(dot(10.0, if enemy { ATTACK } else { DEF })).child(div().t_head(16.0).text_color(INK).child(title)))
-            .child(div().flex().px(px(18.0)).py(px(6.0)).gap(px(12.0)).t_xs().text_color(FAINT).child(div().flex_1().child("Player")).child(div().w(px(60.0)).child("Rank")).child(div().w(px(70.0)).child("Last 5")))
+            .child(div().flex().px(px(18.0)).py(px(6.0)).gap(px(12.0)).t_xs().text_color(FAINT).child(div().flex_1().child("Player")).child(div().w(px(60.0)).child("Rank")).child(div().w(px(36.0)).text_right().child("SV")).child(div().w(px(70.0)).child("Last 5")))
             .children(lines)
             .when(rows.is_empty(), |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No players reported.")))
     }
@@ -422,7 +435,7 @@ impl Render for LiveScreen {
             Live::AgentSelect(v) => self.agent_select(v, side, now, window, cx),
             Live::InGame(v) => self.in_game(v, side, window, cx),
         };
-        let page = div().pb(px(40.0)).child(body).child(div().px(px(side)).pt(px(16.0)).t_xs().text_color(FAINT).child("Not built yet: SV Score and opening a player."));
+        let page = div().pb(px(40.0)).child(body).child(div().px(px(side)).pt(px(16.0)).t_xs().text_color(FAINT).child("SV Score is SexyVal’s own 0–1000 rating from the last five matches (ACS, K/D, ADR, HS%, first bloods, wins). Not built yet: the estimated Tracker Score and opening a player."));
         let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
         div()
             .relative()

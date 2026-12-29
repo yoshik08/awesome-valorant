@@ -11,11 +11,12 @@ Newest first. What works, how it was tested, what failed, what's next.
 | Map, mode, queue, timer, starting side, opponents' locks until Riot gives their ids, RR penalty | yes | same; the penalty and party marks in unit tests only |
 | "Too many requests" and Riot being down: what is known stays, retried later, said once | yes | faults injected in the mock: all 10 ranks there afterwards |
 | Last five matches (menus and every row) and most-played agents; matches kept on disk, about 4 KB each | yes | side by side with 22; a 429 in the middle fills in afterwards |
+| SV Score with its parts in a tooltip | yes | equal to SexyVal’s own code on the same matches for all 8 players that had all five loaded |
 | Click a name or Copy names | yes | not clicked in a check yet |
 
-167 tests pass, lint is clean. 90 MB private with a match open, 3.4 % of one core while it is on screen.
+169 tests pass, lint is clean. 90 MB private with a match open, 3.4 % of one core while it is on screen.
 
-Not built: SV Score, opening a player, Compact/Detailed, "met before", the five cards of agent select on tall windows, the Riot Client's event socket (a match is found by looking, within a second in queue), the full request limiter (rank reads are limited to four at once and pause for 10 s after a 429). Most need round data, which the saved matches do not hold yet.
+Not built: the estimated Tracker Score, opening a player, Compact/Detailed, "met before", the five cards of agent select on tall windows, the Riot Client's event socket (a match is found by looking, within a second in queue), the full request limiter (rank reads are limited to four at once and pause for 10 s after a 429). The Tracker Score estimate needs the kills of every round, which saved matches leave out.
 
 ## 2026-12-29, evening: tray, close to tray, one copy
 
@@ -23,7 +24,7 @@ Built, tested on the mock off-screen: closing the window keeps the app in the tr
 
 **Not seen by anyone yet:** the real icon beside the clock, its menu (Show, Quit) and a click on it; checks run without an icon. Not built: the menu's overlay switch (the overlay doesn't work by itself yet), connection text in the tooltip, starting hidden at login. A window opened from the tray keeps its screen, not its scroll position or filters.
 
-Next: round data in saved matches (SV Score, ADR, HS%), opening a player, Career; then store sync, archive, vault.
+Next: opening a player, Career, round analysis (estimated Tracker Score); then store sync, archive, vault.
 
 ## 2026-12-29, later: phase 2 started, the cache is in
 
