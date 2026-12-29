@@ -544,16 +544,23 @@ impl Replays {
                             .when(gone, |d| d.child(div().absolute().right(px(-5.0)).bottom(px(-5.0)).rounded_full().bg(BLACK).p(px(1.0)).child(icon("skull-fill", 14.0, INK)))),
                     )
                     .child(
-                        div().flex_1().min_w_0().child(div().truncate().t_sm().medium().text_color(INK).child(o.name(Some(&p.puuid)))).child(
-                            div()
-                                .flex()
-                                .gap(px(6.0))
-                                .t_2xs()
-                                .tabular()
-                                .text_color(MUTED)
-                                .child(format!("{}/{}/{}", p.kills, p.deaths, p.assists))
-                                .when(now > 0, |d| d.child(div().text_color(INK).child(format!("· {now}K now")))),
-                        ),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().t_sm().medium().text_color(INK).child(match &p.name {
+                                Some(n) => crate::career::riot_id(SharedString::from(format!("name-{who}")), Some(&(n.clone(), p.tag.clone().unwrap_or_default())), "", &self.model),
+                                None => div().truncate().child(o.name(Some(&p.puuid))).into_any_element(),
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(6.0))
+                                    .t_2xs()
+                                    .tabular()
+                                    .text_color(MUTED)
+                                    .child(format!("{}/{}/{}", p.kills, p.deaths, p.assists))
+                                    .when(now > 0, |d| d.child(div().text_color(INK).child(format!("· {now}K now")))),
+                            ),
                     )
                     .tooltip(tooltip(if on { "Stop following" } else { "Follow this player" }))
                     .on_click(cx.listener(move |s, _, _, cx| s.follow(who.clone(), cx))),
