@@ -87,6 +87,19 @@ pub fn riot_id(id: impl Into<ElementId>, name: Option<&(String, String)>, missin
         .flex()
         .cursor_pointer()
         .hover(|s| s.underline())
+        // Tab reaches it, and GPUI clicks what has the focus on Enter or Space. The margin keeps the ring from moving anything.
+        .tab_index(0)
+        .m(px(-1.0))
+        .border_1()
+        .border_color(transparent_black())
+        .rounded(px(4.0))
+        .focus_visible(|s| s.border_color(white(0.3)))
+        // The key is the name's alone: not the row's, not the video's.
+        .on_key_down(|e, _, cx| {
+            if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                cx.stop_propagation();
+            }
+        })
         .child(div().min_w_0().truncate().child(name.clone()))
         .when(!tag.is_empty(), |d| d.child(div().flex_none().text_color(FAINT).child(format!("#{tag}"))))
         .on_click(move |_, _, cx| {

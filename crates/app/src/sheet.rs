@@ -152,9 +152,11 @@ impl Sheet {
 
     /// Opens the clip of what is selected. The one before it is closed first: one plays at a time.
     fn play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::player::leave_full(cx);
-        self.player = None;
-        let Some(clip) = self.skin(cx).and_then(|s| self.clip(&s)) else { return cx.notify() };
+        let old = self.player.take();
+        let Some(clip) = self.skin(cx).and_then(|s| self.clip(&s)) else {
+            crate::player::leave_full(cx);
+            return cx.notify();
+        };
         let sound = self.model.read(cx).backend.settings.bool("soundOn", true);
         let (_, h, stage) = Self::measure(window);
         let scale = window.scale_factor();
@@ -166,6 +168,9 @@ impl Sheet {
         });
         self._subs.truncate(1);
         self._subs.push(sub);
+        if let Some(old) = &old {
+            crate::player::hand_over(old, &player, window, cx);
+        }
         self.player = Some(player);
         cx.notify();
     }

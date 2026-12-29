@@ -70,6 +70,20 @@ pub fn leave_full(cx: &mut App) {
     });
 }
 
+/// The clip changes under a full screen: `new` covers the display in `old`'s place, with no way out in between.
+pub fn hand_over(old: &Entity<VideoPlayer>, new: &Entity<VideoPlayer>, window: &mut Window, cx: &mut App) {
+    if !is_full(old.entity_id(), cx) {
+        return;
+    }
+    let own = new.read(cx).focus.clone();
+    let Some(f) = cx.default_global::<Screen>().0.as_mut() else { return };
+    let held = std::mem::replace(&mut f.own, own.clone()).is_focused(window);
+    f.player = new.downgrade();
+    if held {
+        window.focus(&own, cx);
+    }
+}
+
 #[derive(Debug, PartialEq)]
 enum Key {
     Toggle,
