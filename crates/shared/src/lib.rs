@@ -14,6 +14,7 @@ pub mod dates;
 pub mod format;
 pub mod insights;
 pub mod live;
+pub mod loadout;
 pub mod matches;
 pub mod mmr;
 pub mod plain_error;

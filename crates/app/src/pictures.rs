@@ -166,6 +166,12 @@ impl Pictures {
         Self { store, rt, gate: Arc::new(Semaphore::new(AT_ONCE)), entries: HashMap::new(), bytes: 0, clock: Rc::default(), screen: 0, shared_clock: Arc::default() }
     }
 
+    /// A picture's file, loaded beside the screen.
+    pub fn bytes(&self, url: &str) -> impl Future<Output = Option<Arc<Vec<u8>>>> + use<> {
+        let (job, rt) = (self.store.bytes(url), self.rt.clone());
+        async move { rt.spawn(job).await.ok()?.ok() }
+    }
+
     /// Frames drawn so far.
     #[cfg(feature = "shots")]
     pub fn frames(&self) -> u64 {

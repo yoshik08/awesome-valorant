@@ -105,8 +105,13 @@ impl Sheet {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let start = model.read(cx).skin_at.get(&open.skin).map_or(0, |i| best_level(&model.read(cx).catalog.skins[*i]));
+        let first = open.ctx.start.as_ref().and_then(|(level, chroma)| {
+            let m = model.read(cx);
+            let variant = m.catalog.skins[*m.skin_at.get(&open.skin)?].chromas.iter().position(|c| c.id == *chroma).filter(|i| *i > 0);
+            Some(variant.map_or(Selected::Level(*level), Selected::Variant))
+        });
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify())];
-        let mut s = Self { model, shell, open, selected: Selected::Level(start), player: None, failed: HashSet::new(), chosen: false, sequence: false, since: Instant::now(), scroll: Scroller::default(), focus, seen, _subs: subs };
+        let mut s = Self { model, shell, open, selected: first.unwrap_or(Selected::Level(start)), player: None, failed: HashSet::new(), chosen: first.is_some(), sequence: false, since: Instant::now(), scroll: Scroller::default(), focus, seen, _subs: subs };
         s.play(window, cx);
         s
     }

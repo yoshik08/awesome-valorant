@@ -201,7 +201,7 @@ impl RenderOnce for Segmented {
 }
 
 /// The iOS-style switch with its label.
-pub fn toggle(id: &'static str, on: bool, label: impl Into<SharedString>, hint: impl Into<SharedString>, window: &mut Window, cx: &mut App, change: impl Fn(bool, &mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn toggle(id: &'static str, on: bool, label: impl Into<SharedString>, hint: impl Into<SharedString>, window: &mut Window, cx: &mut App, change: impl Fn(bool, &mut Window, &mut App) + 'static) -> AnyElement {
     let [t] = glide((ElementId::from(id), "knob"), [f32::from(u8::from(on))], 320, window, cx);
     let track = Rgba { r: 1.0 + (WIN.r - 1.0) * t, g: 1.0 + (WIN.g - 1.0) * t, b: 1.0 + (WIN.b - 1.0) * t, a: 0.16 + 0.84 * t };
     div()
@@ -215,6 +215,7 @@ pub fn toggle(id: &'static str, on: bool, label: impl Into<SharedString>, hint: 
         .child(div().min_w_0().child(div().t_base().text_color(INK).child(label.into())).child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint.into())))
         .child(div().relative().flex_none().w(px(44.0)).h(px(26.0)).rounded_full().bg(track).child(div().absolute().top(px(2.0)).left(px(2.0 + 18.0 * t)).size(px(22.0)).rounded_full().bg(WHITE)))
         .on_click(move |_, w, cx| change(!on, w, cx))
+        .into_any_element()
 }
 
 pub fn panel() -> Div {
@@ -260,8 +261,8 @@ pub fn art(sources: &[String], width: f32, height: f32, look: Look, radius: f32,
     None
 }
 
-pub fn glow(width: f32, height: f32, fill: Rgba, color: Rgba, stage: bool, radius: f32, window: &mut Window, cx: &mut App) -> impl IntoElement {
-    light(px(width), px(height), bytes(fill), bytes(color), stage, window, cx).element(px(radius), 1.0, 0.0)
+pub fn glow(width: f32, height: f32, fill: Rgba, color: Rgba, stage: bool, radius: f32, window: &mut Window, cx: &mut App) -> AnyElement {
+    light(px(width), px(height), bytes(fill), bytes(color), stage, window, cx).element(px(radius), 1.0, 0.0).into_any_element()
 }
 
 pub fn owned_mark(size: f32) -> Div {

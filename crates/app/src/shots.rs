@@ -256,6 +256,7 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                     s.go(View::Mmr, cx);
                     s.mmr.update(cx, |m, cx| m.pick(sub == "team", cx));
                 }
+                "loadout" => s.go(View::Loadout, cx),
                 "career" => {
                     s.go(View::Career, cx);
                     s.career.update(cx, |c, cx| c.tab(sub.parse().unwrap_or(0), cx));
@@ -329,6 +330,10 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         "mmr" => say(format!("mmr {arg}: {}", shell.read(cx).mmr.read(cx).summary())),
         "scroll-mmr" => shell.read(cx).mmr.clone().update(cx, |m, cx| m.jump(arg.parse().unwrap_or(0.0), cx)),
         "career" => say(format!("career {arg}: {}", shell.read(cx).career.read(cx).summary())),
+        "loadout" => {
+            let l = shell.read(cx).loadout.clone();
+            say(format!("loadout {arg}: {}", l.update(cx, |l, cx| l.try_out(arg, cx))));
+        }
         "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),
         "release-video" => sv_media::release_device(),

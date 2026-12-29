@@ -15,6 +15,7 @@ pub mod images;
 pub mod jar;
 pub mod limiter;
 pub mod live;
+pub mod loadout;
 pub mod mmr;
 pub mod players;
 pub mod riot;

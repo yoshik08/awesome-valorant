@@ -4,6 +4,7 @@ use crate::backend::{Level, Model};
 use crate::career::Career;
 use crate::collection::Collection;
 use crate::live::LiveScreen;
+use crate::loadout::LoadoutScreen;
 use crate::match_sheet::MatchSheet;
 use crate::mmr::MmrScreen;
 use crate::motion::{ease_out, entered, glide};
@@ -66,6 +67,8 @@ pub struct SkinContext {
     pub source: Option<SharedString>,
     /// From the archive: not in the store now.
     pub past: bool,
+    /// The level and variant to show first.
+    pub start: Option<(usize, String)>,
 }
 
 #[derive(Clone)]
@@ -99,6 +102,7 @@ pub struct Shell {
     pub live: Entity<LiveScreen>,
     pub career: Entity<Career>,
     pub mmr: Entity<MmrScreen>,
+    pub loadout: Entity<LoadoutScreen>,
     pub match_sheet: Option<Entity<MatchSheet>>,
     /// A box over the screen; the skin sheet opens above it.
     pub over: Option<AnyView>,
@@ -136,12 +140,13 @@ impl Shell {
         let collection = cx.new(|cx| Collection::new(model.clone(), me.clone(), window, cx));
         let live = cx.new(|cx| LiveScreen::new(model.clone(), me.clone(), cx));
         let career = cx.new(|cx| Career::new(model.clone(), me.clone(), window, cx));
-        let mmr = cx.new(|cx| MmrScreen::new(model.clone(), me, window, cx));
+        let mmr = cx.new(|cx| MmrScreen::new(model.clone(), me.clone(), window, cx));
+        let loadout = cx.new(|cx| LoadoutScreen::new(model.clone(), me, window, cx));
         let settings = cx.new(|cx| Settings::new(model.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
-        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, match_sheet: None, over: None, over_back: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
+        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, loadout, match_sheet: None, over: None, over_back: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
     /// A screen picked in the sidebar: Career is yours there.
@@ -219,6 +224,9 @@ impl Shell {
             let who = self.player.clone();
             self.mmr.update(cx, |m, cx| m.show(who, cx));
         }
+        if v == View::Loadout {
+            self.loadout.update(cx, |l, cx| l.show(cx));
+        }
         if self.view != v {
             self.view = v;
             self.since = Instant::now();
@@ -245,8 +253,13 @@ impl Shell {
 
     fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        if k.key == "escape" && self.view == View::Collection {
-            return self.collection.update(cx, |c, cx| c.close_menu(cx));
+        if k.key == "escape" {
+            match self.view {
+                View::Collection => self.collection.update(cx, |c, cx| c.close_menu(cx)),
+                View::Loadout => self.loadout.update(cx, |l, cx| l.close(cx)),
+                _ => {}
+            }
+            return;
         }
         if k.modifiers.alt && k.key == "left" {
             cx.stop_propagation();
@@ -431,6 +444,7 @@ impl Render for Shell {
         let screen = match self.view {
             View::Live => self.live.clone().cached(full).into_any_element(),
             View::Career => self.career.clone().cached(full).into_any_element(),
+            View::Loadout => self.loadout.clone().cached(full).into_any_element(),
             View::Mmr => self.mmr.clone().cached(full).into_any_element(),
             View::Store => self.store.clone().cached(full).into_any_element(),
             View::Collection => self.collection.clone().cached(full).into_any_element(),

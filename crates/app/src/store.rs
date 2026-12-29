@@ -99,7 +99,7 @@ impl Store {
                 div().flex().items_end().gap(px(4.0)).child(div().t_num(16.0).text_color(INK).child(if i.cost > 0 { fmt_num(i.cost) } else { "—".into() })).child(div().mb(beside(16.0, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child("VP"))
             })
             .children(was.map(|w| div().t_xs().tabular().line_through().text_color(FAINT).child(fmt_num(w))));
-        let ctx = SkinContext { price: (i.cost > 0).then_some(i.cost), base_price: i.base_cost, discount: i.discount_percent, source: Some(source), past: false };
+        let ctx = SkinContext { price: (i.cost > 0).then_some(i.cost), base_price: i.base_cost, discount: i.discount_percent, source: Some(source), ..Default::default() };
         Tile {
             id: ElementId::Name(i.offer_id.clone().into()),
             width,

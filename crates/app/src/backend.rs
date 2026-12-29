@@ -23,6 +23,7 @@ use sv_core::http::{Http, Net, Request};
 use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
 use sv_core::live::LiveService;
+use sv_core::loadout::LoadoutService;
 use sv_core::players::Players;
 use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
 use sv_core::saved::{LastAccount, SavedStores, SavedViews};
@@ -97,6 +98,9 @@ pub struct Owned {
     pub sets: OwnedSets,
     /// buddies, sprays, cards, titles
     pub extras: HashMap<ExtraKind, std::collections::HashSet<String>>,
+    /// Every copy of each buddy level: one copy fits one weapon.
+    #[serde(default)]
+    pub copies: HashMap<String, Vec<String>>,
 }
 
 /// `settings.json`. Keys this version doesn't use are kept as they are.
@@ -220,6 +224,7 @@ pub struct Backend {
     others_at: std::sync::atomic::AtomicI64,
     pub syncs: Mutex<std::collections::BTreeMap<String, AccountSync>>,
     pub live: Arc<LiveService>,
+    pub loadout: LoadoutService,
     pub players: Arc<Players>,
     pub career: Arc<CareerService>,
     live_changed: Arc<tokio::sync::Notify>,
@@ -302,6 +307,7 @@ impl Backend {
         let news = live_changed.clone();
         let players = Players::new(session.clone(), time.clone(), d.join("matches"), move || news.notify_one());
         let live = LiveService::new(players.clone(), time.clone(), move || poke.notify_one());
+        let loadout = LoadoutService::new(session.clone(), d.join("loadout-presets.json"));
         let career = CareerService::new(players.clone(), d.clone(), index.clone(), time.clone());
         let (jars, folder, to_spending, own) = (accounts.clone(), d.clone(), events.clone(), accounts.clone());
         let spending = SpendingService::new(session.clone(), http.clone(), time.clone(), catalogs.clone(), SpendingOptions {
@@ -322,7 +328,7 @@ impl Backend {
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, players, career, live_changed });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, loadout, players, career, live_changed });
         (b, images, inbox)
     }
 
@@ -643,6 +649,18 @@ impl Backend {
         }
     }
 
+    /// What a screen showed last time, for the account on screen.
+    pub async fn saved_view<T: serde::de::DeserializeOwned + Send + 'static>(self: &Arc<Self>, group: &'static str) -> Option<T> {
+        let who = self.session.snapshot().puuid.or_else(|| self.last.lock().unwrap().as_ref().map(|l| l.puuid.clone()))?;
+        let b = self.clone();
+        tokio::task::spawn_blocking(move || b.views.get::<T>(group, &who)).await.ok().flatten()
+    }
+
+    pub async fn keep_view<T: Serialize + Send + 'static>(self: &Arc<Self>, group: &'static str, who: String, v: T) {
+        let b = self.clone();
+        _ = tokio::task::spawn_blocking(move || b.views.keep(group, &who, &v)).await;
+    }
+
     fn say(&self, e: Event) {
         _ = self.events.unbounded_send(e);
     }
@@ -835,7 +853,13 @@ impl Backend {
                 failed += 1;
                 continue;
             };
-            let ids = parse_owned_items(&json, t).0.into_iter().map(|i| i.item_id).collect();
+            let items = parse_owned_items(&json, t).0;
+            if kind == Some(ExtraKind::Buddy) {
+                for i in &items {
+                    o.copies.entry(i.item_id.clone()).or_default().extend(i.instance_id.as_ref().map(|c| c.to_lowercase()));
+                }
+            }
+            let ids = items.into_iter().map(|i| i.item_id).collect();
             match kind {
                 Some(k) => _ = o.extras.insert(k, ids),
                 None if t == item_types::SKINS => o.sets.levels = ids,

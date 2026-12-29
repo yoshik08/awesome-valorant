@@ -3,9 +3,9 @@
 use crate::backend::Model;
 use crate::modal::{self, Frame};
 use crate::pictures::Look;
-use crate::preview::{self, Card};
 use crate::shell::{OpenSkin, Shell, SkinContext};
 use crate::theme::white;
+use crate::thumb::{previewed, thumb, tint_of};
 use crate::theme::*;
 use crate::ui::*;
 use crate::when;
@@ -17,8 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use sv_shared::archive::*;
 use sv_shared::format::fmt_num;
-use sv_shared::skin_art::catalog_skin_art;
-use sv_shared::types::{Catalog, CatalogExtra, CatalogSkin};
+use sv_shared::types::{Catalog, CatalogExtra};
 
 /// "Dec 29"
 pub fn short_day(date: &str) -> String {
@@ -43,41 +42,6 @@ fn vp(n: Option<i64>, size: f32) -> Div {
 
 fn empty(text: &'static str) -> Div {
     div().rounded(px(28.0)).bg(SURFACE).border_1().border_color(white(0.06)).px(px(32.0)).py(px(64.0)).text_center().t_sm().text_color(MUTED).child(text)
-}
-
-/// A skin's picture on its tier's tint, playing its best clip while `id` is pointed at.
-fn thumb(id: Option<&ElementId>, skin: Option<&CatalogSkin>, other: Option<&String>, tint: Rgba, (w, h): (f32, f32), radius: f32, window: &mut Window, cx: &mut App) -> Div {
-    let sources = skin.map(catalog_skin_art).unwrap_or_else(|| other.cloned().into_iter().collect());
-    let (aw, ah) = ((w * 0.85).floor(), (h * 0.84).floor());
-    let picture = art(&sources, aw, ah, Look::Contain, 0.0, 1.0, 0.0, window, cx);
-    let clip = id.and_then(|id| preview::layer(id, cx));
-    div()
-        .relative()
-        .w(px(w))
-        .h(px(h))
-        .flex_none()
-        .overflow_hidden()
-        .rounded(px(radius))
-        .bg(tint)
-        .child(div().absolute().left(px(((w - aw) / 2.0).floor())).top(px(((h - ah) / 2.0).floor())).w(px(aw)).h(px(ah)).children(picture))
-        .children(clip)
-        .children(id.zip(skin).map(|(id, s)| preview::watcher(card(id, s, (w, h), window))))
-}
-
-fn card(id: &ElementId, skin: &CatalogSkin, (w, h): (f32, f32), window: &Window) -> Card {
-    let scale = window.scale_factor();
-    Card { id: id.clone(), clips: sv_shared::collection::level_videos(skin), size: (w * scale, h * scale), view: window.current_view() }
-}
-
-/// Pointing at it plays the clip in its picture, like a store tile.
-fn previewed(d: Stateful<Div>, id: ElementId, skin: Option<&CatalogSkin>, size: (f32, f32), window: &Window) -> Stateful<Div> {
-    let Some(card) = skin.map(|s| card(&id, s, size, window)) else { return d };
-    d.on_hover(move |now, _, cx| if *now { preview::enter(card.clone(), cx) } else { preview::leave(&id, cx) })
-}
-
-fn tint_of(c: &Catalog, skin: Option<&CatalogSkin>, strength: f32) -> Rgba {
-    let tier = skin.and_then(|s| s.tier_id.as_ref()).and_then(|t| c.tiers.iter().find(|x| x.id == *t));
-    tier.map_or(white(0.03), |t| alpha(hex(t.color.as_deref()), strength))
 }
 
 pub struct Past {
@@ -132,7 +96,7 @@ impl Past {
     fn open_skin(&self, skin: &str, price: Option<i64>, base: Option<i64>, off: Option<i64>, source: String) -> Click {
         let (shell, skin) = (self.shell.clone(), skin.to_owned());
         click(move |w, cx| {
-            let ctx = SkinContext { price: price.filter(|p| *p > 0), base_price: base, discount: off, source: Some(source.clone().into()), past: true };
+            let ctx = SkinContext { price: price.filter(|p| *p > 0), base_price: base, discount: off, source: Some(source.clone().into()), past: true, start: None };
             _ = shell.update(cx, |s, cx| s.open_skin(OpenSkin { skin: skin.clone(), ctx }, w, cx));
         })
     }
@@ -511,7 +475,7 @@ impl Render for DaySheet {
                 );
             let Some(s) = skin else { return d };
             let (shell, skin_id) = (self.shell.clone(), s.id.clone());
-            let ctx = SkinContext { price: Some(i.vp).filter(|p| *p > 0), base_price: i.base_vp, discount: i.discount_percent, source: Some(format!("{} · {}", if night { "Night Market" } else { "Daily Store" }, short_day(&self.day.date)).into()), past: true };
+            let ctx = SkinContext { price: Some(i.vp).filter(|p| *p > 0), base_price: i.base_vp, discount: i.discount_percent, source: Some(format!("{} · {}", if night { "Night Market" } else { "Daily Store" }, short_day(&self.day.date)).into()), past: true, start: None };
             previewed(d, id, skin, size, window).hover(|s| s.bg(white(0.04))).on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_skin(OpenSkin { skin: skin_id.clone(), ctx: ctx.clone() }, w, cx)))
         };
         let day = self.day.clone();
