@@ -72,6 +72,13 @@ impl LiveService {
         view(&raw, &me, &self.players.content(), &self.known(&raw.players(&me)))
     }
 
+    /// How much less RR your party earns and loses right now, 0 to 1.
+    pub fn penalty(&self) -> Option<f64> {
+        let s = self.state();
+        let raw = &s.raw.party.as_ref()?["MatchmakingData"]["SkillDisparityRRPenalty"];
+        raw.as_f64().map(|v| if v > 1.0 { v / 100.0 } else { v }.clamp(0.0, 1.0)).filter(|v| *v > 0.0)
+    }
+
     /// What is known about you.
     pub fn me(&self) -> Option<Row> {
         let me = self.session.snapshot().puuid?;

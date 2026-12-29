@@ -196,7 +196,7 @@ pub struct Backend {
     recheck: Arc<tokio::sync::Notify>,
     catalog: Mutex<Arc<Catalog>>,
     pub catalogs: CatalogService,
-    live: Arc<LiveService>,
+    pub live: Arc<LiveService>,
     pub players: Arc<Players>,
     pub career: Arc<CareerService>,
     live_changed: Arc<tokio::sync::Notify>,

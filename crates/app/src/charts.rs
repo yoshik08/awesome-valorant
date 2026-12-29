@@ -51,7 +51,6 @@ pub fn lines(id: impl Into<ElementId>, title: &'static str, series: Vec<Series>,
     Chart { id: id.into(), title, series, labels, format, height: 160.0, ticks: None, baseline: None, marks: Vec::new(), dots: Vec::new(), legend: Vec::new() }
 }
 
-#[allow(dead_code, reason = "the MMR screen uses the rest")]
 impl Chart {
     pub fn height(self, height: f32) -> Self {
         Self { height, ..self }

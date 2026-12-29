@@ -5,6 +5,7 @@ use crate::career::Career;
 use crate::collection::Collection;
 use crate::live::LiveScreen;
 use crate::match_sheet::MatchSheet;
+use crate::mmr::MmrScreen;
 use crate::motion::{ease_out, entered, glide};
 use crate::pictures;
 use crate::settings::Settings;
@@ -95,6 +96,7 @@ pub struct Shell {
     since: Instant,
     pub live: Entity<LiveScreen>,
     pub career: Entity<Career>,
+    pub mmr: Entity<MmrScreen>,
     pub match_sheet: Option<Entity<MatchSheet>>,
     /// Where you came from: screens, and whose Career.
     trail: Vec<(View, Option<String>)>,
@@ -128,12 +130,13 @@ impl Shell {
         let store = cx.new(|cx| Store::new(model.clone(), me.clone(), cx));
         let collection = cx.new(|cx| Collection::new(model.clone(), me.clone(), window, cx));
         let live = cx.new(|cx| LiveScreen::new(model.clone(), me.clone(), cx));
-        let career = cx.new(|cx| Career::new(model.clone(), me, window, cx));
+        let career = cx.new(|cx| Career::new(model.clone(), me.clone(), window, cx));
+        let mmr = cx.new(|cx| MmrScreen::new(model.clone(), me, window, cx));
         let settings = cx.new(|cx| Settings::new(model.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
-        Self { model, view: View::Store, since: Instant::now(), live, career, match_sheet: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
+        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, match_sheet: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
     /// A screen picked in the sidebar: Career is yours there.
@@ -148,6 +151,13 @@ impl Shell {
         self.trail.push((self.view, self.player.take()));
         self.player = Some(who);
         self.turn_to(View::Career, cx);
+    }
+
+    /// Someone's estimated MMR.
+    pub fn open_mmr(&mut self, who: String, cx: &mut Context<Self>) {
+        self.trail.push((self.view, self.player.take()));
+        self.player = Some(who);
+        self.turn_to(View::Mmr, cx);
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
@@ -185,6 +195,10 @@ impl Shell {
         if v == View::Career {
             let who = self.player.clone();
             self.career.update(cx, |c, cx| c.show(who, cx));
+        }
+        if v == View::Mmr {
+            let who = self.player.clone();
+            self.mmr.update(cx, |m, cx| m.show(who, cx));
         }
         if self.view != v {
             self.view = v;
@@ -396,6 +410,7 @@ impl Render for Shell {
         let screen = match self.view {
             View::Live => self.live.clone().cached(full).into_any_element(),
             View::Career => self.career.clone().cached(full).into_any_element(),
+            View::Mmr => self.mmr.clone().cached(full).into_any_element(),
             View::Store => self.store.clone().cached(full).into_any_element(),
             View::Collection => self.collection.clone().cached(full).into_any_element(),
             View::Settings => self.settings.clone().cached(full).into_any_element(),

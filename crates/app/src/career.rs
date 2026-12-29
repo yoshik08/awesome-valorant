@@ -1,7 +1,8 @@
 //! Career (`screens/Profiles.tsx`): you, or any player you open. Matches, analysis, rounds, lifetime and people you met.
 
-use crate::backend::{Backend, Level, Model};
+use crate::backend::{Level, Model};
 use crate::charts;
+use crate::load::{self, Load};
 use crate::motion::Scroller;
 use crate::pictures::Look;
 use crate::shell::Shell;
@@ -9,16 +10,14 @@ use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
 use crate::when;
-use futures::StreamExt;
-use futures::channel::mpsc::unbounded;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sv_core::career::{FormView, verdict};
+use sv_core::mmr::MmrView;
 use sv_shared::career::*;
 use sv_shared::live::{queue_name, tracker_url};
 use sv_shared::matches::Outcome;
@@ -154,19 +153,6 @@ struct Look2 {
     since: usize,
 }
 
-/// Something that loads: what is there, whether more is on its way, and why not.
-struct Load<T> {
-    v: Option<T>,
-    busy: bool,
-    err: Option<String>,
-    _job: Task<()>,
-}
-impl<T> Default for Load<T> {
-    fn default() -> Self {
-        Self { v: None, busy: false, err: None, _job: Task::ready(()) }
-    }
-}
-
 type People = Vec<(Encounter, Option<(String, String)>)>;
 
 pub struct Career {
@@ -188,6 +174,7 @@ pub struct Career {
     life: Load<Lifetime>,
     life_count: usize,
     people: Load<People>,
+    chip: Load<MmrView>,
     menu: Option<(Pick, Instant)>,
     lookup: Entity<InputState>,
     finding: bool,
@@ -223,6 +210,7 @@ impl Career {
             life: Load::default(),
             life_count: 20,
             people: Load::default(),
+            chip: Load::default(),
             menu: None,
             lookup,
             finding: false,
@@ -276,40 +264,11 @@ impl Career {
         self.form = Load::default();
         self.life = Load::default();
         self.people = Load::default();
+        self.chip = Load::default();
         self.life_count = 20;
         self.scroll.jump(0.0);
         self.load(cx);
         self.load_tab(cx);
-    }
-
-    /// Runs a job on the services' threads and brings everything it shows back here.
-    fn job<T: Send + 'static, F>(&self, cx: &mut Context<Self>, job: impl FnOnce(Arc<Backend>, Box<dyn Fn(T) + Send + Sync>) -> F, got: impl Fn(&mut Self, Result<T, Option<String>>, &mut Context<Self>) + 'static) -> Task<()>
-    where
-        F: Future<Output = Result<(), String>> + Send + 'static,
-    {
-        let b = self.model.read(cx).backend.clone();
-        let (tx, mut rx) = unbounded();
-        let done = b.rt.spawn(job(b.clone(), Box::new(move |v| _ = tx.unbounded_send(v))));
-        // Leaving the page ends the job, and with it what still waits its turn at Riot.
-        let stop = done.abort_handle();
-        let guard = Guard(stop);
-        cx.spawn(async move |this, cx| {
-            let _guard = guard;
-            while let Some(mut v) = rx.next().await {
-                while let Ok(newer) = rx.try_recv() {
-                    v = newer;
-                }
-                if this.update(cx, |s, cx| got(s, Ok(v), cx)).is_err() {
-                    return;
-                }
-            }
-            let end = match done.await {
-                Ok(Ok(())) => None,
-                Ok(Err(e)) => Some(e),
-                Err(_) => Some("Something went wrong. Try again.".into()),
-            };
-            _ = this.update(cx, |s, cx| got(s, Err(end), cx));
-        })
     }
 
     pub fn load(&mut self, cx: &mut Context<Self>) {
@@ -321,7 +280,9 @@ impl Career {
         (self.failures, self.empty_pages) = (0, 0);
         self.profile.busy = true;
         self.profile.err = None;
-        self.profile._job = self.job(
+        let b = self.model.read(cx).backend.clone();
+        self.profile.job = load::run(
+            b,
             cx,
             move |b, show| async move { b.career.open(&who, &queue, show).await },
             |s, r, cx| {
@@ -334,6 +295,7 @@ impl Career {
                             p.waiting = 0;
                         }
                         s.maybe_more(cx);
+                        s.load_chip(cx);
                     }
                 }
                 cx.notify();
@@ -354,57 +316,31 @@ impl Career {
             2 if self.form.v.is_none() && !self.form.busy => self.load_form(who, cx),
             3 if self.life.v.is_none() && !self.life.busy => self.load_life(who, cx),
             4 if self.people.v.is_none() && !self.people.busy => {
-                self.people.busy = true;
-                self.people._job = self.job(
-                    cx,
-                    |b, show| async move {
-                        show(b.career.recent_players().await);
-                        Ok(())
-                    },
-                    |s, r, cx| {
-                        match r {
-                            Ok(v) => s.people.v = Some(v),
-                            Err(e) => (s.people.busy, s.people.err) = (false, e),
-                        }
-                        cx.notify();
-                    },
-                );
+                let b = self.model.read(cx).backend.clone();
+                load::into(b, self, cx, |s| &mut s.people, |b, show| async move {
+                    show(b.career.recent_players().await);
+                    Ok(())
+                });
             }
             _ => {}
         }
     }
 
     fn load_form(&mut self, who: String, cx: &mut Context<Self>) {
-        self.form.busy = true;
-        self.form._job = self.job(
-            cx,
-            move |b, show| async move { b.career.form(&who, show).await },
-            |s, r, cx| {
-                match r {
-                    Ok(v) => s.form.v = Some(v),
-                    Err(e) => (s.form.busy, s.form.err) = (false, e),
-                }
-                cx.notify();
-            },
-        );
-        cx.notify();
+        let b = self.model.read(cx).backend.clone();
+        load::into(b, self, cx, |s| &mut s.form, move |b, show| async move { b.career.form(&who, show).await });
     }
 
     fn load_life(&mut self, who: String, cx: &mut Context<Self>) {
-        self.life.busy = true;
-        let count = self.life_count;
-        self.life._job = self.job(
-            cx,
-            move |b, show| async move { b.career.lifetime(&who, count, show).await },
-            |s, r, cx| {
-                match r {
-                    Ok(v) => s.life.v = Some(v),
-                    Err(e) => (s.life.busy, s.life.err) = (false, e),
-                }
-                cx.notify();
-            },
-        );
-        cx.notify();
+        let (b, count) = (self.model.read(cx).backend.clone(), self.life_count);
+        load::into(b, self, cx, |s| &mut s.life, move |b, show| async move { b.career.lifetime(&who, count, show).await });
+    }
+
+    /// The small "Estimated MMR" button beside a profile. It waits until the matches on screen are in.
+    fn load_chip(&mut self, cx: &mut Context<Self>) {
+        let Some(who) = self.who(cx).filter(|_| self.chip.v.is_none() && !self.chip.busy) else { return };
+        let b = self.model.read(cx).backend.clone();
+        load::into(b, self, cx, |s| &mut s.chip, move |b, show| async move { b.career.estimate(&who, None, true, show).await });
     }
 
     fn passing(&self, cx: &App) -> Vec<CareerRow> {
@@ -544,6 +480,28 @@ impl Career {
         let peak = rank("rank-peak", p.peak.as_ref(), None, window, cx);
         let card = p.card.as_ref().and_then(|c| art(std::slice::from_ref(c), 580.0, 188.0, Look::Cover, 0.0, 1.0, 0.0, window, cx));
         let tracker = p.name.as_ref().and_then(|(n, t)| tracker_url(n, t)).map(|u| btn("tracker", "tracker.gg").small().icon("arrow-square-out-bold", 12.0).on_click(move |_, cx| cx.open_url(&u)));
+        let chip = self.chip.v.as_ref().filter(|v| v.solo.usable > 0).map(|v| {
+            let icon = self.model.read(cx).backend.players.content().rank(v.solo.est_tier).and_then(|r| r.icon);
+            let (shell, who) = (self.shell.clone(), v.puuid.clone());
+            div()
+                .id("mmr-chip")
+                .flex()
+                .h(px(32.0))
+                .items_center()
+                .gap(px(6.0))
+                .rounded_full()
+                .bg(white(0.08))
+                .hover(|s| s.bg(white(0.14)))
+                .pl(px(6.0))
+                .pr(px(12.0))
+                .t_sm()
+                .medium()
+                .text_color(INK)
+                .child(rank_icon(icon.as_ref(), 20.0, window, cx))
+                .child(format!("Estimated MMR · {}", tier_name(v.solo.est_tier as f64, false)))
+                .tooltip(tooltip(format!("Our own estimate from RR changes and lobby ranks, {:?} confidence from {} matches. Riot doesn’t show real MMR.", v.solo.confidence, v.solo.usable)))
+                .on_click(move |_, _, cx| _ = shell.update(cx, |s, cx| s.open_mmr(who.clone(), cx)))
+        });
         let today = if s.games > 0 { format!("{}{} RR", if s.net > 0 { "+" } else { "" }, s.net) } else { "None".into() };
         let climb = s.win_rate.map(|w| {
             let pace = s.games_needed.map_or(", you’re not climbing right now".to_owned(), |g| format!(", about {g} games at {}", percent(w)));
@@ -576,7 +534,7 @@ impl Career {
                                     .min_w_0()
                                     .child(div().t_head(20.0).text_color(INK).child(riot_id("career-name", p.name.as_ref(), if p.is_me { "You" } else { "Name unavailable" }, &self.model)))
                                     .child(div().mt(px(2.0)).h(px(16.0)).truncate().t_xs().text_color(MUTED).child(sub.join(" · ")))
-                                    .child(div().mt(px(10.0)).h(px(32.0)).flex().gap(px(8.0)).children(tracker)),
+                                    .child(div().mt(px(10.0)).h(px(32.0)).flex().gap(px(8.0)).children(tracker).children(chip)),
                             )
                             .child(div().flex().flex_none().gap(px(28.0)).child(div().child(div().t_2xs().text_color(MUTED).child("Current")).child(current)).child(div().child(div().t_2xs().text_color(MUTED).child("Peak")).child(peak))),
                     )
@@ -947,13 +905,6 @@ impl Career {
             .collect();
         let none = rows.is_empty();
         panel().overflow_hidden().child(div().px(px(20.0)).py(px(12.0)).t_xs().text_color(MUTED).child(format!("Players you’ve met in 2+ matches · {}", l.len()))).children(rows).when(none, |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No repeat players in your saved matches yet.")))
-    }
-}
-
-struct Guard(tokio::task::AbortHandle);
-impl Drop for Guard {
-    fn drop(&mut self) {
-        self.0.abort();
     }
 }
 

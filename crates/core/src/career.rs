@@ -115,10 +115,10 @@ struct State {
 }
 
 pub struct CareerService {
-    players: Arc<Players>,
+    pub(crate) players: Arc<Players>,
     views: SavedViews,
-    data: PathBuf,
-    time: Arc<dyn Time>,
+    pub(crate) data: PathBuf,
+    pub(crate) time: Arc<dyn Time>,
     catalog: Mutex<Arc<Catalog>>,
     s: Mutex<State>,
 }
@@ -147,16 +147,20 @@ impl CareerService {
         *self.catalog.lock().unwrap_or_else(|e| e.into_inner()) = c;
     }
 
-    fn me(&self) -> Option<String> {
+    pub(crate) fn catalog(&self) -> Arc<Catalog> {
+        self.catalog.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) fn me(&self) -> Option<String> {
         self.players.session.snapshot().puuid
     }
 
-    async fn saved<T: serde::de::DeserializeOwned + Send + 'static>(self: &Arc<Self>, group: &'static str, key: String) -> Option<T> {
+    pub(crate) async fn saved<T: serde::de::DeserializeOwned + Send + 'static>(self: &Arc<Self>, group: &'static str, key: String) -> Option<T> {
         let s = self.clone();
         tokio::task::spawn_blocking(move || s.views.get(group, &key)).await.ok().flatten()
     }
 
-    fn keep<T: Serialize + Send + 'static>(self: &Arc<Self>, group: &'static str, key: String, v: T) {
+    pub(crate) fn keep<T: Serialize + Send + 'static>(self: &Arc<Self>, group: &'static str, key: String, v: T) {
         let s = self.clone();
         tokio::task::spawn_blocking(move || s.views.keep(group, &key, &v));
     }
@@ -352,7 +356,7 @@ impl CareerService {
 
     /// The wide card and the title these ids stand for.
     fn look(&self, card: Option<&str>, title: Option<&str>) -> (Option<String>, Option<String>) {
-        let c = self.catalog.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let c = self.catalog();
         let same = |id: &str, want: Option<&str>| want.is_some_and(|w| w.eq_ignore_ascii_case(id));
         (c.cards.iter().find(|x| same(&x.id, card)).and_then(|x| x.wide.clone()), c.titles.iter().find(|x| same(&x.id, title)).and_then(|x| x.text.clone()))
     }
