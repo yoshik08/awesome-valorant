@@ -32,6 +32,7 @@ pub fn plain(e: &RiotError) -> String {
     match e {
         RiotError::Http(s) | RiotError::Refused(s, _) => riot_status_text(*s),
         RiotError::NoAnswer(_) => NETWORK.into(),
+        RiotError::Garbled => "Riot’s answer couldn’t be read. Try again in a minute.".into(),
         RiotError::Waiting(w) => w.clone(),
         RiotError::AccountChanged => "Account changed. Open it again.".into(),
     }

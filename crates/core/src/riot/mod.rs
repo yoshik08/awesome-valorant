@@ -37,6 +37,9 @@ pub enum RiotError {
     Refused(u16, String),
     #[error("Riot can’t be reached ({0})")]
     NoAnswer(#[from] NoAnswer),
+    /// "200 OK" with a body that is cut off or no JSON at all. It says nothing about the account.
+    #[error("Riot’s answer couldn’t be read")]
+    Garbled,
     /// The account changed while the call was on its way: its answer belongs to nobody on screen.
     #[error("the account changed")]
     AccountChanged,
@@ -46,6 +49,11 @@ impl From<Waiting> for RiotError {
     fn from(w: Waiting) -> Self {
         Self::Waiting(w.0)
     }
+}
+
+/// Whether a good answer can be read. "204 No Content" has nothing to read and says so.
+fn reads_as_json(r: &Response) -> bool {
+    r.status == 204 || serde_json::from_slice::<serde::de::IgnoredAny>(&r.body).is_ok()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -89,6 +97,14 @@ impl Session {
             let res = limiter.run(turn.priority, path, send).await?;
             let wrong_player = res.status == 403 && res.json()["errorCode"] == "NONSELF_OPERATION";
             match res.status {
+                // Only for something that was read: a change is often answered with nothing.
+                200..300 if turn.retries > 0 && !reads_as_json(&res) => {
+                    if tries >= turn.retries {
+                        return Err(RiotError::Garbled);
+                    }
+                    tokio::time::sleep(backoff).await;
+                    tries += 1;
+                }
                 200..300 => return Ok(res),
                 _ if !refreshed && (matches!(res.status, 400 | 401) || wrong_player) => {
                     refreshed = true;
@@ -160,7 +176,7 @@ impl Session {
         let turn = Turn { priority: 0.0, retries: 3 };
         match self.call(puuid, Host::Store, turn, &format!("/store/v3/storefront/{puuid}"), |u| Request::post(u, json!({}))).await {
             Ok(r) => Ok((r.json(), "v3 POST")),
-            Err(RiotError::Http(_)) => Ok((self.store_get(puuid, &format!("/store/v2/storefront/{puuid}")).await?, "v2 GET")),
+            Err(RiotError::Http(_) | RiotError::Garbled) => Ok((self.store_get(puuid, &format!("/store/v2/storefront/{puuid}")).await?, "v2 GET")),
             Err(e) => Err(e),
         }
     }
@@ -180,11 +196,17 @@ impl Session {
                 if res.status == 429 {
                     self.pd.pause(retry_after(res.header("retry-after"), self.now()).unwrap_or(Duration::from_secs(5)));
                 }
-                if res.status == 200 { Ok(res.json()) } else { Err(RiotError::Http(res.status)) }
+                if res.status != 200 {
+                    Err(RiotError::Http(res.status))
+                } else if reads_as_json(&res) {
+                    Ok(res.json())
+                } else {
+                    Err(RiotError::Garbled)
+                }
             }
         };
         match send(format!("/store/v3/storefront/{}", who.puuid), true).await {
-            Err(RiotError::Http(_)) => send(format!("/store/v2/storefront/{}", who.puuid), false).await,
+            Err(RiotError::Http(_) | RiotError::Garbled) => send(format!("/store/v2/storefront/{}", who.puuid), false).await,
             r => r,
         }
     }
@@ -209,4 +231,17 @@ fn found(r: Result<Value, RiotError>) -> Result<Option<Value>, RiotError> {
 /// Whether `view` still belongs on screen for `puuid`.
 pub fn is_store_of(view: &ShopView, puuid: &str) -> bool {
     view.puuid.as_deref() == Some(puuid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_off_answer_is_not_an_empty_account() {
+        let r = |status: u16, body: &str| Response { status, headers: Vec::new(), body: body.as_bytes().to_vec() };
+        assert!(["{}", "[]", r#"{"Matches": []}"#, "null"].iter().all(|b| reads_as_json(&r(200, b))));
+        assert!(["", r#"{"Balances": {"#, "<html>Sorry</html>", "{} {}"].iter().all(|b| !reads_as_json(&r(200, b))));
+        assert!(reads_as_json(&r(204, "")));
+    }
 }

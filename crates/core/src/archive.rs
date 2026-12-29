@@ -64,7 +64,8 @@ impl<T: Serialize + DeserializeOwned> Kept<T> {
     }
 }
 
-fn set_aside(file: &Path, why: &str) -> std::io::Result<()> {
+/// A damaged file is kept beside the fresh one: someone may still get something out of it.
+pub(crate) fn set_aside(file: &Path, why: &str) -> std::io::Result<()> {
     let name = file.file_stem().unwrap_or_default().to_string_lossy();
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     let to = file.with_file_name(format!("{name}.corrupt-{at}.json"));

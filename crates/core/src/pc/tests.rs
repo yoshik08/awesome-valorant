@@ -372,7 +372,8 @@ fn the_thread_answers_and_stops() {
     pc.look();
     let (tx, rx) = channel();
     pc.preset(true, move |r| _ = tx.send(r));
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ok(())));
+    // Long: beside a hundred other tests that all flush files, an answer of 0.2 s took more than five.
+    assert_eq!(rx.recv_timeout(Duration::from_secs(30)), Ok(Ok(())));
     let s = pc.status();
     assert!(said.load(SeqCst) && s.boost.tweaks[&Id::GameMode].applied && s.boost.hags == Some(false) && s.stretch.monitors.len() == 1);
     pc.stop();

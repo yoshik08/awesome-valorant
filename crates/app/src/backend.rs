@@ -51,7 +51,7 @@ use sv_shared::collection::{OwnedSets, parse_owned_items};
 use sv_shared::connection::{AuthUrls, TokenSource};
 use sv_shared::live::{Live, Names, Phase, Row};
 use sv_shared::net_route::{NetMode, Route};
-use sv_shared::plain_error::{riot_status_text, store_error_text};
+use sv_shared::plain_error::store_error_text;
 use sv_shared::pricing::{ObservedPrice, PriceList, PriceMap, build_price_map, record_prices};
 use sv_shared::stretch::Res;
 use sv_shared::types::{AccountInfo, Catalog, CatalogStatus, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
@@ -162,18 +162,25 @@ pub struct Owned {
 pub struct SettingsFile {
     file: PathBuf,
     values: Mutex<Map<String, Value>>,
+    /// The file was there but locked by something: what was changed since, to go on top of it once it can be read.
+    unread: Mutex<Option<Map<String, Value>>>,
     /// Hears which setting was written.
     changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
 }
 
 impl SettingsFile {
     fn load(file: PathBuf) -> Self {
-        let mut values: Map<String, Value> = files::read_json(&file).ok().unwrap_or_default();
+        let read = files::read_json(&file);
+        let unread = matches!(read, files::Saved::Unreadable(_)).then(Map::new);
+        if unread.is_some() {
+            log::error!("settings.json can’t be read now, so it isn’t changed either");
+        }
+        let mut values: Map<String, Value> = read.ok().unwrap_or_default();
         // Decided once: writing another setting must not make this profile look like an old one.
         let (clips, limit) = cache_settings(&values);
         values.entry("cacheVideos").or_insert(json!(clips));
         values.entry("cacheLimitMb").or_insert(json!(limit));
-        Self { file, values: Mutex::new(values), changed: OnceLock::new() }
+        Self { file, values: Mutex::new(values), unread: Mutex::new(unread), changed: OnceLock::new() }
     }
     pub fn bool(&self, key: &str, default: bool) -> bool {
         self.values.lock().unwrap().get(key).and_then(Value::as_bool).unwrap_or(default)
@@ -196,8 +203,23 @@ impl SettingsFile {
     }
     pub fn set(&self, key: &str, v: Value) {
         let mut all = self.values.lock().unwrap();
+        let mut unread = self.unread.lock().unwrap();
+        if let Some(mine) = unread.as_mut() {
+            mine.insert(key.into(), v.clone());
+            match files::read_json::<Map<String, Value>>(&self.file) {
+                files::Saved::Ok(mut there) => {
+                    there.append(mine);
+                    *all = there;
+                    *unread = None;
+                }
+                files::Saved::Missing => *unread = None,
+                files::Saved::Unreadable(_) => {}
+            }
+        }
         all.insert(key.into(), v);
-        if let Err(e) = files::write_json(&self.file, &*all) {
+        if unread.is_some() {
+            log::warn!("settings not saved: the file is still locked");
+        } else if let Err(e) = files::write_json(&self.file, &*all) {
             log::warn!("settings not saved: {e}");
         }
         drop(all);
@@ -927,7 +949,7 @@ impl Backend {
                     Err(e) => {
                         // What is on screen stays; asking again too soon only makes it worse.
                         wait = (wait * 2).clamp(10_000, 60_000);
-                        let text = if let RiotError::Http(s) = e { riot_status_text(s) } else { sv_shared::plain_error::NETWORK.to_owned() };
+                        let text = sv_core::career::plain(&e);
                         log::warn!("live: {e}");
                         if trouble.as_ref() != Some(&text) {
                             b.toast(Level::Warn, text.clone());
@@ -1251,6 +1273,7 @@ impl Backend {
                 Err(match &e {
                     RiotError::Http(status) => store_error_text(Some(*status), ""),
                     RiotError::NoAnswer(_) => store_error_text(None, ""),
+                    RiotError::Garbled => sv_core::career::plain(&e),
                     e => store_error_text(None, &e.to_string()),
                 })
             }
@@ -1746,5 +1769,30 @@ impl Model {
 
     pub fn source(&self) -> TokenSource {
         self.session.as_ref().map_or(TokenSource::None, |s| s.source)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SettingsFile;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_locked_settings_file_is_never_written_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("av-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("settings.json");
+        std::fs::write(&f, r#"{"closeToTray":false,"liveDensity":"compact"}"#).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        let s = SettingsFile::load(f.clone());
+        s.set("notifications", json!(false));
+        drop(held);
+        // The next change finds it free again: the file's own values are back, with both changes on top.
+        s.set("liveDensity", json!("detailed"));
+        assert_eq!((s.bool("closeToTray", true), s.bool("notifications", true), s.text("liveDensity").as_deref()), (false, false, Some("detailed")));
+        let on_disk: Value = sv_core::files::read_json(&f).ok().unwrap();
+        assert_eq!((&on_disk["closeToTray"], &on_disk["notifications"], &on_disk["liveDensity"]), (&json!(false), &json!(false), &json!("detailed")));
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

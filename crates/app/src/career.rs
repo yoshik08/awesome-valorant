@@ -742,7 +742,7 @@ impl Career {
                             .flex()
                             .gap(px(20.0))
                             .child(
-                                div().w(px(230.0)).child(div().t_2xs().text_color(MUTED).child(format!("Last {}", shown.len().max(1)))).child(
+                                div().w(px(230.0)).child(div().t_2xs().text_color(MUTED).child(format!("Last {}", if shown.is_empty() { 10 } else { shown.len() }))).child(
                                     div()
                                         .mt(px(6.0))
                                         .flex()

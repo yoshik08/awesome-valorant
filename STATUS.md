@@ -2,6 +2,18 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+
+## Stability, tried on the owner's PC against the mock (2026-12-30)
+
+| What was broken on purpose | What happened |
+| --- | --- |
+| Every Riot answer: 401, 403, 429, 500, no answer, cut connection, empty, cut-off JSON | no crash; the saved store stays; each screen says what is wrong; all back within seconds once Riot answers again |
+| All JSON files cut in half, or emptied | no crash; settings, store history, bundles and prices come back from the vault; the damaged files are kept |
+| All files locked for the first 14 seconds; a data folder that can't be written (stands in for a full disk) | no crash; nothing lost; no half-written file left |
+| 2,400 random presses, wheel turns and keys | no crash |
+
+Not tried yet: a real full disk, real sleep and wake, a real cut of the internet (not wanted on this PC), the real Riot Client.
+
 ## 2026-12-29, night: Linux session. Vault, Stretch and Boost
 
 Worked on Linux. **The app also runs there under Wine** (`tools/linux/`: `setup.sh` once, then `lint.sh`, `test.sh`, `see.sh`), so screens could be looked at and clicked through against the mock. That isn't Windows: "seen in Wine" below still means **screen not seen yet** on the owner's PC.

@@ -431,6 +431,14 @@ impl Vault {
     /// are there are newer and stay. Says how many came back.
     pub fn recover_missing(&self) -> usize {
         let _one = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        // Cut off by a crash or a dying disk: as good as missing. A locked file is neither, and stays.
+        for f in FILES.map(|f| self.data.join(f)) {
+            if let files::Saved::Ok(b) = files::read_bytes(&f)
+                && let Err(e) = serde_json::from_slice::<serde::de::IgnoredAny>(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&b))
+            {
+                _ = crate::archive::set_aside(&f, &e.to_string());
+            }
+        }
         let whole = self.state().holds.as_ref().is_some_and(|h| h.iter().all(|f| self.data.join(f).exists())) && self.current().exists();
         // The cache's own limit removes matches; only an empty folder means that they were lost.
         let mut n = 0;
@@ -658,6 +666,18 @@ mod tests {
         assert_eq!((json_of(data.join("settings.json")), json_of(data.join("mmr-updates").join(MMR))["v"].clone()), (json!({ "newer": 1 }), json!(1)));
         assert!(data.join("matches").join(MATCH).exists());
         assert_eq!(v.status().recovered.unwrap().1, 3);
+    }
+
+    #[test]
+    fn a_file_cut_off_by_a_crash_comes_back_and_the_broken_one_is_kept() {
+        let d = TempDir::new("vault");
+        let (data, _, v) = setup(&d);
+        v.snapshot(Reason::Auto).unwrap();
+        fs::write(data.join("wishlist.json"), r#"{"skinIds": ["s"#).unwrap();
+        fs::write(data.join("settings.json"), "").unwrap();
+        assert_eq!(v.recover_missing(), 2);
+        assert_eq!((json_of(data.join("wishlist.json")), json_of(data.join("settings.json"))["autoUpdate"].clone()), (json!({ "skinIds": ["s1"] }), json!(true)));
+        assert_eq!(names(&data).iter().filter(|f| f.contains(".corrupt-")).count(), 2);
     }
 
     #[test]

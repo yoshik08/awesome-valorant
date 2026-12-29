@@ -4,6 +4,9 @@ Newest first. Each one says why, so it isn't argued again next session.
 
 ## 2026-12-30
 
+- **"200 OK" with a body that can't be read is an error**, tried again and then said. It used to look like an account without matches, missions or a party.
+- **A damaged file the vault knows is kept as `*.corrupt-<time>.json` and comes back from the vault.** A settings file that is only locked is never written over: what was changed meanwhile goes on top of it once it can be read.
+
 - **The tray icon speaks Windows' newer language** (`NOTIFYICON_VERSION_4`, said again after every add, as [Microsoft](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw) asks), so Enter and the menu key work and the menu opens at the icon. An icon Explorer didn't take at login is tried again for two minutes. A click puts the window away although the click itself just took the front from it: SexyVal can't.
 - **The tray menu is dark** through a Windows call without a name or a document (uxtheme 135 and 136). It is asked for only from build 18362 on; without it the menu is white.
 - **Notifications also show in the app**, as in SexyVal, and Settings says when Windows has them switched off for every app.
