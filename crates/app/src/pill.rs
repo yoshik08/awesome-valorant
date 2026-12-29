@@ -47,6 +47,8 @@ pub fn pinned(b: &Backend) -> bool {
 pub fn health(m: &Model) -> Report {
     let s = m.session.as_ref();
     let shop = &m.shop;
+    let vault = m.backend.vault.quick();
+    let vault = sv_shared::health::Vault { last: vault.0, error: vault.1 };
     let conn = match (s, &m.trouble) {
         _ if m.is_connected() => Conn::Connected,
         (None, _) => Conn::Connecting,
@@ -63,7 +65,7 @@ pub fn health(m: &Model) -> Report {
         accounts: m.accounts.iter().map(|a| (format!("{}#{}", a.name.as_deref().unwrap_or("?"), a.tag.as_deref().unwrap_or("?")), a.status)).collect(),
         accounts_read_only: m.backend.accounts.storage_read_only(),
         pinned: pinned(&m.backend) && m.source() == TokenSource::SignIn,
-        vault: None,
+        vault: Some(vault),
         store: StoreInput {
             state: match shop.status {
                 ShopStatus::Idle => StoreState::Idle,

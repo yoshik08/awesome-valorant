@@ -5,6 +5,7 @@
 
 pub mod archive;
 pub mod authorize;
+pub mod boost;
 pub mod cache;
 pub mod career;
 pub mod catalog_build;
@@ -29,6 +30,7 @@ pub mod rounds;
 pub mod skin_art;
 pub mod social;
 pub mod spending;
+pub mod stretch;
 pub mod team;
 pub mod types;
 pub mod val_web;

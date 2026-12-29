@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-After all twelve sidebar screens (2026-12-29): **5 matches, 550 built, 267 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+After the overlays, Ctrl+K, account switcher and health (2026-12-29): **5 matches, 590 built, 227 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -19,47 +19,47 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| App-1 | 117 | control | Connection health | missing | |
-| App-2 | 125 | control | Switch Riot account or check for an account change · Riot accounts | missing | |
-| App-3 | 186 | control | … | missing | |
-| App-4 | 204 | control | Jump to anything (Ctrl+K) | missing | |
-| App-5 | 227 | control | HealthPanel: | missing | |
-| App-6 | 228 | control | AccountSwitcher: | missing | |
-| App-7 | 229 | control | ConnectionPill: | missing | |
-| App-8 | 439 | control | Sidebar: | missing | |
+| App-1 | 117 | control | Connection health | built | mock |
+| App-2 | 125 | control | Switch Riot account or check for an account change · Riot accounts | built | mock |
+| App-3 | 186 | control | … | built | mock |
+| App-4 | 204 | control | Jump to anything (Ctrl+K) | built | mock |
+| App-5 | 227 | control | HealthPanel: | built | mock |
+| App-6 | 228 | control | AccountSwitcher: | built | mock |
+| App-7 | 229 | control | ConnectionPill: | built | mock |
+| App-8 | 439 | control | Sidebar: | built | mock |
 | App-9 | 453 | control | ProfilesScreen: | built | mock |
 | App-10 | 456 | control | HubScreen: | built | mock |
-| App-11 | 474 | heading | Sign-in needed | missing | |
-| App-12 | 479 | control | Btn: Later | missing | |
-| App-13 | 482 | control | Btn: Sign in again | missing | |
-| App-14 | 495 | control | CommandPalette: | missing | |
+| App-11 | 474 | heading | Sign-in needed | built | mock |
+| App-12 | 479 | control | Btn: Later | built | mock |
+| App-13 | 482 | control | Btn: Sign in again | built | mock |
+| App-14 | 495 | control | CommandPalette: | built | mock |
 
 ### components/AccountSwitcher
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| AccountSwitcher-1 | 97 | control | Ask the Riot Client who is signed in now and reload the store and collection | missing | |
-| AccountSwitcher-2 | 110 | control | Option: Riot Client | missing | |
-| AccountSwitcher-3 | 125 | control | Option: | missing | |
-| AccountSwitcher-4 | 142 | control | Waiting for Riot login… / Add a Riot account | missing | |
-| AccountSwitcher-5 | 156 | control | Manage… | missing | |
-| AccountSwitcher-6 | 166 | control | … Switching… … | missing | |
+| AccountSwitcher-1 | 97 | control | Ask the Riot Client who is signed in now and reload the store and collection | built | mock |
+| AccountSwitcher-2 | 110 | control | Option: Riot Client | built | mock |
+| AccountSwitcher-3 | 125 | control | Option: | built | mock |
+| AccountSwitcher-4 | 142 | control | Waiting for Riot login… / Add a Riot account | built | mock |
+| AccountSwitcher-5 | 156 | control | Manage… | built | mock |
+| AccountSwitcher-6 | 166 | control | … Switching… … | built | mock |
 
 ### components/CommandPalette
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| CommandPalette-1 | 78 | control | Go to a screen, type Name#Tag, or search a skin | missing | |
-| CommandPalette-2 | 101 | control | SkinPreviewButton: … | missing | |
+| CommandPalette-1 | 78 | control | Go to a screen, type Name#Tag, or search a skin | built | mock |
+| CommandPalette-2 | 101 | control | SkinPreviewButton: … | built | mock |
 
 ### components/HealthPanel
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| HealthPanel-1 | 62 | control | Btn: Reconnect | missing | |
-| HealthPanel-2 | 66 | control | Btn: Vault folder | missing | |
-| HealthPanel-3 | 71 | control | Btn: Accounts… | missing | |
-| HealthPanel-4 | 76 | control | Btn: Network… | missing | |
+| HealthPanel-1 | 62 | control | Btn: Reconnect | built | mock |
+| HealthPanel-2 | 66 | control | Btn: Vault folder | built | mock |
+| HealthPanel-3 | 71 | control | Btn: Accounts… | built | mock |
+| HealthPanel-4 | 76 | control | Btn: Network… | built | mock |
 
 ### components/HoverPreview
 
@@ -594,7 +594,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| Settings-1 | 47 | part | PageHeader: Settings | missing | |
+| Settings-1 | 47 | part | PageHeader: Settings | built | mock |
 | Settings-2 | 48 | control | Segmented: | built | side by side with 24-settings-accounts; six of nine tabs are not built and say so, no Beta mark |
 | Settings-3 | 111 | part | Group: Offline cache · All accounts share the limit. Half is reserved for videos, a quarter for images and a quarter for data. Your archive, match records, presets and Va | built | mock, off-screen, screenshots; limit, use per kind, last sync; no "Refresh now" yet |
 | Settings-4 | 115 | control | Select: | missing | |
@@ -612,16 +612,16 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-16 | 255 | control | Toggle: Notifications · A skin on your watchlist is in your store, a new bundle is out, a friend you watch comes online, or an update is ready. | missing | |
 | Settings-17 | 265 | part | Row: Android has them turned off · Android asks once. / Turn them on in Android's settings for SexyVal. | missing | |
 | Settings-18 | 266 | control | Btn: Allow / Open settings | missing | |
-| Settings-19 | 288 | part | Group: Agent select overlay · A small always-on-top window, nothing more: no injection, no memory reading, no screen capture. It never takes focus and clicks pass through | missing | |
-| Settings-20 | 291 | state | WarningCircle: | missing | |
-| Settings-21 | 297 | control | Toggle: Show map and side over the game · Works with Valorant in Windowed or Windowed Fullscreen. Windows can’t draw anything over exclusive Fullscreen. | missing | |
-| Settings-22 | 303 | control | Toggle: Match found · Pop up the moment your queue finds a match, before the map is known. | missing | |
+| Settings-19 | 288 | part | Group: Agent select overlay · A small always-on-top window, nothing more: no injection, no memory reading, no screen capture. It never takes focus and clicks pass through | built | mock |
+| Settings-20 | 291 | state | WarningCircle: | built | mock |
+| Settings-21 | 297 | control | Toggle: Show map and side over the game · Works with Valorant in Windowed or Windowed Fullscreen. Windows can’t draw anything over exclusive Fullscreen. | built | mock |
+| Settings-22 | 303 | control | Toggle: Match found · Pop up the moment your queue finds a match, before the map is known. | built | mock |
 | Settings-23 | 304 | part | Row: Position | built | as three buttons instead of a list |
 | Settings-24 | 317 | part | Row: Size | built | as two buttons instead of a list |
-| Settings-25 | 321 | part | Row: Display | missing | |
-| Settings-26 | 333 | part | Group: Ranks overlay · Ranks and peaks over the game, in the same kind of window as the map overlay. It uses the ranks SexyVal already loads for Live, and shows names bec | missing | |
-| Settings-27 | 334 | control | Toggle: Ranks in agent select and on the loading screen · Your team’s ranks next to their cards in agent select, then the enemy team’s ranks and peaks under VS while the  | missing | |
-| Settings-28 | 340 | control | Toggle: Hold Tab for ranks · While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. SexyVal only checks whether Tab is held while Valoran | missing | |
+| Settings-25 | 321 | part | Row: Display | built | mock |
+| Settings-26 | 333 | part | Group: Ranks overlay · Ranks and peaks over the game, in the same kind of window as the map overlay. It uses the ranks SexyVal already loads for Live, and shows names bec | built | mock |
+| Settings-27 | 334 | control | Toggle: Ranks in agent select and on the loading screen · Your team’s ranks next to their cards in agent select, then the enemy team’s ranks and peaks under VS while the  | built | mock |
+| Settings-28 | 340 | control | Toggle: Hold Tab for ranks · While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. SexyVal only checks whether Tab is held while Valoran | built | mock |
 | Settings-29 | 362 | part | Group: App | missing | |
 | Settings-30 | 365 | control | Toggle: Launch at startup · Start SexyVal when you sign in to Windows (installed build only). | missing | |
 | Settings-31 | 366 | control | Toggle: Close to tray · Closing the window keeps SexyVal running in the tray. | built | mock, off-screen, three round trips |
@@ -788,7 +788,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | --- | --- | --- | --- |
 | rpc accounts:add | core/app.ts:736 | built | end-to-end test; web view in the app against the mock page |
 | rpc accounts:list | core/app.ts:707 | built | mock, off-screen run of the app |
-| rpc accounts:overview | core/app.ts:708 | missing |  |
+| rpc accounts:overview | core/app.ts:708 | built | mock |
 | rpc accounts:recheck | core/app.ts:724 | built | end-to-end test |
 | rpc accounts:remove | core/app.ts:750 | built | end-to-end test; button not clicked in a run yet |
 | rpc accounts:retry | core/app.ts:975 | built | end-to-end test |
@@ -810,8 +810,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc debug:get | core/app.ts:1017 | missing |  |
 | rpc encounters:get | core/app.ts:911 | built | mock |
 | rpc encounters:recent | core/app.ts:915 | built | mock |
-| rpc health:get | core/app.ts:965 | missing |  |
-| rpc health:reconnect | core/app.ts:967 | missing |  |
+| rpc health:get | core/app.ts:965 | built | mock |
+| rpc health:reconnect | core/app.ts:967 | built | mock |
 | rpc hub:acts | core/app.ts:896 | built | mock |
 | rpc hub:cancelRequest | core/app.ts:892 | built | mock |
 | rpc hub:deleteLineup | core/app.ts:899 | built | mock |
@@ -849,8 +849,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc offers:status | core/app.ts:626 | missing |  |
 | rpc open:tracker | core/app.ts:628 | built | mock |
 | rpc open:url | core/app.ts:978 | built | mock |
-| rpc overlay:displayMode | main/main.ts:524 | missing |  |
-| rpc overlay:displays | main/main.ts:525 | missing |  |
+| rpc overlay:displayMode | main/main.ts:524 | built | mock |
+| rpc overlay:displays | main/main.ts:525 | built | mock |
 | rpc owned:get | core/app.ts:622 | built | mock, off-screen run of the app |
 | rpc owned:refresh | core/app.ts:623 | built | mock, off-screen run of the app |
 | rpc party:action | core/app.ts:773 | built | mock |
@@ -928,9 +928,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | ID | Says | Status | Tested |
 | --- | --- | --- | --- |
 | event accounts | account list changed | built | mock, off-screen run of the app |
-| event alert | sign-in needed dialog | missing |  |
+| event alert | sign-in needed dialog | built | mock |
 | event catalog | catalog arrived or changed | built | new version, three days old, or an unknown skin in the store |
-| event health | connection health | missing |  |
+| event health | connection health | built | mock |
 | event mastery | mastery numbers | missing |  |
 | event owned | owned items | built | mock, off-screen run of the app |
 | event prices | price map | built | mock, off-screen run of the app |

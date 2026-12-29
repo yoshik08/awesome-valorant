@@ -2,6 +2,17 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+## 2026-12-29, evening: overlays and search done; vault, Stretch and Boost half done
+
+Committed and tested on the mock (227 tests at ee6ffe3): the overlays (map and side, match found, ranks in agent select, while loading and on Tab), Ctrl+K, the account switcher, connection health, the "Sign-in needed" box. Hold Tab was only simulated: the key is never read on the mock. Nobody has seen an overlay over the real game.
+
+**In the tree, but never compiled as a whole** (work stopped because the owner was playing):
+
+- Data vault: `crates/core/src/vault.rs` (its 6 tests passed), `crates/core/tests/vault_restore.rs` (never run), `crates/app/src/recovery.rs` and its hooks in `backend.rs`, `main.rs`, `settings.rs`, `shell.rs`, `pill.rs`, `shots.rs` (never compiled, screen never seen).
+- Stretch and Boost: only the rules, `crates/shared/src/stretch.rs` and `boost.rs` (never compiled). Missing: the runner in sv-core (display modes, registry, services, elevated task, watchdog), always dry-run on the mock, and both Settings tabs.
+
+Next: compile and test the above, then Settings › Performance, Stretch, Boost, Network (store proxy, sync status, WARP), Diagnostics, the rest of General, updates and What's new, price sources, the Riot Client's event socket, hidden start, the match archive after a match, the MMR chip on Live, full-screen video.
+
 ## 2026-12-29, late: every sidebar screen exists
 
 All **mock only**. The logic of each was compared with SexyVal's own code on the same data (`tools/record-*.mjs`, `crates/shared/tests`), the screens looked at in screenshots.

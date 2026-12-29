@@ -7400,6 +7400,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "fake-val",
+ "flate2",
  "futures",
  "getrandom 0.3.4",
  "jiff 0.2.46",
@@ -7408,6 +7409,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "sha2 0.10.9",
  "sv-shared",
  "thiserror 2.0.27",
  "tokio",

@@ -56,8 +56,23 @@ pub fn read_json<T: DeserializeOwned>(file: &Path) -> Saved<T> {
 static WRITING: Mutex<()> = Mutex::new(());
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+/// Set once a restore has put other data in place: what this process still holds is the old data.
+static FROZEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From here on nothing is written any more, until the app starts again.
+pub(crate) fn freeze() {
+    FROZEN.store(true, Ordering::SeqCst);
+}
+
 /// Temp file, flushed, then renamed over the old one. A failed write (a full disk) leaves the old file and no temp file.
 pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
+    if FROZEN.load(Ordering::SeqCst) {
+        return Err(std::io::Error::other("the app is about to start again on restored data"));
+    }
+    write_even_frozen(file, data)
+}
+
+pub(crate) fn write_even_frozen(file: &Path, data: &[u8]) -> std::io::Result<()> {
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;

@@ -25,6 +25,7 @@ mod pictures;
 mod pill;
 mod player;
 mod preview;
+mod recovery;
 mod replays;
 mod riot_page;
 mod settings;
@@ -149,8 +150,36 @@ fn closed(cx: &mut App) {
     cx.default_global::<Main>().job = Some(job);
 }
 
+/// Ends without saving anything and starts a new copy, which waits until this one is gone.
+fn restart(cx: &mut App) {
+    backend::AppModel::global(cx).0.read(cx).backend.clips.stop();
+    tray::gone();
+    if is_off_screen() {
+        log::info!("a check ends here instead of starting again");
+    } else if let Err(e) = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).env(AFTER, std::process::id().to_string()).spawn()) {
+        log::error!("couldn’t start again: {e}");
+    }
+    std::process::exit(0);
+}
+
+/// Which copy this one follows.
+const AFTER: &str = "AV_AFTER";
+
+fn wait_for_the_old_one() {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    let Some(pid) = std::env::var(AFTER).ok().and_then(|p| p.parse().ok()) else { return };
+    unsafe {
+        if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(p, 10_000);
+            _ = CloseHandle(p);
+        }
+    }
+}
+
 fn main() {
     _ = log::set_logger(&Log).map(|()| log::set_max_level(log::LevelFilter::Info));
+    wait_for_the_old_one();
     let config = backend::Config::from_env();
     let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen()) else { return };
     sign_in::sweep(&config.data, "sign-in-page-");

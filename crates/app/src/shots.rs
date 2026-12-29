@@ -421,6 +421,20 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                 }
             });
         }
+        "vault" => {
+            let r = shell.read(cx).settings.read(cx).recovery.clone();
+            let (what, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+            match what {
+                "snapshot" => r.update(cx, |r, cx| r.snapshot(cx)),
+                "export" => r.update(cx, |r, cx| r.export_to(rest.into(), cx)),
+                "import" => r.update(cx, |r, cx| r.import_file(rest.into(), cx)),
+                "restore" => r.update(cx, |r, cx| r.restore(rest.into(), cx)),
+                _ => crate::backend::AppModel::global(cx).0.clone().update(cx, |m, cx| {
+                    m.vault_tip = true;
+                    cx.notify();
+                }),
+            }
+        }
         "expired" => crate::backend::AppModel::global(cx).0.clone().update(cx, |m, cx| {
             m.expired = Some(arg.into());
             cx.notify();

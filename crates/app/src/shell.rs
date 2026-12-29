@@ -574,6 +574,7 @@ impl Render for Shell {
         };
         let bar = self.title_bar(window);
         let toasts = self.toasts(window, cx);
+        let tip = self.model.read(cx).vault_tip.then(|| crate::recovery::tip(&self.model, width + 20.0));
         let expired = self.model.read(cx).expired.clone().map(|l| self.sign_in_needed(l, cx));
         div()
             .id("shell")
@@ -597,6 +598,7 @@ impl Render for Shell {
             .children(self.match_sheet.clone())
             .children(self.over.clone())
             .children(self.sheet.clone())
+            .children(tip)
             .children(expired)
             .children(self.palette.clone())
             .child(bar)

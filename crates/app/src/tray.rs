@@ -70,6 +70,13 @@ pub fn tell(title: &str, text: &str) {
     }
 }
 
+/// Takes the icon away, from wherever.
+pub fn gone() {
+    if let Some(t) = TRAY.get() {
+        t.remove();
+    }
+}
+
 /// `None`: another copy already runs on this data, and was asked to show itself. `icon`: checks run without one.
 pub fn start(data: &Path, icon: bool) -> Option<(Tray, UnboundedReceiver<Ask>)> {
     let name = name(data);

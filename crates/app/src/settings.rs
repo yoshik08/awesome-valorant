@@ -65,6 +65,7 @@ pub struct Settings {
     cache_busy: bool,
     cache_message: Option<(String, Rgba)>,
     limits: Option<Instant>,
+    pub recovery: Entity<crate::recovery::Recovery>,
     /// Only there while a sample is on screen.
     overlay: Option<(Overlay, Task<()>)>,
     _subs: [Subscription; 1],
@@ -101,7 +102,8 @@ fn words(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
 impl Settings {
     pub fn new(model: Entity<Model>, cx: &mut Context<Self>) -> Self {
         let subs = [cx.observe(&model, |_, _, cx| cx.notify())];
-        Self { model, tab: GENERAL, scroll: Scroller::default(), busy: false, signing_in: false, consenting: false, agree: false, adding: false, pin: String::new(), pin_focus: cx.focus_handle(), ask: None, cache: None, cache_busy: false, cache_message: None, limits: None, overlay: None, _subs: subs, _tick: None }
+        let recovery = cx.new(|_| crate::recovery::Recovery::new(model.clone()));
+        Self { model, recovery, tab: GENERAL, scroll: Scroller::default(), busy: false, signing_in: false, consenting: false, agree: false, adding: false, pin: String::new(), pin_focus: cx.focus_handle(), ask: None, cache: None, cache_busy: false, cache_message: None, limits: None, overlay: None, _subs: subs, _tick: None }
     }
 
     pub fn show(&mut self, tab: usize, cx: &mut Context<Self>) {
@@ -111,6 +113,9 @@ impl Settings {
         self.limits = None;
         if tab == GENERAL {
             self.read_cache(None, cx);
+        }
+        if tab == DATA {
+            self.recovery.update(cx, |r, cx| r.read(cx));
         }
         if tab == OVERLAYS {
             cx.global::<crate::overlays::TheOverlays>().0.clone().update(cx, |o, cx| o.check_mode(cx));
@@ -904,6 +909,7 @@ impl Render for Settings {
         let body = match self.tab {
             GENERAL => self.general(window, cx).into_any_element(),
             OVERLAYS => self.overlays(window, cx).into_any_element(),
+            DATA => self.recovery.clone().into_any_element(),
             ACCOUNTS => self.accounts(cx).into_any_element(),
             NETWORK => self.web_store(window, cx).into_any_element(),
             t => not_built(TABS[t]).into_any_element(),

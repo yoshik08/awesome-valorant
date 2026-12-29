@@ -158,10 +158,10 @@ mod tests {
 
     #[test]
     fn matches_riot_ids_like_the_worker() {
-        assert_eq!(normalize_riot_id("Yoshik#767").as_deref(), Some("yoshik#767"));
-        assert_eq!(normalize_riot_id("  Yo Shik #767 ").as_deref(), Some("yoshik#767"));
-        assert_eq!(normalize_riot_id("ＹＯＳＨＩＫ#７６７").as_deref(), Some("yoshik#767"));
-        for bad in ["yoshik", "#767", "yoshik#", "a#b#c", "", &format!("{}#tag", "x".repeat(30))] {
+        assert_eq!(normalize_riot_id("Mintie#767").as_deref(), Some("mintie#767"));
+        assert_eq!(normalize_riot_id("  Mi Ntie #767 ").as_deref(), Some("mintie#767"));
+        assert_eq!(normalize_riot_id("ＭＩＮＴＩＥ#７６７").as_deref(), Some("mintie#767"));
+        for bad in ["mintie", "#767", "mintie#", "a#b#c", "", &format!("{}#tag", "x".repeat(30))] {
             assert_eq!(normalize_riot_id(bad), None, "{bad:?}");
         }
     }

@@ -30,6 +30,7 @@ pub mod social;
 pub mod spending;
 pub mod time;
 pub mod val_web_sync;
+pub mod vault;
 
 /// Test-only temp folders, removed when dropped.
 #[cfg(test)]

@@ -28,3 +28,8 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **Notifications come from the tray icon** (`Shell_NotifyIcon`). Windows' newer kind needs a Start menu entry or registry keys for a program that isn't installed.
 - **Replay files are read without their network stream**: the reader steps over it on disk instead of loading 40 to 70 MB.
 - **Replays play at 60 frames a second** also on faster monitors; only the map and the time line are drawn for each.
+- **The ranks overlay is a window as big as its panel**, not one over the whole display: less to compose while the game runs. Its software drawing never wakes the GPU.
+- **`overlayDisplay` is the display's Windows name** (`\\.\DISPLAY1`). SexyVal's number is Electron's own and means nothing here; it falls back to the primary display.
+- **The vault is a folder of its own**, `%LOCALAPPDATA%\Awesome Valorant\Vault`. The file format is SexyVal's, so its `.sxyval` exports import here.
+- **The vault is only read at the start when one of its files is missing** (SexyVal reads it every time), and saved matches come back only when their folder is empty: the cache limit removes matches on purpose.
+- **After a restore nothing is written until the app has started again**: what it holds in memory is the old data.

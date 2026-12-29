@@ -35,6 +35,7 @@ use sv_core::saved::{LastAccount, SavedStores, SavedViews};
 use sv_core::spending::{PageJar, SpendingOptions, SpendingService};
 use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
 use sv_core::time::{SystemTimes, Time};
+use sv_core::vault::{Reason, Vault};
 use sv_core::val_web_sync::{ValWebHost, ValWebOptions, ValWebStatus, ValWebSync};
 use sv_shared::archive::{ArchivedBundle, ShopDay, next_fetch};
 use sv_shared::cache::{Area, budget, cache_settings};
@@ -60,6 +61,8 @@ pub struct Config {
     pub demos: PathBuf,
     /// Valorant's own settings folder. Only read.
     pub valorant: PathBuf,
+    /// Snapshots of your data, outside the data folder.
+    pub vault: PathBuf,
 }
 
 impl Config {
@@ -69,8 +72,11 @@ impl Config {
         let local = |k: &str| var(k).filter(|u| u.starts_with("http://127.0.0.1:"));
         let mock = local("AV_MOCK");
         let game = if mock.is_some() { data.join("valorant") } else { PathBuf::from(var("LOCALAPPDATA").unwrap_or_default()).join("VALORANT").join("Saved") };
+        let local_app = PathBuf::from(var("LOCALAPPDATA").unwrap_or_default());
+        // A run on other data never touches the real vault.
+        let vault = if mock.is_some() || var("AWESOME_VALORANT_DATA").is_some() { data.join("Vault") } else { local_app.join("Awesome Valorant").join("Vault") };
         let demos = if mock.is_some() { data.join("demos") } else { game.join("Demos") };
-        Self { data, demos, valorant: game.join("Config"), mock, val_base: local("SEXYVAL_VAL_BASE") }
+        Self { data, demos, valorant: game.join("Config"), vault, mock, val_base: local("SEXYVAL_VAL_BASE") }
     }
 }
 
@@ -94,6 +100,8 @@ pub enum Event {
     /// Every bundle and store seen so far.
     Archive(Vec<ArchivedBundle>, Vec<ShopDay>),
     Spending,
+    /// Time for the tip about a backup.
+    VaultTip,
     /// A Windows notification.
     Tell(String, String),
     Toast(Level, SharedString),
@@ -237,6 +245,7 @@ pub struct Backend {
     /// When the other accounts' stores were last read; 0 asks for it now.
     others_at: std::sync::atomic::AtomicI64,
     pub syncs: Mutex<std::collections::BTreeMap<String, AccountSync>>,
+    pub vault: Arc<Vault>,
     pub live: Arc<LiveService>,
     pub loadout: LoadoutService,
     pub progression: ProgressionService,
@@ -257,6 +266,9 @@ impl Backend {
         let net = Arc::new(Net::new().expect("Windows' certificate store"));
         let http: Arc<dyn Http> = net.clone();
         let time: Arc<dyn Time> = SystemTimes::new();
+        // Before anything reads the data folder: what is missing comes back.
+        let vault = Arc::new(Vault::open(d, config.vault.clone(), env!("CARGO_PKG_VERSION"), time.clone()));
+        let recovered = vault.recover_missing();
         let settings = Arc::new(SettingsFile::load(d.join("settings.json")));
         let limit = settings.clone();
         let index = DiskCache::load(d.clone(), time.clone(), move || limit.cache_limit_mb());
@@ -354,7 +366,10 @@ impl Backend {
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, loadout, progression, mastery, social, replays, lineups, players, career, live_changed });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), vault, live, loadout, progression, mastery, social, replays, lineups, players, career, live_changed });
+        if recovered > 0 {
+            b.toast(Level::Ok, format!("Restored {recovered} missing item{} from your vault", if recovered == 1 { "" } else { "s" }));
+        }
         (b, images, inbox)
     }
 
@@ -381,6 +396,28 @@ impl Backend {
                     })
                     .await;
                 }
+            }
+        });
+    }
+
+    /// Snapshots of your data: soon after the start when the last one is old, then some minutes after a change.
+    fn keep_vault(self: &Arc<Self>) {
+        let b = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(45)).await;
+            let mut first = true;
+            loop {
+                let Some(b) = b.upgrade() else { return };
+                let why = if first && b.vault.is_old() { Some(Reason::Startup) } else { b.vault.is_due().then_some(Reason::Auto) };
+                if let Some(why) = why {
+                    let v = b.vault.clone();
+                    _ = tokio::task::spawn_blocking(move || v.snapshot(why)).await;
+                }
+                if std::mem::take(&mut first) && b.vault.reminder_due() {
+                    b.say(Event::VaultTip);
+                }
+                drop(b);
+                tokio::time::sleep(Duration::from_secs(60)).await;
             }
         });
     }
@@ -655,6 +692,7 @@ impl Backend {
         self.index.flush();
         self.archive.save();
         self.watch.save();
+        _ = self.vault.snapshot(Reason::Quit);
     }
 
     /// Nobody is signed in: the last account's store and collection, from disk, until Riot answers.
@@ -1006,6 +1044,8 @@ pub struct Model {
     /// Who has to sign in again; asked once.
     pub expired: Option<String>,
     pub val: ValWebStatus,
+    /// The tip about a backup is on screen.
+    pub vault_tip: bool,
     pub toasts: Vec<Toast>,
     seen: HashMap<String, ObservedPrice>,
     list: PriceList,
@@ -1062,6 +1102,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             last: None,
             session: None,
             trouble: None,
+            vault_tip: false,
             toasts: Vec::new(),
             next_toast: 0,
             list,
@@ -1085,6 +1126,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
     backend.keep_live();
     backend.keep_others();
     backend.keep_friends();
+    backend.keep_vault();
     backend.show_archive();
     model
 }
@@ -1134,6 +1176,7 @@ impl Model {
             }
             Event::Archive(b, d) => (self.bundles, self.days) = (Arc::new(b), Arc::new(d)),
             Event::Spending => self.spending += 1,
+            Event::VaultTip => self.vault_tip = true,
             Event::Tell(title, text) => {
                 if self.backend.settings.bool("notifications", true) {
                     log::info!("notification: {title}: {text}");
