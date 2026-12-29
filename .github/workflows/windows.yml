@@ -16,18 +16,51 @@ jobs:
     timeout-minutes: 60
     env:
       AV_OFFSCREEN: '1'
+      # Smaller and quicker to build, link and keep. A failed test still names its line.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: windows-2-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: windows-2-
+      # SexyVal 3.0.1's own mock Riot server: the sign-in tests run against it.
+      - uses: actions/cache@v4
+        id: mock
+        with:
+          path: .ref/sexyval-3.0.1/dist-electron
+          key: mock-3.0.1
+      - name: Build the mock Riot server
+        if: steps.mock.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone --depth 1 --branch v3.0.1 https://github.com/yoshik08/sexyval "$RUNNER_TEMP/sexyval"
+          cd "$RUNNER_TEMP/sexyval"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:main
+          mkdir -p "$GITHUB_WORKSPACE/.ref/sexyval-3.0.1"
+          cp -r dist-electron "$GITHUB_WORKSPACE/.ref/sexyval-3.0.1/"
       - run: rustup show
+      - name: Format
+        run: cargo fmt --all --check
       - name: Lint
+        if: always()
         run: cargo clippy --locked --workspace --all-targets --features awesome-valorant/shots -- -D warnings
       - name: Test
         if: always()
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --no-fail-fast
+      # Kept after a failure too: what was built doesn't have to be built again.
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-2-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}

@@ -213,7 +213,7 @@ impl Recovery {
         div().child(heading("Versions")).child(if rows_of.is_empty() { rows([div().py(px(20.0)).t_sm().text_color(MUTED).child("No snapshots yet.").into_any_element()]) } else { rows(rows_of) })
     }
 
-    fn question(&self, cx: &mut Context<Self>) -> Option<Deferred> {
+    fn question(&self, window: &Window, cx: &mut Context<Self>) -> Option<Deferred> {
         let ask = self.ask.clone()?;
         let (title, text, go) = match &ask {
             Ask::Restore(_, date) => (format!("Restore your data to {date}?"), "Your current data is snapshotted first, so you can undo this. Awesome Valorant restarts.", "Restore"),
@@ -226,8 +226,9 @@ impl Recovery {
         let (no, yes) = (cx.entity(), cx.entity());
         Some(
             deferred(
-                anchored().position(point(px(0.0), px(0.0))).child(
-                    div().occlude().w_screen().h_screen().flex().items_center().justify_center().bg(alpha(BLACK, 0.7)).child(
+                // Over the whole window, the sidebar and title bar included.
+                anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.0), px(0.0))).child(
+                    div().occlude().w(window.viewport_size().width).h(window.viewport_size().height).flex().items_center().justify_center().bg(alpha(BLACK, 0.7)).child(
                         div()
                             .w(px(460.0))
                             .rounded(px(28.0))
@@ -351,7 +352,7 @@ impl Render for Recovery {
             .child(backup)
             .child(remind)
             .child(note("The vault lives outside the app’s folder,", " so removing or reinstalling the app keeps it, and a fresh install restores what’s missing on first start. It doesn’t survive deleting the folder, a disk failure or a Windows reinstall: that’s what the exported file is for."))
-            .children(self.question(cx))
+            .children(self.question(window, cx))
     }
 }
 

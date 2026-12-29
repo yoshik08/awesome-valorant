@@ -100,6 +100,9 @@ struct App {
 
 fn open(mock: &Mock, val_base: &str, linked: bool) -> App {
     let data = mock.dir.join("data");
+    // Valorant's own log names the version, so the only machine these tests ask is this one.
+    let log = mock.dir.join("ShooterGame.log");
+    std::fs::write(&log, "CI server version: release-12.00-shipping-1-1234567").unwrap();
     let http: Arc<dyn Http> = Arc::new(Net::new().unwrap());
     let time: Arc<dyn Time> = SystemTimes::new();
     let val: Arc<OnceLock<Arc<ValWebSync>>> = Arc::default();
@@ -121,7 +124,7 @@ fn open(mock: &Mock, val_base: &str, linked: bool) -> App {
     let _ = val.set(svc.clone());
     let session = Session::new(SessionOptions {
         lockfile: mock.dir.join("no-riot-client"),
-        shooter_log: mock.dir.join("no-log"),
+        shooter_log: log,
         cache: data.join("connection-cache.json"),
         override_pd: Some(format!("{}/pd", mock.base)),
 
