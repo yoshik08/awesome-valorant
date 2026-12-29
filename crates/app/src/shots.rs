@@ -145,7 +145,12 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                                 cx.background_executor().timer(Duration::from_millis(5000)).await;
                                 let (c, t) = (cpu(), Instant::now());
                                 cx.background_executor().timer(Duration::from_secs(5)).await;
-                                say(format!("tray {n}: {} windows, {:.0} MB private, {:.2} % of one core", cx.update(|cx| cx.windows().len()), memory().0, (cpu() - c) / t.elapsed().as_secs_f64() * 100.0));
+                                say(format!(
+                                    "tray {n}: {} windows, {:.0} MB private, {:.2} % of one core",
+                                    cx.update(|cx| cx.windows().len()),
+                                    memory().0,
+                                    (cpu() - c) / t.elapsed().as_secs_f64() * 100.0
+                                ));
                                 cx.update(crate::show);
                                 cx.background_executor().timer(Duration::from_millis(2500)).await;
                                 cx.update(|cx| {
@@ -206,7 +211,11 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                     let (c, t, before) = (cpu(), Instant::now(), threads());
                     cx.background_executor().timer(Duration::from_millis(arg.parse().unwrap_or(5000))).await;
                     let wall = t.elapsed().as_secs_f64();
-                    let mut busy: Vec<(f64, String)> = threads().into_iter().map(|(id, name, s)| ((s - before.iter().find(|b| b.0 == id).map_or(0.0, |b| b.2)) / wall * 100.0, if name.is_empty() { id.to_string() } else { name })).filter(|b| b.0 > 0.3).collect();
+                    let mut busy: Vec<(f64, String)> = threads()
+                        .into_iter()
+                        .map(|(id, name, s)| ((s - before.iter().find(|b| b.0 == id).map_or(0.0, |b| b.2)) / wall * 100.0, if name.is_empty() { id.to_string() } else { name }))
+                        .filter(|b| b.0 > 0.3)
+                        .collect();
                     busy.sort_by(|a, b| b.0.total_cmp(&a.0));
                     let busy: Vec<String> = busy.iter().take(8).map(|(p, n)| format!("{n} {p:.1}")).collect();
                     say(format!("idle: {:.2} % of one core ({})", (cpu() - c) / wall * 100.0, busy.join(", ")));
@@ -244,17 +253,22 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                     s.go(View::Collection, cx);
                 }
                 "settings" => {
-                    s.settings.update(cx, |p, cx| p.show(match sub {
-                        "general" => crate::settings::GENERAL,
-                        "network" => crate::settings::NETWORK,
-                        "overlays" => crate::settings::OVERLAYS,
-                        "data" => crate::settings::DATA,
-                        "performance" => crate::settings::PERFORMANCE,
-                        "stretch" => crate::settings::STRETCH,
-                        "boost" => crate::settings::BOOST,
-                        "diagnostics" => crate::settings::DIAGNOSTICS,
-                        _ => crate::settings::ACCOUNTS,
-                    }, cx));
+                    s.settings.update(cx, |p, cx| {
+                        p.show(
+                            match sub {
+                                "general" => crate::settings::GENERAL,
+                                "network" => crate::settings::NETWORK,
+                                "overlays" => crate::settings::OVERLAYS,
+                                "data" => crate::settings::DATA,
+                                "performance" => crate::settings::PERFORMANCE,
+                                "stretch" => crate::settings::STRETCH,
+                                "boost" => crate::settings::BOOST,
+                                "diagnostics" => crate::settings::DIAGNOSTICS,
+                                _ => crate::settings::ACCOUNTS,
+                            },
+                            cx,
+                        )
+                    });
                     s.go(View::Settings, cx);
                 }
                 "mmr" => {
@@ -459,7 +473,14 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         "overlay-state" => say(format!("overlay: {:?}", shell.read(cx).settings.read(cx).overlay_state().map(|s| (s.visible, s.bounds)))),
         "account" => {
             let m = crate::backend::AppModel::global(cx).0.read(cx);
-            say(format!("source {:?}, accounts {:?}, val linked {}, last upload {}, error {:?}", m.source(), m.accounts.iter().map(|a| a.status).collect::<Vec<_>>(), m.val.linked, m.val.last_snapshot_at.is_some(), m.val.last_error));
+            say(format!(
+                "source {:?}, accounts {:?}, val linked {}, last upload {}, error {:?}",
+                m.source(),
+                m.accounts.iter().map(|a| a.status).collect::<Vec<_>>(),
+                m.val.linked,
+                m.val.last_snapshot_at.is_some(),
+                m.val.last_error
+            ));
         }
         "pin" => shell.read(cx).settings.clone().update(cx, |s, cx| s.start_device(arg.into(), cx)),
         "click" => {
@@ -491,11 +512,25 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         }
         "memory" => {
             let (private, working) = memory();
-            say(format!("{arg}: {private:.0} MB private, {working:.0} MB working set, {:.1} MB of pictures, {} players, {} ms since the window", cx.global::<Pictures>().held() as f64 / 1048576.0, sv_media::live_players(), started.elapsed().as_millis()));
+            say(format!(
+                "{arg}: {private:.0} MB private, {working:.0} MB working set, {:.1} MB of pictures, {} players, {} ms since the window",
+                cx.global::<Pictures>().held() as f64 / 1048576.0,
+                sv_media::live_players(),
+                started.elapsed().as_millis()
+            ));
         }
         "shop" => {
             let m = crate::backend::AppModel::global(cx).0.read(cx);
-            say(format!("shop {:?} saved {:?} error {:?}, {} skins, owned {}, trouble {:?}, val linked {}", m.shop.status, m.shop.cached, m.shop.error, m.catalog.skins.len(), m.owned.as_ref().map_or(0, |o| o.sets.levels.len()), m.trouble, m.val.linked));
+            say(format!(
+                "shop {:?} saved {:?} error {:?}, {} skins, owned {}, trouble {:?}, val linked {}",
+                m.shop.status,
+                m.shop.cached,
+                m.shop.error,
+                m.catalog.skins.len(),
+                m.owned.as_ref().map_or(0, |o| o.sets.levels.len()),
+                m.trouble,
+                m.val.linked
+            ));
         }
         _ => say(format!("unknown step {verb}")),
     }
@@ -532,5 +567,13 @@ async fn scroll(shell: &Entity<Shell>, notches: usize, cx: &mut AsyncWindowConte
     let mut ms: Vec<f64> = f.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).collect();
     ms.sort_by(f64::total_cmp);
     let at = |p: f64| ms.get(((ms.len() as f64 * p) as usize).min(ms.len().saturating_sub(1))).copied().unwrap_or(0.0);
-    say(format!("scroll: {} frames in {wall:.1} s, median {:.1} ms, 95 % {:.1} ms, worst {:.1} ms, over 16.7 ms: {}, {:.0} % of one core", ms.len(), at(0.5), at(0.95), at(1.0), ms.iter().filter(|m| **m > 16.7).count(), busy / wall * 100.0));
+    say(format!(
+        "scroll: {} frames in {wall:.1} s, median {:.1} ms, 95 % {:.1} ms, worst {:.1} ms, over 16.7 ms: {}, {:.0} % of one core",
+        ms.len(),
+        at(0.5),
+        at(0.95),
+        at(1.0),
+        ms.iter().filter(|m| **m > 16.7).count(),
+        busy / wall * 100.0
+    ));
 }

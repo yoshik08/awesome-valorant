@@ -141,7 +141,15 @@ fn plain_part(path: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 impl ReplayService {
-    pub fn new(session: Arc<Session>, players: Arc<Players>, catalogs: Arc<CatalogService>, index: Arc<DiskCache>, dir: PathBuf, demos: PathBuf, accounts: Box<dyn Fn() -> Vec<String> + Send + Sync>) -> Self {
+    pub fn new(
+        session: Arc<Session>,
+        players: Arc<Players>,
+        catalogs: Arc<CatalogService>,
+        index: Arc<DiskCache>,
+        dir: PathBuf,
+        demos: PathBuf,
+        accounts: Box<dyn Fn() -> Vec<String> + Send + Sync>,
+    ) -> Self {
         Self { session, players, catalogs, index, dir, demos, accounts }
     }
 

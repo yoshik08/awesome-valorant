@@ -279,7 +279,9 @@ mod tests {
     #[test]
     fn a_gun_looks_like_its_level_and_only_the_top_one_like_its_variant() {
         let (w, s) = (CatalogWeapon { icon: Some("weapon".into()), ..Default::default() }, skin());
-        let at = |level: &str, chroma: &str, ok: &dyn Fn(&str) -> Option<bool>| gun_art(&w, Some(&s), Some(&Gun { skin_level_id: level.into(), chroma_id: chroma.into(), ..Default::default() }), ok)[0].clone();
+        let at = |level: &str, chroma: &str, ok: &dyn Fn(&str) -> Option<bool>| {
+            gun_art(&w, Some(&s), Some(&Gun { skin_level_id: level.into(), chroma_id: chroma.into(), ..Default::default() }), ok)[0].clone()
+        };
         assert_eq!(at("l3", "c2", &|_| None), "render2");
         assert_eq!(at("l2", "c2", &|_| Some(true)), "icon2");
         assert_eq!(at("l2", "c0", &|u| Some(u == "icon1")), "icon1");

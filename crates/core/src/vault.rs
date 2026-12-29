@@ -32,7 +32,19 @@ const REMIND_EVERY: i64 = 30 * 86_400_000;
 const DAY: i64 = 86_400_000;
 
 /// Your own files. Caches and secrets are not here.
-const FILES: [&str; 11] = ["accounts.json", "settings.json", "wishlist.json", "lineups.json", "spending.json", "friend-watch.json", "loadout-presets.json", "shop-history.json", "bundles.json", "prices.json", "boost-journal.json"];
+const FILES: [&str; 11] = [
+    "accounts.json",
+    "settings.json",
+    "wishlist.json",
+    "lineups.json",
+    "spending.json",
+    "friend-watch.json",
+    "loadout-presets.json",
+    "shop-history.json",
+    "bundles.json",
+    "prices.json",
+    "boost-journal.json",
+];
 /// Secrets and what belongs to this PC.
 const SKIP: [&str; 5] = ["henrikKey", "window", "stretchDevice", "overlayDisplay", "valWebSync"];
 
@@ -91,7 +103,8 @@ fn sha(text: &str) -> String {
 /// Only what a vault may hold: a file from outside can say anything.
 fn sanitize(p: &Value) -> Result<Payload, String> {
     let o = p.as_object().ok_or("Empty vault payload")?;
-    let named = |k: &str, ok: fn(&str) -> bool| -> Map<String, Value> { o.get(k).and_then(Value::as_object).into_iter().flatten().filter(|(k, _)| ok(k)).map(|(k, v)| (k.clone(), v.clone())).collect() };
+    let named =
+        |k: &str, ok: fn(&str) -> bool| -> Map<String, Value> { o.get(k).and_then(Value::as_object).into_iter().flatten().filter(|(k, _)| ok(k)).map(|(k, v)| (k.clone(), v.clone())).collect() };
     let mut files = named("files", |k| FILES.contains(&k));
     if let Some(s) = files.get_mut("settings.json").and_then(Value::as_object_mut) {
         SKIP.iter().for_each(|k| _ = s.remove(*k));
@@ -154,7 +167,12 @@ pub fn decode(b: &[u8]) -> Result<Checked, String> {
     if old["app"] != "SexyVal" || !old["files"].is_object() {
         return Err("Not a SexyVal vault or backup file".into());
     }
-    Ok(Checked { created_at: old["exportedAt"].as_f64().unwrap_or(0.0) as i64, app_version: old["version"].as_str().unwrap_or("?").into(), reason: "export".into(), payload: sanitize(&from_backup(&old))? })
+    Ok(Checked {
+        created_at: old["exportedAt"].as_f64().unwrap_or(0.0) as i64,
+        app_version: old["version"].as_str().unwrap_or("?").into(),
+        reason: "export".into(),
+        payload: sanitize(&from_backup(&old))?,
+    })
 }
 
 /// The newest `recent`, and the newest one of each of the last `days` days.
@@ -331,11 +349,16 @@ impl Vault {
     fn snapshot_now(&self, reason: Reason) -> Result<(), String> {
         let done = (|| {
             let payload = self.collect(false);
-            let holds = ["files", "mmrUpdates", "mastery"].iter().flat_map(|k| payload[k].as_object().into_iter().flatten().map(move |(f, _)| match *k {
-                "files" => f.clone(),
-                "mastery" => format!("mastery/{f}"),
-                _ => format!("mmr-updates/{f}"),
-            })).collect();
+            let holds = ["files", "mmrUpdates", "mastery"]
+                .iter()
+                .flat_map(|k| {
+                    payload[k].as_object().into_iter().flatten().map(move |(f, _)| match *k {
+                        "files" => f.clone(),
+                        "mastery" => format!("mastery/{f}"),
+                        _ => format!("mmr-updates/{f}"),
+                    })
+                })
+                .collect();
             let (bytes, at) = self.pack(&payload, reason)?;
             let tmp = self.root.join(format!("{CURRENT}.{}.tmp", random_hex(4)));
             let to = self.current();
@@ -380,7 +403,11 @@ impl Vault {
     /// A match never changes once it is saved: only new ones are copied.
     fn mirror(&self) -> usize {
         let have: HashSet<String> = names(&self.root.join("matches")).into_iter().collect();
-        names(&self.data.join("matches")).into_iter().filter(|f| is_match_file(f) && !have.contains(f)).filter(|f| fs::copy(self.data.join("matches").join(f), self.root.join("matches").join(f)).is_ok()).count()
+        names(&self.data.join("matches"))
+            .into_iter()
+            .filter(|f| is_match_file(f) && !have.contains(f))
+            .filter(|f| fs::copy(self.data.join("matches").join(f), self.root.join("matches").join(f)).is_ok())
+            .count()
     }
 
     /// Something of yours changed since the last snapshot, a quiet moment ago, and the last one is ten minutes old.
@@ -636,7 +663,8 @@ mod tests {
     #[test]
     fn foreign_changed_and_newer_files_are_refused() {
         let env = |schema: i64, text: &str, sum: String| json!({ "magic": MAGIC, "schema": schema, "createdAt": 1, "appVersion": "1", "reason": "auto", "sha256": sum, "payloadText": text });
-        let text = json!({ "files": { "../evil.json": 1, "wishlist.json": [], "settings.json": { "henrikKey": "x", "a": 1 } }, "mmrUpdates": { "..\\x.json": 1 }, "matches": { "a/b.v2.json": 1 } }).to_string();
+        let text = json!({ "files": { "../evil.json": 1, "wishlist.json": [], "settings.json": { "henrikKey": "x", "a": 1 } }, "mmrUpdates": { "..\\x.json": 1 }, "matches": { "a/b.v2.json": 1 } })
+            .to_string();
         let p = check(&env(1, &text, sha(&text))).unwrap().payload;
         assert_eq!((p.files.keys().collect::<Vec<_>>().len(), &p.files["settings.json"], p.mmr_updates.len(), p.matches.unwrap().len()), (2, &json!({ "a": 1 }), 0, 0));
         assert!(check(&env(1, &text, sha("other"))).unwrap_err().contains("damaged"));

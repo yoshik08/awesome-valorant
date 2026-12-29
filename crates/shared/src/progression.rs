@@ -82,7 +82,16 @@ fn list(v: &Value) -> &[Value] {
 }
 
 fn listed(m: &Value) -> Mission {
-    Mission { id: text(&m["id"]), title: text(&m["title"]), kind: "Weekly".into(), xp: int(&m["xp"]), target: int(&m["target"]), activation: time(&m["activation"]), expiration: time(&m["expiration"]), ..Default::default() }
+    Mission {
+        id: text(&m["id"]),
+        title: text(&m["title"]),
+        kind: "Weekly".into(),
+        xp: int(&m["xp"]),
+        target: int(&m["target"]),
+        activation: time(&m["activation"]),
+        expiration: time(&m["expiration"]),
+        ..Default::default()
+    }
 }
 
 /// The weeklies that unlock in the week of `at`. Every weekly stays valid until the Act ends, so its week is the one
@@ -124,7 +133,12 @@ pub fn read(contracts: &Value, xp: Option<&Value>, ticket: Option<&Value>, brows
     let weeklies = of("Weekly");
     let have: HashSet<&str> = weeklies.iter().map(|m| m.id.as_str()).collect();
     let last = weeklies.iter().filter_map(|m| m.expiration).max();
-    let mut queued: Vec<Mission> = list(&browse["missions"]).iter().filter(|m| m["type"] == "Weekly" && !have.contains(m["id"].as_str().unwrap_or_default())).map(listed).filter(|m| m.activation.is_some_and(|a| a > now && last.is_none_or(|l| a <= l + 7 * DAY))).collect();
+    let mut queued: Vec<Mission> = list(&browse["missions"])
+        .iter()
+        .filter(|m| m["type"] == "Weekly" && !have.contains(m["id"].as_str().unwrap_or_default()))
+        .map(listed)
+        .filter(|m| m.activation.is_some_and(|a| a > now && last.is_none_or(|l| a <= l + 7 * DAY)))
+        .collect();
     queued.sort_by_key(|m| m.activation);
     queued.truncate(12);
 

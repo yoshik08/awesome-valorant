@@ -175,21 +175,50 @@ impl RenderOnce for Chart {
         let card = at.map(|i| {
             let rows = self.series.iter().filter_map(|s| {
                 let v = format((*s.values.get(i)?)?);
-                Some(div().flex().items_center().justify_between().gap(px(12.0)).when(many, |d| d.child(div().flex().items_center().gap(px(6.0)).text_color(MUTED).child(crate::ui::dot(6.0, s.color)).child(s.label.clone()))).child(div().tabular().text_color(INK).child(v)))
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.0))
+                        .when(many, |d| d.child(div().flex().items_center().gap(px(6.0)).text_color(MUTED).child(crate::ui::dot(6.0, s.color)).child(s.label.clone())))
+                        .child(div().tabular().text_color(INK).child(v)),
+                )
             });
             div().children(self.labels.get(i).filter(|l| !l.is_empty()).map(|l| div().text_color(MUTED).child(l.clone()))).children(rows)
         });
-        let key = |label: SharedString, c: Rgba, round: bool| div().flex().items_center().gap(px(6.0)).child(if round { crate::ui::dot(8.0, c) } else { div().w(px(16.0)).h(px(2.0)).rounded_full().bg(c) }).child(label);
+        let key = |label: SharedString, c: Rgba, round: bool| {
+            div().flex().items_center().gap(px(6.0)).child(if round { crate::ui::dot(8.0, c) } else { div().w(px(16.0)).h(px(2.0)).rounded_full().bg(c) }).child(label)
+        };
         div()
-            .child(div().when(many, |d| d.mb(px(8.0)).flex().flex_wrap().gap_x(px(16.0)).gap_y(px(4.0)).t_xs().text_color(MUTED).children(self.series.iter().map(|s| key(s.label.clone(), s.color, false))).children(self.legend.iter().map(|(l, c)| key(l.clone(), *c, true)))))
+            .child(div().when(many, |d| {
+                d.mb(px(8.0))
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(16.0))
+                    .gap_y(px(4.0))
+                    .t_xs()
+                    .text_color(MUTED)
+                    .children(self.series.iter().map(|s| key(s.label.clone(), s.color, false)))
+                    .children(self.legend.iter().map(|(l, c)| key(l.clone(), *c, true)))
+            }))
             .child(
                 div()
                     .id(self.id)
                     .relative()
                     .h(px(h))
                     .child(draw)
-                    .children(ticks.iter().map(|t| div().absolute().left_0().top(px(y(*t) - 8.0)).w(px(left - 6.0)).text_right().body(11.0, 16.0).text_color(AXIS).child(format((t * 100.0).round() / 100.0))))
-                    .children(self.marks.iter().filter(|m| m.0 > 0 && width > 0.0 && !m.1.is_empty()).map(|(i, l)| div().absolute().top(px(TOP)).left(relative(x(*i, width) / width)).pl(px(4.0)).body(10.0, 12.0).whitespace_nowrap().text_color(AXIS).child(l.clone())))
+                    .children(
+                        ticks
+                            .iter()
+                            .map(|t| div().absolute().left_0().top(px(y(*t) - 8.0)).w(px(left - 6.0)).text_right().body(11.0, 16.0).text_color(AXIS).child(format((t * 100.0).round() / 100.0))),
+                    )
+                    .children(
+                        self.marks
+                            .iter()
+                            .filter(|m| m.0 > 0 && width > 0.0 && !m.1.is_empty())
+                            .map(|(i, l)| div().absolute().top(px(TOP)).left(relative(x(*i, width) / width)).pl(px(4.0)).body(10.0, 12.0).whitespace_nowrap().text_color(AXIS).child(l.clone())),
+                    )
                     .children(part.zip(card).map(|(p, c)| tip(p, c)))
                     .on_mouse_move(move |e: &MouseMoveEvent, _, cx| {
                         let b = room.get();
@@ -241,14 +270,13 @@ impl RenderOnce for DeltaBars {
             let len = v.abs() as f32 / max * (H / 2.0 - 6.0);
             let up = *v >= 0;
             let hover = hover.clone();
-            let bar = div().absolute().left(px(1.0)).right(px(1.0)).mx_auto().max_w(px(18.0)).h(px(len.max(1.0))).bg(if up { SERIES } else { DOWN }).opacity(if at.is_none_or(|a| a == i) { 1.0 } else { 0.5 });
-            div()
-                .id(("bar", i))
-                .relative()
-                .flex_1()
-                .h(px(H))
-                .child(if up { bar.bottom(px(H / 2.0)).rounded_t(px(4.0)) } else { bar.top(px(H / 2.0)).rounded_b(px(4.0)) })
-                .on_hover(move |over, _, cx| {
+            let bar = div().absolute().left(px(1.0)).right(px(1.0)).mx_auto().max_w(px(18.0)).h(px(len.max(1.0))).bg(if up { SERIES } else { DOWN }).opacity(if at.is_none_or(|a| a == i) {
+                1.0
+            } else {
+                0.5
+            });
+            div().id(("bar", i)).relative().flex_1().h(px(H)).child(if up { bar.bottom(px(H / 2.0)).rounded_t(px(4.0)) } else { bar.top(px(H / 2.0)).rounded_b(px(4.0)) }).on_hover(
+                move |over, _, cx| {
                     let over = *over;
                     hover.update(cx, |h, cx| {
                         if over {
@@ -258,12 +286,23 @@ impl RenderOnce for DeltaBars {
                         }
                         cx.notify();
                     });
-                })
+                },
+            )
         });
         let card = at.and_then(|i| Some((i, self.values.get(i)?))).map(|(i, (v, l))| {
-            tip((i as f32 + 0.5) / n as f32, div().child(div().text_color(MUTED).child(l.clone())).child(div().tabular().text_color(INK).child(format!("{}{v} {}", if *v > 0 { "+" } else { "" }, self.unit))))
+            tip(
+                (i as f32 + 0.5) / n as f32,
+                div().child(div().text_color(MUTED).child(l.clone())).child(div().tabular().text_color(INK).child(format!("{}{v} {}", if *v > 0 { "+" } else { "" }, self.unit))),
+            )
         });
-        div().id(self.id).relative().h(px(H)).child(div().absolute().left_0().right_0().top(px(H / 2.0)).h(px(1.0)).bg(white(0.25))).child(div().absolute().size_full().flex().children(bars)).children(card).into_any_element()
+        div()
+            .id(self.id)
+            .relative()
+            .h(px(H))
+            .child(div().absolute().left_0().right_0().top(px(H / 2.0)).h(px(1.0)).bg(white(0.25)))
+            .child(div().absolute().size_full().flex().children(bars))
+            .children(card)
+            .into_any_element()
     }
 }
 

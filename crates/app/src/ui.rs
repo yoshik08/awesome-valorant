@@ -107,21 +107,10 @@ impl RenderOnce for Btn {
 
 /// A round icon button.
 pub fn round_button(id: impl Into<ElementId>, name: &'static str, size: f32, tip: &'static str, on: Option<Click>) -> Stateful<Div> {
-    div()
-        .id(id.into())
-        .flex()
-        .flex_none()
-        .size(px(36.0))
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(white(0.08))
-        .child(icon(name, size, INK))
-        .tooltip(tooltip(tip))
-        .map(|d| match on {
-            Some(f) => d.hover(|s| s.bg(white(0.14))).active(|s| s.opacity(0.8)).on_click(move |_, w, cx| f(w, cx)),
-            None => d.opacity(0.4),
-        })
+    div().id(id.into()).flex().flex_none().size(px(36.0)).items_center().justify_center().rounded_full().bg(white(0.08)).child(icon(name, size, INK)).tooltip(tooltip(tip)).map(|d| match on {
+        Some(f) => d.hover(|s| s.bg(white(0.14))).active(|s| s.opacity(0.8)).on_click(move |_, w, cx| f(w, cx)),
+        None => d.opacity(0.4),
+    })
 }
 
 pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -201,7 +190,15 @@ impl RenderOnce for Segmented {
 }
 
 /// The iOS-style switch with its label.
-pub fn toggle(id: &'static str, on: bool, label: impl Into<SharedString>, hint: impl Into<SharedString>, window: &mut Window, cx: &mut App, change: impl Fn(bool, &mut Window, &mut App) + 'static) -> AnyElement {
+pub fn toggle(
+    id: &'static str,
+    on: bool,
+    label: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+    change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     let [t] = glide((ElementId::from(id), "knob"), [f32::from(u8::from(on))], 320, window, cx);
     let track = Rgba { r: 1.0 + (WIN.r - 1.0) * t, g: 1.0 + (WIN.g - 1.0) * t, b: 1.0 + (WIN.b - 1.0) * t, a: 0.16 + 0.84 * t };
     div()
@@ -238,12 +235,27 @@ pub fn note(lead: &str, rest: &str) -> Div {
 }
 
 pub fn error_note(text: impl Into<SharedString>) -> Div {
-    div().flex().items_start().gap(px(12.0)).rounded(px(28.0)).bg(alpha(LOSS, 0.1)).px(px(16.0)).py(px(12.0)).t_sm().text_color(alpha(INK, 0.9)).child(icon("warning-circle-fill", 18.0, LOSS)).child(div().min_w_0().child(text.into()))
+    div()
+        .flex()
+        .items_start()
+        .gap(px(12.0))
+        .rounded(px(28.0))
+        .bg(alpha(LOSS, 0.1))
+        .px(px(16.0))
+        .py(px(12.0))
+        .t_sm()
+        .text_color(alpha(INK, 0.9))
+        .child(icon("warning-circle-fill", 18.0, LOSS))
+        .child(div().min_w_0().child(text.into()))
 }
 
 /// A placeholder that breathes while something loads.
 pub fn skeleton(id: impl Into<ElementId>, radius: f32) -> impl IntoElement {
-    div().rounded(px(radius)).bg(white(0.05)).size_full().with_animation(id, Animation::new(std::time::Duration::from_millis(1600)).repeat_synced().with_max_fps(30.0), |d, t| d.opacity(0.6 + 0.4 * (t * std::f32::consts::TAU).cos().abs()))
+    div()
+        .rounded(px(radius))
+        .bg(white(0.05))
+        .size_full()
+        .with_animation(id, Animation::new(std::time::Duration::from_millis(1600)).repeat_synced().with_max_fps(30.0), |d, t| d.opacity(0.6 + 0.4 * (t * std::f32::consts::TAU).cos().abs()))
 }
 
 /// The first of `sources` that is a real picture, filling the parent box of `width` x `height`.
@@ -282,7 +294,13 @@ pub fn price_tag(q: Option<&PriceQuote>, size: f32) -> Div {
     match q {
         Some(PriceQuote::Exact { .. } | PriceQuote::Approx { .. }) => {
             let color = if matches!(q, Some(PriceQuote::Approx { .. })) { MUTED } else { INK };
-            div().flex().items_end().gap(px(4.0)).whitespace_nowrap().child(div().t_num(size).text_color(color).child(d.primary)).children(d.secondary.map(|s| div().mb(beside(size, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child(s)))
+            div()
+                .flex()
+                .items_end()
+                .gap(px(4.0))
+                .whitespace_nowrap()
+                .child(div().t_num(size).text_color(color).child(d.primary))
+                .children(d.secondary.map(|s| div().mb(beside(size, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child(s)))
         }
         // Tiles are narrow: say the kind ("Battle Pass"); the sheet spells it out.
         _ => div().whitespace_nowrap().t_sm().medium().text_color(MUTED).child(d.short.filter(|_| size < 20.0).map_or(d.primary, Into::into)),
@@ -293,27 +311,29 @@ pub fn price_tag(q: Option<&PriceQuote>, size: f32) -> Div {
 pub fn menu(width: f32, max_height: f32, opened: Instant, window: &Window, cx: &App, dismiss: impl Fn(&mut Window, &mut App) + 'static, body: impl IntoElement) -> impl IntoElement {
     let t = entered(opened, 180, ease_out, window, cx);
     // The empty box is what sits below the button: a floating menu by itself starts where its row does.
-    div().size_0().child(deferred(
-        anchored().snap_to_window_with_margin(px(8.0)).child(
-            div().pt(px(8.0 - 4.0 * (1.0 - t))).opacity(t).child(
-                div()
-                    .id("menu")
-                    .occlude()
-                    .w(px(width))
-                    .max_h(px(max_height))
-                    .overflow_y_scroll()
-                    .rounded(px(28.0))
-                    .bg(MENU)
-                    .border_1()
-                    .border_color(white(0.1))
-                    .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.9)), offset: point(px(0.0), px(24.0)), blur_radius: px(60.0), spread_radius: px(-12.0), inset: false }])
-                    .p(px(6.0))
-                    .on_mouse_down_out(move |_, w, cx| dismiss(w, cx))
-                    .child(body),
+    div().size_0().child(
+        deferred(
+            anchored().snap_to_window_with_margin(px(8.0)).child(
+                div().pt(px(8.0 - 4.0 * (1.0 - t))).opacity(t).child(
+                    div()
+                        .id("menu")
+                        .occlude()
+                        .w(px(width))
+                        .max_h(px(max_height))
+                        .overflow_y_scroll()
+                        .rounded(px(28.0))
+                        .bg(MENU)
+                        .border_1()
+                        .border_color(white(0.1))
+                        .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.9)), offset: point(px(0.0), px(24.0)), blur_radius: px(60.0), spread_radius: px(-12.0), inset: false }])
+                        .p(px(6.0))
+                        .on_mouse_down_out(move |_, w, cx| dismiss(w, cx))
+                        .child(body),
+                ),
             ),
-        ),
+        )
+        .with_priority(2),
     )
-    .with_priority(2))
 }
 
 pub fn menu_row(id: impl Into<ElementId>, label: impl Into<SharedString>, hint: Option<SharedString>, checked: bool, on: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
@@ -406,7 +426,13 @@ pub fn rank_icon(icon: Option<&String>, size: f32, window: &mut Window, cx: &mut
 pub fn rank_badge(rank: Option<&sv_shared::live::Rank>, window: &mut Window, cx: &mut App) -> Div {
     match rank.filter(|r| r.tier > 2) {
         None => div().t_xs().text_color(FAINT).child("Unranked"),
-        Some(r) => div().flex().min_w_0().items_center().gap(px(6.0)).child(rank_icon(r.icon.as_ref(), 24.0, window, cx)).child(div().truncate().t_sm().medium().text_color(alpha(INK, 0.9)).child(title_case(&r.name))),
+        Some(r) => div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(6.0))
+            .child(rank_icon(r.icon.as_ref(), 24.0, window, cx))
+            .child(div().truncate().t_sm().medium().text_color(alpha(INK, 0.9)).child(title_case(&r.name))),
     }
 }
 

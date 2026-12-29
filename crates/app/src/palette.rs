@@ -168,11 +168,9 @@ fn find_player(model: &Entity<Model>, q: String, mmr: bool, cx: &mut Context<She
         let b = b.clone();
         async move { b.career.resolve(&q).await }
     });
-    cx.spawn(async move |this, cx| {
-        match job.await.unwrap_or(Err("Something went wrong. Try again.".into())) {
-            Ok(who) => _ = this.update(cx, |s, cx| if mmr { s.open_mmr(who, cx) } else { s.open_player(who, cx) }),
-            Err(e) => b.toast(Level::Warn, e),
-        }
+    cx.spawn(async move |this, cx| match job.await.unwrap_or(Err("Something went wrong. Try again.".into())) {
+        Ok(who) => _ = this.update(cx, |s, cx| if mmr { s.open_mmr(who, cx) } else { s.open_player(who, cx) }),
+        Err(e) => b.toast(Level::Warn, e),
     })
     .detach();
 }
@@ -291,7 +289,19 @@ impl Render for Palette {
                             .children(rows)
                             .when(none, |d| d.child(div().py(px(24.0)).flex().justify_center().t_sm().text_color(MUTED).child("Nothing found."))),
                     )
-                    .child(div().flex().gap(px(16.0)).border_t_1().border_color(white(0.08)).px(px(18.0)).py(px(8.0)).t_2xs().text_color(FAINT).child("↑↓ choose · Enter open").child("Ctrl+1…0 jumps to sidebar items")),
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(16.0))
+                            .border_t_1()
+                            .border_color(white(0.08))
+                            .px(px(18.0))
+                            .py(px(8.0))
+                            .t_2xs()
+                            .text_color(FAINT)
+                            .child("↑↓ choose · Enter open")
+                            .child("Ctrl+1…0 jumps to sidebar items"),
+                    ),
             )
     }
 }

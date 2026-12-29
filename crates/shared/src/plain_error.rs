@@ -27,7 +27,22 @@ pub fn plain_error(raw: &str) -> String {
         return riot_status_text(s);
     }
     let low = text.to_ascii_lowercase();
-    const NO_ANSWER: [&str; 14] = ["fetch failed", "failed to fetch", "network error", "networkerror", "econn", "etimedout", "enotfound", "eai_again", "socket hang up", "timed out", "timedout", "timeout", "aborted", "connection re"];
+    const NO_ANSWER: [&str; 14] = [
+        "fetch failed",
+        "failed to fetch",
+        "network error",
+        "networkerror",
+        "econn",
+        "etimedout",
+        "enotfound",
+        "eai_again",
+        "socket hang up",
+        "timed out",
+        "timedout",
+        "timeout",
+        "aborted",
+        "connection re",
+    ];
     if NO_ANSWER.iter().any(|m| low.contains(m)) {
         return NETWORK.into();
     }

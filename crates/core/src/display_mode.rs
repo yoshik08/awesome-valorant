@@ -16,11 +16,8 @@ pub fn detect(config: &Path, puuid: Option<&str>) -> Option<DisplayMode> {
     let mine: Vec<&String> = all.iter().filter(|n| puuid.is_some_and(|p| n.to_lowercase().starts_with(&p.to_lowercase()))).collect();
     let folders = if mine.is_empty() { all.iter().collect() } else { mine };
     let each = folders.into_iter().flat_map(|f| ["WindowsClient", "Windows"].map(|s| config.join(f).join(s)));
-    let mut files: Vec<(SystemTime, _)> = std::iter::once(config.join("WindowsClient"))
-        .chain(each)
-        .map(|d| d.join("GameUserSettings.ini"))
-        .filter_map(|f| Some((std::fs::metadata(&f).ok()?.modified().ok()?, f)))
-        .collect();
+    let mut files: Vec<(SystemTime, _)> =
+        std::iter::once(config.join("WindowsClient")).chain(each).map(|d| d.join("GameUserSettings.ini")).filter_map(|f| Some((std::fs::metadata(&f).ok()?.modified().ok()?, f))).collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0));
     files.iter().find_map(|(_, f)| display_mode(&String::from_utf8_lossy(&std::fs::read(f).ok()?)))
 }

@@ -112,10 +112,29 @@ mod tests {
 
     #[test]
     fn never_counts_your_data() {
-        for f in ["settings.json", "accounts.json", "wishlist.json", "store-archive.json", "matches/m.v2.json", "match-archive/p.json", "loadout-presets.json", "vault/x.svault", "lineups.json", "spending.json", "last-account.json", "catalog/first-seen.json", "sign-in/a1b2c3.jar", "val-web.json", "videos/a.mp4.part"] {
+        for f in [
+            "settings.json",
+            "accounts.json",
+            "wishlist.json",
+            "store-archive.json",
+            "matches/m.v2.json",
+            "match-archive/p.json",
+            "loadout-presets.json",
+            "vault/x.svault",
+            "lineups.json",
+            "spending.json",
+            "last-account.json",
+            "catalog/first-seen.json",
+            "sign-in/a1b2c3.jar",
+            "val-web.json",
+            "videos/a.mp4.part",
+        ] {
             assert_eq!(area(f), None, "{f}");
         }
-        assert_eq!(["videos/a.mp4", "assets/img/a.png", "views/Players/x/1.json", "store-cache.json", "assets/agents.json"].map(category), [Some("Videos"), Some("Images"), Some("Players"), Some("Store"), Some("Catalog")]);
+        assert_eq!(
+            ["videos/a.mp4", "assets/img/a.png", "views/Players/x/1.json", "store-cache.json", "assets/agents.json"].map(category),
+            [Some("Videos"), Some("Images"), Some("Players"), Some("Store"), Some("Catalog")]
+        );
         assert!(is_pinned("store-cache.json") && is_pinned("catalog/catalog.json") && !is_pinned("videos/a.mp4"));
     }
 

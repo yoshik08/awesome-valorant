@@ -74,7 +74,12 @@ impl Store {
         let [v] = glide((ElementId::from("wallet"), id), [value as f32], 700, window, cx);
         // f32 can't hold every large number exactly: the resting value is always the real one.
         let shown = if (v - value as f32).abs() < 0.5 { value } else { v as i64 };
-        div().flex().items_center().gap(px(6.0)).child(dot(6.0, color)).child(div().flex().items_end().gap(px(6.0)).child(div().t_num(20.0).text_color(INK).child(fmt_num(shown))).child(div().mb(beside(20.0, 12.0, 16.0)).t_xs().text_color(MUTED).child(label)))
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(dot(6.0, color))
+            .child(div().flex().items_end().gap(px(6.0)).child(div().t_num(20.0).text_color(INK).child(fmt_num(shown))).child(div().mb(beside(20.0, 12.0, 16.0)).t_xs().text_color(MUTED).child(label)))
     }
 
     fn tile(&self, i: &ShopItem, source: SharedString, sale: bool, width: f32, height: f32, cx: &Context<Self>) -> Tile {
@@ -96,7 +101,12 @@ impl Store {
             .child(if free {
                 div().t_num(16.0).text_color(INK).child("Free")
             } else {
-                div().flex().items_end().gap(px(4.0)).child(div().t_num(16.0).text_color(INK).child(if i.cost > 0 { fmt_num(i.cost) } else { "—".into() })).child(div().mb(beside(16.0, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child("VP"))
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(px(4.0))
+                    .child(div().t_num(16.0).text_color(INK).child(if i.cost > 0 { fmt_num(i.cost) } else { "—".into() }))
+                    .child(div().mb(beside(16.0, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child("VP"))
             })
             .children(was.map(|w| div().t_xs().tabular().line_through().text_color(FAINT).child(fmt_num(w))));
         let ctx = SkinContext { price: (i.cost > 0).then_some(i.cost), base_price: i.base_cost, discount: i.discount_percent, source: Some(source), ..Default::default() };
@@ -145,7 +155,12 @@ impl Store {
                             .items_center()
                             .gap(px(16.0))
                             .when(b.icon.is_some(), |d| d.child(div().relative().size(px(64.0)).flex_none().rounded(px(28.0)).bg(white(0.04)).children(cover)))
-                            .child(div().min_w_0().child(div().truncate().t_title(24.0).text_color(INK).child(b.name.clone())).child(div().mt(px(4.0)).t_sm().tabular().text_color(MUTED).child(format!("{n} skin{}{ends}", if n == 1 { "" } else { "s" })))),
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .child(div().truncate().t_title(24.0).text_color(INK).child(b.name.clone()))
+                                    .child(div().mt(px(4.0)).t_sm().tabular().text_color(MUTED).child(format!("{n} skin{}{ends}", if n == 1 { "" } else { "s" }))),
+                            ),
                     )
                     .children(b.total.map(|t| {
                         div()
@@ -153,7 +168,14 @@ impl Store {
                             .flex_col()
                             .flex_none()
                             .items_end()
-                            .child(div().flex().items_end().gap(px(6.0)).child(div().t_num(26.0).text_color(INK).child(fmt_num(t))).child(div().mb(beside(26.0, 12.0, 16.0)).t_xs().semibold().text_color(FAINT).child("VP")))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_end()
+                                    .gap(px(6.0))
+                                    .child(div().t_num(26.0).text_color(INK).child(fmt_num(t)))
+                                    .child(div().mb(beside(26.0, 12.0, 16.0)).t_xs().semibold().text_color(FAINT).child("VP")),
+                            )
                             .children(b.total_base.filter(|x| *x != t).map(|x| div().t_sm().tabular().line_through().text_color(FAINT).child(fmt_num(x))))
                     })),
             )
@@ -223,7 +245,8 @@ impl Render for Store {
             let b = self.model.read(cx).backend.clone();
             click(move |_, _| b.refresh_shop())
         });
-        let wallet = shop.wallet.map(|w| [self.balance("vp", w.vp, "VP", WHITE, window, cx), self.balance("rad", w.rad, "Radianite", DEF, window, cx), self.balance("kc", w.kc, "Kingdom", WARN, window, cx)]);
+        let wallet =
+            shop.wallet.map(|w| [self.balance("vp", w.vp, "VP", WHITE, window, cx), self.balance("rad", w.rad, "Radianite", DEF, window, cx), self.balance("kc", w.kc, "Kingdom", WARN, window, cx)]);
 
         let body = match tab {
             Tab::Past | Tab::History => {
@@ -236,7 +259,13 @@ impl Render for Store {
                 self.spending.clone().into_any_element()
             }
             _ if shop.daily.is_empty() && shop.status == ShopStatus::Error => error_note(shop.error.clone().unwrap_or_default()).into_any_element(),
-            _ if shop.daily.is_empty() && loading => div().flex().flex_wrap().gap_x(px(20.0)).gap_y(px(24.0)).children((0..4).map(|i| div().w(px(((width - 20.0) / 2.0).floor())).h(px(fit)).child(skeleton(("offer", i as usize), 22.0)))).into_any_element(),
+            _ if shop.daily.is_empty() && loading => div()
+                .flex()
+                .flex_wrap()
+                .gap_x(px(20.0))
+                .gap_y(px(24.0))
+                .children((0..4).map(|i| div().w(px(((width - 20.0) / 2.0).floor())).h(px(fit)).child(skeleton(("offer", i as usize), 22.0))))
+                .into_any_element(),
             _ if shop.daily.is_empty() => div()
                 .mt(px(24.0))
                 .flex()
@@ -275,10 +304,27 @@ impl Render for Store {
                     .items_end()
                     .justify_between()
                     .gap(px(32.0))
-                    .child(div().child(div().t_page(window.viewport_size().width).text_color(INK).child(title)).child(
-                        div().mt(px(6.0)).h(px(20.0)).flex().t_sm().tabular().text_color(MUTED).children(ends.map(|e| format!("Resets in {}", countdown(e - now)))).child(div().text_color(FAINT).child(line)).when(shop.cached == Some(true), |d| d.child(div().text_color(WARN).child(format!(" · Saved store, {}", cache_label(shop.fetched_at, now).to_lowercase())))),
-                    ))
-                    .child(div().flex().flex_none().items_center().gap(px(28.0)).children(wallet.into_iter().flatten()).child(round_button("refresh-store", "arrow-clockwise-bold", 16.0, "Refresh store", refresh))),
+                    .child(
+                        div().child(div().t_page(window.viewport_size().width).text_color(INK).child(title)).child(
+                            div()
+                                .mt(px(6.0))
+                                .h(px(20.0))
+                                .flex()
+                                .t_sm()
+                                .tabular()
+                                .text_color(MUTED)
+                                .children(ends.map(|e| format!("Resets in {}", countdown(e - now))))
+                                .child(div().text_color(FAINT).child(line))
+                                .when(shop.cached == Some(true), |d| d.child(div().text_color(WARN).child(format!(" · Saved store, {}", cache_label(shop.fetched_at, now).to_lowercase())))),
+                        ),
+                    )
+                    .child(div().flex().flex_none().items_center().gap(px(28.0)).children(wallet.into_iter().flatten()).child(round_button(
+                        "refresh-store",
+                        "arrow-clockwise-bold",
+                        16.0,
+                        "Refresh store",
+                        refresh,
+                    ))),
             )
             .child(div().mt(px(24.0)).flex().child(segmented("store-tabs", tabs.into_iter().map(|t| t.1), selected, move |i, w, cx| me.update(cx, |s, cx| s.show(ids[i], w, cx)))))
             .child(div().mt(px(24.0)).child(body));
@@ -286,13 +332,20 @@ impl Render for Store {
         div()
             .relative()
             .size_full()
-            .child(div().id("store").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                if s.scroll.wheel(e) {
-                    crate::preview::scrolled(cx.entity_id(), cx);
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            })).pr(px(GUTTER)).child(page)))
+            .child(
+                div().id("store").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
+                    div()
+                        .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                            if s.scroll.wheel(e) {
+                                crate::preview::scrolled(cx.entity_id(), cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }))
+                        .pr(px(GUTTER))
+                        .child(page),
+                ),
+            )
             .children(bar)
     }
 }

@@ -14,7 +14,7 @@ use sv_media::Bitmap;
 use sv_media::{Fit, art};
 use sv_overlay::{Overlay, Place, Position, Side, Size};
 use sv_shared::live::StartSide;
-use sv_shared::overlay::{DisplayMode, Director, Line, MapPanel, Phase, RanksPanel, Showing, Wanted, short_tier, tier_name};
+use sv_shared::overlay::{Director, DisplayMode, Line, MapPanel, Phase, RanksPanel, Showing, Wanted, short_tier, tier_name};
 
 const GAME: &str = "VALORANT-Win64-Shipping.exe";
 const TAB_EVERY: Duration = Duration::from_millis(25);
@@ -67,7 +67,23 @@ pub fn start(model: Entity<Model>, cx: &mut App) {
             }
         });
         let subs = [cx.observe(&model, |o: &mut Overlays, _, cx| o.look(cx))];
-        Overlays { model, director: Director::default(), map: None, ranks: None, icons: HashMap::new(), tab: false, keys, watch: None, again: None, rest: None, mode: None, warned: false, playing: false, _subs: subs, _keys }
+        Overlays {
+            model,
+            director: Director::default(),
+            map: None,
+            ranks: None,
+            icons: HashMap::new(),
+            tab: false,
+            keys,
+            watch: None,
+            again: None,
+            rest: None,
+            mode: None,
+            warned: false,
+            playing: false,
+            _subs: subs,
+            _keys,
+        }
     });
     cx.set_global(TheOverlays(me));
 }
@@ -166,7 +182,16 @@ impl Overlays {
         let mut one = |l: Line| {
             let rank = match &l.rank {
                 Some(r) => Rank::Is(tier_name(&r.name), self.icon(r.icon.as_ref(), 24.0 * fit, 24.0 * fit, cx)),
-                None => Rank::Words(if l.loading { "Loading" } else if l.unrated { "Unrated" } else { "No rank" }.into()),
+                None => Rank::Words(
+                    if l.loading {
+                        "Loading"
+                    } else if l.unrated {
+                        "Unrated"
+                    } else {
+                        "No rank"
+                    }
+                    .into(),
+                ),
             };
             let peak = match &l.peak {
                 Some(p) => Rank::Is(short_tier(&p.name), self.icon(p.icon.as_ref(), 18.0 * fit, 18.0 * fit, cx)),

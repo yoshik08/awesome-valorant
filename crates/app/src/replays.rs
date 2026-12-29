@@ -93,7 +93,13 @@ impl Open {
     /// Ults and the spike's explosion, out of the replay file.
     fn file_events(&self, who: Option<&str>) -> Vec<Event> {
         let Some(t) = &self.v.timeline else { return Vec::new() };
-        let ults = t.ults.iter().filter(|u| who.is_none() || u.player.as_deref() == who).map(|u| Event { round: u.round, t: u.t, kind: Kind::Ult, player: u.player.clone(), label: format!("{} used their ultimate{}", self.name(u.player.as_deref()), if u.buy { " in the buy phase" } else { "" }) });
+        let ults = t.ults.iter().filter(|u| who.is_none() || u.player.as_deref() == who).map(|u| Event {
+            round: u.round,
+            t: u.t,
+            kind: Kind::Ult,
+            player: u.player.clone(),
+            label: format!("{} used their ultimate{}", self.name(u.player.as_deref()), if u.buy { " in the buy phase" } else { "" }),
+        });
         let booms = t.explosions.iter().filter(|_| who.is_none()).map(|u| Event { round: u.round, t: u.t, kind: Kind::Explode, player: None, label: "Spike exploded".into() });
         ults.chain(booms).collect()
     }
@@ -180,7 +186,29 @@ impl Replays {
             let owner = cx.weak_entity();
             cx.new(|_| Part { owner, piece, width: 0.0, made: None })
         });
-        Self { model, list: Load::default(), owner: None, id: None, view: Load::default(), open: None, round: 0, t: 0.0, playing: None, beat: Task::ready(()), speed: 2, focus: None, filter: 0, menu: None, heat: false, exact: true, track: Rc::default(), keys: cx.focus_handle(), parts, scroll: Scroller::default(), _sub }
+        Self {
+            model,
+            list: Load::default(),
+            owner: None,
+            id: None,
+            view: Load::default(),
+            open: None,
+            round: 0,
+            t: 0.0,
+            playing: None,
+            beat: Task::ready(()),
+            speed: 2,
+            focus: None,
+            filter: 0,
+            menu: None,
+            heat: false,
+            exact: true,
+            track: Rc::default(),
+            keys: cx.focus_handle(),
+            parts,
+            scroll: Scroller::default(),
+            _sub,
+        }
     }
 
     pub fn show(&mut self, cx: &mut Context<Self>) {
@@ -196,10 +224,16 @@ impl Replays {
         let m = self.model.read(cx);
         self.owner = m.session.as_ref().and_then(|s| s.puuid.clone());
         let b = m.backend.clone();
-        load::into(b, self, cx, |s| &mut s.list, |b, show| async move {
-            show(b.replays.list().await);
-            Ok(())
-        });
+        load::into(
+            b,
+            self,
+            cx,
+            |s| &mut s.list,
+            |b, show| async move {
+                show(b.replays.list().await);
+                Ok(())
+            },
+        );
     }
 
     fn open(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -364,7 +398,16 @@ impl Replays {
         }
         cx.notify();
         let l = self.list.v.as_ref();
-        format!("{} matches, {} files, trouble {:?}; round {} at {:.0} ms, {:?}, error {:?}", l.map_or(0, |l| l.items.len()), l.map_or(0, |l| l.items.iter().filter(|i| i.file.is_some()).count()), l.and_then(|l| l.trouble.clone()), self.round, self.t, self.open.as_ref().map(|o| (o.v.map.clone(), o.v.replay.rounds.len(), o.events.len(), o.v.timeline.as_ref().map(|t| (t.aligned.len(), t.ults.len())))), self.view.err)
+        format!(
+            "{} matches, {} files, trouble {:?}; round {} at {:.0} ms, {:?}, error {:?}",
+            l.map_or(0, |l| l.items.len()),
+            l.map_or(0, |l| l.items.iter().filter(|i| i.file.is_some()).count()),
+            l.and_then(|l| l.trouble.clone()),
+            self.round,
+            self.t,
+            self.open.as_ref().map(|o| (o.v.map.clone(), o.v.replay.rounds.len(), o.events.len(), o.v.timeline.as_ref().map(|t| (t.aligned.len(), t.ults.len())))),
+            self.view.err
+        )
     }
 
     // ---------- the list ----------
@@ -398,7 +441,9 @@ impl Replays {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(div().flex().items_center().gap(px(8.0)).t_sm().semibold().text_color(INK).child(map.map_or("Match".into(), |m| m.name)).children(m.file.map(|b| div().rounded_full().bg(white(0.1)).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(alpha(INK, 0.8)).child(format!("Replay file · {}", fmt_bytes(b))))))
+                    .child(div().flex().items_center().gap(px(8.0)).t_sm().semibold().text_color(INK).child(map.map_or("Match".into(), |m| m.name)).children(
+                        m.file.map(|b| div().rounded_full().bg(white(0.1)).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(alpha(INK, 0.8)).child(format!("Replay file · {}", fmt_bytes(b)))),
+                    ))
                     .child(div().mt(px(2.0)).truncate().t_xs().tabular().text_color(MUTED).child(if words.is_empty() { m.match_id[..8].to_owned() } else { words })),
             )
             .children(m.score.clone().map(|s| div().t_num(15.0).text_color(color).child(s)))
@@ -437,9 +482,16 @@ impl Replays {
         let rest: Vec<_> = rows.collect();
         let head = |t: String| div().px(px(20.0)).py(px(12.0)).child(label(t));
         let empty = saved.is_empty();
-        body = body.child(panel().overflow_hidden().child(head(format!("Saved on this PC · {files}"))).children(saved).when(empty, |d| d.child(div().border_t_1().border_color(white(0.06)).px(px(20.0)).py(px(16.0)).t_sm().text_color(MUTED).child(if l.folder_found { "No replay files yet. Download one from a match in Valorant’s Career tab." } else { "Valorant hasn’t saved any replays on this PC." }))));
+        body = body.child(panel().overflow_hidden().child(head(format!("Saved on this PC · {files}"))).children(saved).when(empty, |d| {
+            d.child(div().border_t_1().border_color(white(0.06)).px(px(20.0)).py(px(16.0)).t_sm().text_color(MUTED).child(if l.folder_found {
+                "No replay files yet. Download one from a match in Valorant’s Career tab."
+            } else {
+                "Valorant hasn’t saved any replays on this PC."
+            }))
+        }));
         if rest.is_empty() {
-            return body.when(self.owner.is_none(), |d| d.child(note("Sign in to see your recent matches. ", "Start the Riot Client, or sign in from Settings. Valorant itself does not need to be open.")));
+            return body
+                .when(self.owner.is_none(), |d| d.child(note("Sign in to see your recent matches. ", "Start the Riot Client, or sign in from Settings. Valorant itself does not need to be open.")));
         }
         body.child(panel().overflow_hidden().child(head(format!("Recent matches · {}", rest.len()))).children(rest))
     }
@@ -452,7 +504,13 @@ impl Replays {
         let mut list: Vec<&ReplayPlayer> = o.v.replay.players.iter().filter(|p| p.team_id == team).collect();
         list.sort_by_key(|p| std::cmp::Reverse(p.kills));
         let alive = list.iter().filter(|p| !dead(&p.puuid)).count();
-        let title = if team != o.mine { "Enemy team" } else if o.player(o.v.me.as_deref()).is_some() { "Your team" } else { "Team" };
+        let title = if team != o.mine {
+            "Enemy team"
+        } else if o.player(o.v.me.as_deref()).is_some() {
+            "Your team"
+        } else {
+            "Team"
+        };
         let color = if team == o.mine { ALLY } else { ENEMY };
         let mut rows = Vec::new();
         for p in list {
@@ -475,19 +533,40 @@ impl Replays {
                     .py(px(6.0))
                     .map(|d| if on { d.bg(white(0.12)) } else { d.hover(|s| s.bg(white(0.06))) })
                     .when(gone, |d| d.opacity(0.45))
-                    .child(div().relative().flex_none().rounded(px(12.0)).border_2().border_color(color).child(picture).when(gone, |d| d.child(div().absolute().right(px(-5.0)).bottom(px(-5.0)).rounded_full().bg(BLACK).p(px(1.0)).child(icon("skull-fill", 14.0, INK)))))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().truncate().t_sm().medium().text_color(INK).child(o.name(Some(&p.puuid))))
-                            .child(div().flex().gap(px(6.0)).t_2xs().tabular().text_color(MUTED).child(format!("{}/{}/{}", p.kills, p.deaths, p.assists)).when(now > 0, |d| d.child(div().text_color(INK).child(format!("· {now}K now"))))),
+                            .relative()
+                            .flex_none()
+                            .rounded(px(12.0))
+                            .border_2()
+                            .border_color(color)
+                            .child(picture)
+                            .when(gone, |d| d.child(div().absolute().right(px(-5.0)).bottom(px(-5.0)).rounded_full().bg(BLACK).p(px(1.0)).child(icon("skull-fill", 14.0, INK)))),
+                    )
+                    .child(
+                        div().flex_1().min_w_0().child(div().truncate().t_sm().medium().text_color(INK).child(o.name(Some(&p.puuid)))).child(
+                            div()
+                                .flex()
+                                .gap(px(6.0))
+                                .t_2xs()
+                                .tabular()
+                                .text_color(MUTED)
+                                .child(format!("{}/{}/{}", p.kills, p.deaths, p.assists))
+                                .when(now > 0, |d| d.child(div().text_color(INK).child(format!("· {now}K now")))),
+                        ),
                     )
                     .tooltip(tooltip(if on { "Stop following" } else { "Follow this player" }))
                     .on_click(cx.listener(move |s, _, _, cx| s.follow(who.clone(), cx))),
             );
         }
-        div().w(px(w)).flex_none().flex().flex_col().gap(px(6.0)).child(div().flex().justify_between().px(px(4.0)).t_xs().child(div().semibold().text_color(color).child(title)).child(div().tabular().text_color(MUTED).child(format!("{alive} alive")))).children(rows)
+        div()
+            .w(px(w))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(div().flex().justify_between().px(px(4.0)).t_xs().child(div().semibold().text_color(color).child(title)).child(div().tabular().text_color(MUTED).child(format!("{alive} alive"))))
+            .children(rows)
     }
 
     fn map(&self, o: &Open, r: &ReplayRound, size: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -633,7 +712,22 @@ impl Replays {
             if let (Some(p), Some(u)) = (&k.victim_at, o.icon(k).and_then(|i| i.1.clone())) {
                 let (x, y) = at(p);
                 let picture = art(&[u], 18.0, 18.0, Look::Contain, 0.0, 1.0, 0.0, window, cx);
-                bursts.push(div().absolute().left(px(x - 14.0)).top(px(y - 46.0)).size(px(28.0)).flex().items_center().justify_center().rounded_full().bg(BLACK).border_2().border_color(o.color(k.killer.as_deref())).opacity(1.0 - (t - k.t) as f32 / 1400.0).child(div().relative().size(px(18.0)).children(picture)));
+                bursts.push(
+                    div()
+                        .absolute()
+                        .left(px(x - 14.0))
+                        .top(px(y - 46.0))
+                        .size(px(28.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(BLACK)
+                        .border_2()
+                        .border_color(o.color(k.killer.as_deref()))
+                        .opacity(1.0 - (t - k.t) as f32 / 1400.0)
+                        .child(div().relative().size(px(18.0)).children(picture)),
+                );
             }
         }
         let mut feed = Vec::new();
@@ -663,7 +757,15 @@ impl Replays {
                     .child(b.opacity(0.6)),
             );
         }
-        let state = planted.map(|p| if defused { "Defused".to_owned() } else if exploded { "Exploded".into() } else { format!("Planted{}", p.site.as_ref().map_or(String::new(), |s| format!(" {s}"))) });
+        let state = planted.map(|p| {
+            if defused {
+                "Defused".to_owned()
+            } else if exploded {
+                "Exploded".into()
+            } else {
+                format!("Planted{}", p.site.as_ref().map_or(String::new(), |s| format!(" {s}")))
+            }
+        });
         let picture = o.v.minimap.clone().and_then(|u| art(&[u], size, size, Look::Contain, 0.0, 1.0, 0.0, window, cx));
         div()
             .relative()
@@ -760,7 +862,21 @@ impl Replays {
                 }
             })
         };
-        let switch = |id: &'static str, text: &'static str, tip: &'static str, on: bool, f: Click| div().id(id).flex().h(px(32.0)).items_center().rounded_full().px(px(12.0)).t_sm().medium().map(|d| if on { d.bg(WHITE).text_color(BLACK) } else { d.bg(white(0.08)).text_color(INK).hover(|s| s.bg(white(0.14))) }).child(text).tooltip(tooltip(tip)).on_click(move |_, w, cx| f(w, cx));
+        let switch = |id: &'static str, text: &'static str, tip: &'static str, on: bool, f: Click| {
+            div()
+                .id(id)
+                .flex()
+                .h(px(32.0))
+                .items_center()
+                .rounded_full()
+                .px(px(12.0))
+                .t_sm()
+                .medium()
+                .map(|d| if on { d.bg(WHITE).text_color(BLACK) } else { d.bg(white(0.08)).text_color(INK).hover(|s| s.bg(white(0.14))) })
+                .child(text)
+                .tooltip(tooltip(tip))
+                .on_click(move |_, w, cx| f(w, cx))
+        };
         let options = FILTERS
             .iter()
             .enumerate()
@@ -768,22 +884,33 @@ impl Replays {
             .map(|(i, (name, kinds, needs))| {
                 let me = me.clone();
                 let hint = if *needs && self.focus.is_none() { "follow a player".into() } else { o.events.iter().filter(|e| kinds.contains(&e.kind)).count().to_string() };
-                ((*name).into(), Some(hint.into()), i == self.filter, click(move |_, cx| me.update(cx, |s, cx| {
-                    (s.filter, s.menu) = (i, None);
-                    cx.notify();
-                })))
+                (
+                    (*name).into(),
+                    Some(hint.into()),
+                    i == self.filter,
+                    click(move |_, cx| {
+                        me.update(cx, |s, cx| {
+                            (s.filter, s.menu) = (i, None);
+                            cx.notify();
+                        })
+                    }),
+                )
             })
             .collect();
         let (open, shut, speed) = (me.clone(), me.clone(), me.clone());
         let filter = Select { id: "replay-filter", label: FILTERS[self.filter].0.into(), width: 240.0, open: self.menu, options }.show(
-            move |_, cx| open.update(cx, |s, cx| {
-                s.menu = if s.menu.is_some() { None } else { Some(Instant::now()) };
-                cx.notify();
-            }),
-            move |_, cx| shut.update(cx, |s, cx| {
-                s.menu = None;
-                cx.notify();
-            }),
+            move |_, cx| {
+                open.update(cx, |s, cx| {
+                    s.menu = if s.menu.is_some() { None } else { Some(Instant::now()) };
+                    cx.notify();
+                })
+            },
+            move |_, cx| {
+                shut.update(cx, |s, cx| {
+                    s.menu = None;
+                    cx.notify();
+                })
+            },
             window,
             cx,
         );
@@ -791,11 +918,25 @@ impl Replays {
         let follow = match &self.focus {
             Some(f) => {
                 let (me, f2) = (me.clone(), f.clone());
-                div().flex().items_center().gap(px(6.0)).rounded_full().bg(white(0.08)).px(px(10.0)).py(px(4.0)).text_color(INK).child(format!("Following {}", o.name(Some(f)))).child(div().id("unfollow").child(icon("x-bold", 11.0, FAINT)).on_click(move |_, _, cx| me.update(cx, |s, cx| s.follow(f2.clone(), cx))))
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .rounded_full()
+                    .bg(white(0.08))
+                    .px(px(10.0))
+                    .py(px(4.0))
+                    .text_color(INK)
+                    .child(format!("Following {}", o.name(Some(f))))
+                    .child(div().id("unfollow").child(icon("x-bold", 11.0, FAINT)).on_click(move |_, _, cx| me.update(cx, |s, cx| s.follow(f2.clone(), cx))))
             }
             None => div().child("Click a player to follow them: events then skip through their kills, deaths and assists."),
         };
-        let how = format!("Space plays, ← → skip through events. Spots are Riot’s own, recorded at every kill, plant and defuse; {}.{}", if self.exact { "between them players stay where they were last recorded" } else { "the straight lines between them are a guess" }, if o.v.timeline.is_some() { " Ults and explosions are from your replay file." } else { "" });
+        let how = format!(
+            "Space plays, ← → skip through events. Spots are Riot’s own, recorded at every kill, plant and defuse; {}.{}",
+            if self.exact { "between them players stay where they were last recorded" } else { "the straight lines between them are a guess" },
+            if o.v.timeline.is_some() { " Ults and explosions are from your replay file." } else { "" }
+        );
         panel()
             .flex()
             .flex_col()
@@ -810,21 +951,53 @@ impl Replays {
                     .items_center()
                     .gap(px(8.0))
                     .child(round_button("round-back", "skip-back-fill", 14.0, "Previous round", (self.round > 0).then(|| act(|s, cx| s.turn_to(s.round - 1, cx)))).size(px(32.0)))
-                    .child(div().id("play").flex().size(px(40.0)).items_center().justify_center().rounded_full().bg(WHITE).child(icon(if self.playing.is_some() { "pause-fill" } else { "play-fill" }, 16.0, BLACK)).on_click(cx.listener(|s, _, _, cx| s.play(cx))))
+                    .child(
+                        div()
+                            .id("play")
+                            .flex()
+                            .size(px(40.0))
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .bg(WHITE)
+                            .child(icon(if self.playing.is_some() { "pause-fill" } else { "play-fill" }, 16.0, BLACK))
+                            .on_click(cx.listener(|s, _, _, cx| s.play(cx))),
+                    )
                     .child(round_button("round-next", "skip-forward-fill", 14.0, "Next round", (!last).then(|| act(|s, cx| s.turn_to(s.round + 1, cx)))).size(px(32.0)))
                     .child(div().w(px(92.0)).t_sm().tabular().text_color(MUTED).child(format!("{} / {}", time(t), time(r.length))))
-                    .child(switch("heat", "Heatmap", if self.focus.is_some() { "Where the player you follow got kills (green) and died (red), all rounds" } else { "Where everyone died in this match" }, self.heat, act(|s, cx| {
-                        s.heat = !s.heat;
-                        cx.notify();
-                    })))
-                    .child(switch("exact", "Exact positions", if self.exact { "Players stay where Riot last recorded them (dashed: a while ago). Click to slide them in straight lines instead." } else { "Players slide in straight lines between recorded spots, a guess. Click for recorded spots only." }, self.exact, act(|s, cx| {
-                        s.exact = !s.exact;
-                        cx.notify();
-                    })))
-                    .child(segmented("replay-speed", ["0.5×", "1×", "2×", "4×"], self.speed, move |i, _, cx| speed.update(cx, |s, cx| {
-                        s.speed = i;
-                        cx.notify();
-                    })).small())
+                    .child(switch(
+                        "heat",
+                        "Heatmap",
+                        if self.focus.is_some() { "Where the player you follow got kills (green) and died (red), all rounds" } else { "Where everyone died in this match" },
+                        self.heat,
+                        act(|s, cx| {
+                            s.heat = !s.heat;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(switch(
+                        "exact",
+                        "Exact positions",
+                        if self.exact {
+                            "Players stay where Riot last recorded them (dashed: a while ago). Click to slide them in straight lines instead."
+                        } else {
+                            "Players slide in straight lines between recorded spots, a guess. Click for recorded spots only."
+                        },
+                        self.exact,
+                        act(|s, cx| {
+                            s.exact = !s.exact;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(
+                        segmented("replay-speed", ["0.5×", "1×", "2×", "4×"], self.speed, move |i, _, cx| {
+                            speed.update(cx, |s, cx| {
+                                s.speed = i;
+                                cx.notify();
+                            })
+                        })
+                        .small(),
+                    )
                     .child(div().flex_1())
                     .child(filter)
                     .child(step("event-back", "Prev", before))
@@ -850,7 +1023,13 @@ impl Replays {
                     let n = casts.map(|c| c[i]);
                     let picture = ability.and_then(|a| a.1.clone()).and_then(|u| art(&[u], 20.0, 20.0, Look::Contain, 0.0, 1.0, 0.0, window, cx));
                     let kills = u.kills[i];
-                    let tip = format!("{}: {} cast{}{}", ability.map_or(*slot, |a| a.0.as_str()), n.map_or("—".into(), |n| n.to_string()), if n == Some(1) { "" } else { "s" }, if kills > 0 { format!(", {kills} kill{}", if kills == 1 { "" } else { "s" }) } else { String::new() });
+                    let tip = format!(
+                        "{}: {} cast{}{}",
+                        ability.map_or(*slot, |a| a.0.as_str()),
+                        n.map_or("—".into(), |n| n.to_string()),
+                        if n == Some(1) { "" } else { "s" },
+                        if kills > 0 { format!(", {kills} kill{}", if kills == 1 { "" } else { "s" }) } else { String::new() }
+                    );
                     cells.push(
                         div()
                             .id(ElementId::Name(format!("cast-{who}-{i}").into()))
@@ -886,7 +1065,18 @@ impl Replays {
             }
             columns.push(div().w(px((w - 26.0) / 2.0)).flex().flex_col().children(rows));
         }
-        panel().child(div().flex().items_center().justify_between().px(px(20.0)).py(px(12.0)).child(label("Utility")).child(div().t_xs().text_color(FAINT).child("Casts over the whole match (Riot doesn’t record where utility landed), and kills with each ability"))).child(div().flex().border_t_1().border_color(white(0.06)).p(px(12.0)).children(columns))
+        panel()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(20.0))
+                    .py(px(12.0))
+                    .child(label("Utility"))
+                    .child(div().t_xs().text_color(FAINT).child("Casts over the whole match (Riot doesn’t record where utility landed), and kills with each ability")),
+            )
+            .child(div().flex().border_t_1().border_color(white(0.06)).p(px(12.0)).children(columns))
     }
 
     fn round_events(&self, o: &Open, r: &ReplayRound, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -896,7 +1086,11 @@ impl Replays {
         let who = |p: Option<&str>| div().medium().text_color(o.color(p)).child(o.name(p));
         for k in &r.kills {
             let gun = o.icon(k).and_then(|i| i.1.clone()).and_then(|u| art(&[u], 52.0, 16.0, Look::Contain, 0.0, 1.0, 0.0, window, cx));
-            let near = k.victim_at.as_ref().and_then(|p| o.v.callouts.iter().min_by(|a, b| ((a.x - p.x).powi(2) + (a.y - p.y).powi(2)).total_cmp(&((b.x - p.x).powi(2) + (b.y - p.y).powi(2))))).map(|c| c.name.clone());
+            let near = k
+                .victim_at
+                .as_ref()
+                .and_then(|p| o.v.callouts.iter().min_by(|a, b| ((a.x - p.x).powi(2) + (a.y - p.y).powi(2)).total_cmp(&((b.x - p.x).powi(2) + (b.y - p.y).powi(2)))))
+                .map(|c| c.name.clone());
             let chip = |t: String, bg: Rgba, fg: Rgba| div().rounded_full().bg(bg).px(px(6.0)).t_2xs().semibold().text_color(fg).child(t);
             rows.push((
                 k.t,
@@ -911,7 +1105,9 @@ impl Replays {
                     .child(who(Some(&k.victim)))
                     .when(k.trade, |d| d.child(chip("Trade".into(), white(0.1), INK)))
                     .when(k.streak >= 3, |d| d.child(chip(if k.streak >= 5 { "ACE".into() } else { format!("{}K", k.streak) }, alpha(WARN, 0.16), WARN)))
-                    .when(!k.assistants.is_empty(), |d| d.child(div().min_w_0().truncate().t_xs().text_color(FAINT).child(format!("+ {}", k.assistants.iter().map(|a| o.name(Some(a))).collect::<Vec<_>>().join(", ")))))
+                    .when(!k.assistants.is_empty(), |d| {
+                        d.child(div().min_w_0().truncate().t_xs().text_color(FAINT).child(format!("+ {}", k.assistants.iter().map(|a| o.name(Some(a))).collect::<Vec<_>>().join(", "))))
+                    })
                     .children(near.map(|n| div().ml_auto().t_xs().text_color(FAINT).child(n))),
             ));
         }
@@ -924,7 +1120,12 @@ impl Replays {
             rows.push((p.t, div().flex().gap(px(6.0)).child(words(DEFUSE, "Spike defused".into())).child(by(p.player.as_deref()))));
         }
         if let Some(l) = &o.v.timeline {
-            rows.extend(l.ults.iter().filter(|u| u.round == r.n).map(|u| (u.t, div().flex().gap(px(6.0)).child(who(u.player.as_deref())).child(words(ULT, format!("used their ultimate{}", if u.buy { " in the buy phase" } else { "" }))))));
+            rows.extend(
+                l.ults
+                    .iter()
+                    .filter(|u| u.round == r.n)
+                    .map(|u| (u.t, div().flex().gap(px(6.0)).child(who(u.player.as_deref())).child(words(ULT, format!("used their ultimate{}", if u.buy { " in the buy phase" } else { "" }))))),
+            );
             rows.extend(l.explosions.iter().filter(|u| u.round == r.n).map(|u| (u.t, words(SPIKE, "Spike exploded".into()))));
         }
         rows.sort_by_key(|r| r.0);
@@ -934,7 +1135,22 @@ impl Replays {
             .into_iter()
             .enumerate()
             .map(|(i, (t, d))| {
-                div().id(("event", i)).h(px(37.0)).flex().items_center().gap(px(12.0)).border_t_1().border_color(white(0.05)).px(px(20.0)).py(px(8.0)).t_sm().hover(|s| s.bg(white(0.03))).when(t > now, |d| d.opacity(0.5)).child(div().w(px(40.0)).flex_none().t_xs().tabular().text_color(FAINT).child(time(t))).child(d).on_click(cx.listener(move |s, _, _, cx| s.jump_to(n, t, 1200, cx)))
+                div()
+                    .id(("event", i))
+                    .h(px(37.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .border_t_1()
+                    .border_color(white(0.05))
+                    .px(px(20.0))
+                    .py(px(8.0))
+                    .t_sm()
+                    .hover(|s| s.bg(white(0.03)))
+                    .when(t > now, |d| d.opacity(0.5))
+                    .child(div().w(px(40.0)).flex_none().t_xs().tabular().text_color(FAINT).child(time(t)))
+                    .child(d)
+                    .on_click(cx.listener(move |s, _, _, cx| s.jump_to(n, t, 1200, cx)))
             })
             .collect();
         let how = match r.result.as_deref() {
@@ -944,7 +1160,15 @@ impl Replays {
             None => "—",
         };
         panel()
-            .child(div().flex().justify_between().px(px(20.0)).py(px(12.0)).child(label(format!("Round {} · {how}", r.n + 1))).child(div().t_xs().text_color(if won { ALLY } else { ENEMY }).child(if won { "Won" } else { "Lost" })))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .px(px(20.0))
+                    .py(px(12.0))
+                    .child(label(format!("Round {} · {how}", r.n + 1)))
+                    .child(div().t_xs().text_color(if won { ALLY } else { ENEMY }).child(if won { "Won" } else { "Lost" })),
+            )
             .children(rows)
             .when(none, |d| d.child(div().px(px(20.0)).py(px(12.0)).t_sm().text_color(MUTED).child("Nothing recorded this round.")))
     }
@@ -968,10 +1192,12 @@ impl Replays {
     fn viewer(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let back = btn("all-replays", "Replays").small().icon("caret-left-bold", 14.0).tone(Tone::Ghost).on_click({
             let me = cx.entity();
-            move |_, cx| me.update(cx, |s, cx| {
-                s.menu = None;
-                s.close(cx);
-            })
+            move |_, cx| {
+                me.update(cx, |s, cx| {
+                    s.menu = None;
+                    s.close(cx);
+                })
+            }
         });
         let d = div().flex().flex_col().gap(px(16.0));
         let Some(o) = &self.open else {
@@ -1010,7 +1236,13 @@ impl Replays {
                     .tabular()
                     .map(|d| if on { d.bg(WHITE).text_color(BLACK) } else { d.bg(white(0.05)).text_color(MUTED).hover(|s| s.bg(white(0.1))) })
                     .child((x.n + 1).to_string())
-                    .child(div().w(px(16.0)).h(px(4.0)).rounded_full().bg(if x.winning_team.is_none() { CLEAR } else if won { ALLY } else { ENEMY }))
+                    .child(div().w(px(16.0)).h(px(4.0)).rounded_full().bg(if x.winning_team.is_none() {
+                        CLEAR
+                    } else if won {
+                        ALLY
+                    } else {
+                        ENEMY
+                    }))
                     .tooltip(tooltip(format!("Round {} · {}{}", x.n + 1, if won { "won" } else { "lost" }, x.result.as_ref().map_or(String::new(), |r| format!(" · {r}")))))
                     .on_click(cx.listener(move |s, _, _, cx| s.turn_to(i, cx)))
             })
@@ -1018,8 +1250,12 @@ impl Replays {
         let side = (width * 0.19).clamp(180.0, 240.0);
         let size = (width - side * 2.0 - 32.0).min(f32::from(window.viewport_size().height) - 270.0).clamp(360.0, 680.0).floor();
         let missing = match &o.v.timeline {
-            None if o.v.has_file => Some("Your replay file for this match couldn’t be read, so ults and spike explosions are missing. Everything else comes from Riot’s match data as usual.".to_owned()),
-            Some(t) if t.aligned.len() < rounds.len() => Some(format!("Your replay file lined up with {} of {} rounds; ults and explosions show for those rounds only.", t.aligned.len(), rounds.len())),
+            None if o.v.has_file => {
+                Some("Your replay file for this match couldn’t be read, so ults and spike explosions are missing. Everything else comes from Riot’s match data as usual.".to_owned())
+            }
+            Some(t) if t.aligned.len() < rounds.len() => {
+                Some(format!("Your replay file lined up with {} of {} rounds; ults and explosions show for those rounds only.", t.aligned.len(), rounds.len()))
+            }
             _ => None,
         };
         let of = |t: &String| o.v.replay.players.iter().filter(|p| p.team_id == *t).count() as f32;
@@ -1037,12 +1273,23 @@ impl Replays {
                 .gap(px(12.0))
                 .child(back)
                 .child(div().flex_1().min_w_0().child(div().truncate().t_head(20.0).text_color(INK).child(o.v.map.clone())).child(div().t_xs().text_color(MUTED).child(words)))
-                .child(div().flex().items_center().gap(px(12.0)).t_num(24.0).child(div().text_color(ALLY).child(score(&teams[0]))).child(div().text_color(FAINT).child(":")).child(div().text_color(ENEMY).child(teams.get(1).map_or("0".into(), |t| score(t)))))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .t_num(24.0)
+                        .child(div().text_color(ALLY).child(score(&teams[0])))
+                        .child(div().text_color(FAINT).child(":"))
+                        .child(div().text_color(ENEMY).child(teams.get(1).map_or("0".into(), |t| score(t)))),
+                )
                 .children(file),
         )
         .child(div().flex().flex_wrap().gap(px(4.0)).children(strip))
         .children(missing.map(|m| note("", &m)))
-        .when(!o.v.replay.has_positions, |d| d.child(note("", "Riot sent no positions for this match (deathmatch and some modes don’t record them), so the map stays empty. The kills and events still work.")))
+        .when(!o.v.replay.has_positions, |d| {
+            d.child(note("", "Riot sent no positions for this match (deathmatch and some modes don’t record them), so the map stays empty. The kills and events still work."))
+        })
         .child(div().flex().items_start().justify_between().gap(px(16.0)).child(left).child(self.map(o, r, size, window, cx)).children(right))
         .child(self.transport(o, r, window, cx))
         .children(casts)

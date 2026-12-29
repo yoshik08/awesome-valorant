@@ -247,7 +247,10 @@ impl Presence {
 
 fn is_mobile(x: &Value) -> bool {
     let has = |k: &str, test: &dyn Fn(&str) -> bool| x[k].as_str().is_some_and(|s| test(&s.to_lowercase()));
-    x["state"] == "mobile" || has("product", &|s| s.contains("mobile")) || has("platform", &|s| ["ios", "android", "mobile"].iter().any(|p| s.starts_with(p))) || has("resource", &|s| s.contains("mobile"))
+    x["state"] == "mobile"
+        || has("product", &|s| s.contains("mobile"))
+        || has("platform", &|s| ["ios", "android", "mobile"].iter().any(|p| s.starts_with(p)))
+        || has("resource", &|s| s.contains("mobile"))
 }
 
 /// The Riot Client's friends list, everyone's presences and the open requests. `decode` is base64.
@@ -265,7 +268,14 @@ pub fn read_friends(friends: &Value, presences: &Value, requests: &Value, decode
     let one = |f: &Value| {
         let puuid = text(&f["puuid"])?;
         let live = by.get(puuid.as_str()).cloned().unwrap_or_default();
-        let base = Friend { name: text(&f["game_name"]).unwrap_or_default(), tag: text(&f["game_tag"]).unwrap_or_default(), note: text(&f["note"]), last_online: positive(&f["last_online_ts"]), puuid, ..Default::default() };
+        let base = Friend {
+            name: text(&f["game_name"]).unwrap_or_default(),
+            tag: text(&f["game_tag"]).unwrap_or_default(),
+            note: text(&f["note"]),
+            last_online: positive(&f["last_online_ts"]),
+            puuid,
+            ..Default::default()
+        };
         let valorant = live.iter().find(|x| x["product"] == "valorant" && !is_mobile(x));
         let Some(pick) = valorant.or_else(|| live.iter().find(|x| !is_mobile(x))).or(live.first()) else { return Some(base) };
         let mobile = valorant.is_none() && is_mobile(pick);
@@ -280,7 +290,13 @@ pub fn read_friends(friends: &Value, presences: &Value, requests: &Value, decode
             online: true,
             away: pick["state"] == "away",
             status: Some(status.unwrap_or("Online".into())),
-            platform: if valorant.is_some() { Platform::Valorant } else if mobile { Platform::Mobile } else { Platform::Client },
+            platform: if valorant.is_some() {
+                Platform::Valorant
+            } else if mobile {
+                Platform::Mobile
+            } else {
+                Platform::Client
+            },
             party_size: p.as_ref().and_then(|p| p.size),
             level: p.as_ref().and_then(|p| p.level),
             tier: p.as_ref().and_then(|p| p.tier),
@@ -289,7 +305,9 @@ pub fn read_friends(friends: &Value, presences: &Value, requests: &Value, decode
     };
     let mut out: Vec<Friend> = all.iter().filter_map(one).collect();
     out.sort_by(|a, b| b.online.cmp(&a.online).then_with(|| locale_compare(&a.name, &b.name)));
-    let ask = |r: &Value| Some(FriendRequest { puuid: text(&r["puuid"])?, name: text(&r["game_name"]).unwrap_or_default(), tag: text(&r["game_tag"]).unwrap_or_default(), incoming: r["subscription"] == "pending_in" });
+    let ask = |r: &Value| {
+        Some(FriendRequest { puuid: text(&r["puuid"])?, name: text(&r["game_name"]).unwrap_or_default(), tag: text(&r["game_tag"]).unwrap_or_default(), incoming: r["subscription"] == "pending_in" })
+    };
     Some(Friends { friends: out, requests: list(&requests["requests"]).iter().filter_map(ask).collect() })
 }
 
@@ -301,7 +319,11 @@ pub fn friend_news(before: &HashMap<String, Option<String>>, now: &[Friend], wat
         let Some(was) = before.get(&f.puuid) else { continue };
         match (was, f.status.as_deref().filter(|_| f.online)) {
             (None, Some(s)) => out.push(format!("{} is online{}", f.name, if s == "Online" { String::new() } else { format!(" ({s})") })),
-            (Some(w), Some(s)) if w.starts_with("In game") && !s.starts_with("In game") => out.push(format!("{} finished a match{}", f.name, w.get("In game ".len()..).map(|r| r.trim_start_matches("· ").trim()).filter(|r| !r.is_empty()).map(|r| format!(" ({r})")).unwrap_or_default())),
+            (Some(w), Some(s)) if w.starts_with("In game") && !s.starts_with("In game") => out.push(format!(
+                "{} finished a match{}",
+                f.name,
+                w.get("In game ".len()..).map(|r| r.trim_start_matches("· ").trim()).filter(|r| !r.is_empty()).map(|r| format!(" ({r})")).unwrap_or_default()
+            )),
             _ => {}
         }
     }
@@ -327,7 +349,16 @@ pub fn read_leaderboard(j: &Value) -> (Option<i64>, Vec<Ranked>) {
     let one = |p: &Value| {
         let hidden = p["IsAnonymized"] == true;
         let shown = |k: &str| text(&p[k]).filter(|_| !hidden).unwrap_or_default();
-        Ranked { rank: number(&p["leaderboardRank"]) as i64, name: if hidden { "Secret Agent".into() } else { shown("gameName") }, tag: shown("tagLine"), rr: number(&p["rankedRating"]) as i64, wins: number(&p["numberOfWins"]) as i64, tier: number(&p["competitiveTier"]) as i64, anonymized: hidden, card: text(&p["PlayerCardID"]).unwrap_or_default().to_lowercase() }
+        Ranked {
+            rank: number(&p["leaderboardRank"]) as i64,
+            name: if hidden { "Secret Agent".into() } else { shown("gameName") },
+            tag: shown("tagLine"),
+            rr: number(&p["rankedRating"]) as i64,
+            wins: number(&p["numberOfWins"]) as i64,
+            tier: number(&p["competitiveTier"]) as i64,
+            anonymized: hidden,
+            card: text(&p["PlayerCardID"]).unwrap_or_default().to_lowercase(),
+        }
     };
     (positive(&j["totalPlayers"]), list(&j["Players"]).iter().map(one).collect())
 }
@@ -356,7 +387,8 @@ mod tests {
 
     fn read(presences: Value) -> Friend {
         let plain = |s: &str| Some(s.as_bytes().to_vec());
-        read_friends(&json!({ "friends": [{ "puuid": "a", "game_name": "A", "game_tag": "1", "last_online_ts": 5 }] }), &json!({ "presences": presences }), &Value::Null, plain).unwrap().friends[0].clone()
+        read_friends(&json!({ "friends": [{ "puuid": "a", "game_name": "A", "game_tag": "1", "last_online_ts": 5 }] }), &json!({ "presences": presences }), &Value::Null, plain).unwrap().friends[0]
+            .clone()
     }
 
     #[test]

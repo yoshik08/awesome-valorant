@@ -78,8 +78,31 @@ impl Default for Rates {
     /// Until live ones are there; the screen says so.
     fn default() -> Self {
         const R: [(&str, f64); 25] = [
-            ("USD", 1.0), ("INR", 94.25), ("EUR", 0.905), ("GBP", 0.756), ("CAD", 1.426), ("AUD", 1.474), ("SGD", 1.288), ("PHP", 63.8), ("IDR", 18245.0), ("JPY", 160.0), ("KRW", 1337.0), ("BRL", 5.66), ("TRY", 50.4),
-            ("MYR", 4.09), ("THB", 33.9), ("HKD", 7.85), ("MXN", 18.6), ("NZD", 1.81), ("PLN", 3.99), ("SEK", 10.05), ("NOK", 9.56), ("DKK", 6.76), ("CHF", 0.838), ("ZAR", 16.96), ("CNY", 6.67),
+            ("USD", 1.0),
+            ("INR", 94.25),
+            ("EUR", 0.905),
+            ("GBP", 0.756),
+            ("CAD", 1.426),
+            ("AUD", 1.474),
+            ("SGD", 1.288),
+            ("PHP", 63.8),
+            ("IDR", 18245.0),
+            ("JPY", 160.0),
+            ("KRW", 1337.0),
+            ("BRL", 5.66),
+            ("TRY", 50.4),
+            ("MYR", 4.09),
+            ("THB", 33.9),
+            ("HKD", 7.85),
+            ("MXN", 18.6),
+            ("NZD", 1.81),
+            ("PLN", 3.99),
+            ("SEK", 10.05),
+            ("NOK", 9.56),
+            ("DKK", 6.76),
+            ("CHF", 0.838),
+            ("ZAR", 16.96),
+            ("CNY", 6.67),
         ];
         Self { date: "2026-11-13".into(), rates: R.map(|(c, r)| (c.to_owned(), r)).into(), fallback: Some(true) }
     }
@@ -94,7 +117,22 @@ impl Rates {
 
 /// "₹1,40,804" with Indian digit groups, "$9.99" and the rest the American way.
 pub fn money(v: f64, currency: &str) -> String {
-    const SYMBOLS: [(&str, &str); 14] = [("INR", "₹"), ("USD", "$"), ("EUR", "€"), ("GBP", "£"), ("CAD", "CA$"), ("AUD", "A$"), ("PHP", "₱"), ("JPY", "¥"), ("KRW", "₩"), ("BRL", "R$"), ("MXN", "MX$"), ("HKD", "HK$"), ("NZD", "NZ$"), ("CNY", "CN¥")];
+    const SYMBOLS: [(&str, &str); 14] = [
+        ("INR", "₹"),
+        ("USD", "$"),
+        ("EUR", "€"),
+        ("GBP", "£"),
+        ("CAD", "CA$"),
+        ("AUD", "A$"),
+        ("PHP", "₱"),
+        ("JPY", "¥"),
+        ("KRW", "₩"),
+        ("BRL", "R$"),
+        ("MXN", "MX$"),
+        ("HKD", "HK$"),
+        ("NZD", "NZ$"),
+        ("CNY", "CN¥"),
+    ];
     let whole = v >= 100.0;
     let mut text = if whole { v.round().to_string() } else { format!("{:.2}", (v * 100.0).round() / 100.0) };
     if matches!(currency, "JPY" | "KRW" | "IDR") && !whole {
@@ -165,7 +203,16 @@ pub fn riot_history(json: &Value, puuid: &str) -> Result<(Vec<Purchase>, usize),
             let raw = p["dateCreatedStr"].as_str()?;
             let amount = number(&p["amount"]).filter(|a| *a >= 0.0)?;
             let currency = p["currency"].as_str().map(str::to_uppercase);
-            Some(Purchase { id: format!("riot-{raw}-{amount}{}", currency.as_deref().unwrap_or_default()), at: parse_time(raw)?, amount: Some(amount), currency, method: p["paymentMethodId"].as_str().map(str::to_owned), source: Source::Riot, puuid: Some(puuid.into()), ..Default::default() })
+            Some(Purchase {
+                id: format!("riot-{raw}-{amount}{}", currency.as_deref().unwrap_or_default()),
+                at: parse_time(raw)?,
+                amount: Some(amount),
+                currency,
+                method: p["paymentMethodId"].as_str().map(str::to_owned),
+                source: Source::Riot,
+                puuid: Some(puuid.into()),
+                ..Default::default()
+            })
         })
         .collect();
     rows.sort_by_key(|p| p.at);
@@ -216,7 +263,8 @@ pub fn method_label(id: &str) -> &str {
 
 // ---------- pasted text ----------
 
-const CODES: [&str; 25] = ["USD", "INR", "EUR", "GBP", "CAD", "AUD", "SGD", "PHP", "IDR", "JPY", "KRW", "BRL", "TRY", "MYR", "THB", "HKD", "MXN", "NZD", "PLN", "SEK", "NOK", "DKK", "CHF", "ZAR", "CNY"];
+const CODES: [&str; 25] =
+    ["USD", "INR", "EUR", "GBP", "CAD", "AUD", "SGD", "PHP", "IDR", "JPY", "KRW", "BRL", "TRY", "MYR", "THB", "HKD", "MXN", "NZD", "PLN", "SEK", "NOK", "DKK", "CHF", "ZAR", "CNY"];
 /// What a price can be written with. `true`: only when a number follows.
 const SIGNS: [(&[&str], bool, &str); 19] = [
     (&["R$"], false, "BRL"),
@@ -527,7 +575,15 @@ pub fn csv(list: &[Purchase], fx: &Rates) -> String {
             Source::Riot => "riot",
             Source::Paste => "paste",
         };
-        let cells = [crate::dates::utc_date(p.at), p.vp.to_string(), p.amount.map_or(String::new(), |a| a.to_string()), p.currency.clone().unwrap_or_default(), paid.map_or(String::new(), |v| format!("{v:.2}")), word.into(), if p.is_refunded() { "yes".into() } else { String::new() }];
+        let cells = [
+            crate::dates::utc_date(p.at),
+            p.vp.to_string(),
+            p.amount.map_or(String::new(), |a| a.to_string()),
+            p.currency.clone().unwrap_or_default(),
+            paid.map_or(String::new(), |v| format!("{v:.2}")),
+            word.into(),
+            if p.is_refunded() { "yes".into() } else { String::new() },
+        ];
         out.push(cells.map(esc).join(","));
     }
     out.join("\r\n")

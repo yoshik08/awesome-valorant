@@ -30,7 +30,8 @@ impl ProgressionService {
     pub async fn read(&self) -> Result<(String, Progression), String> {
         let me = self.session.snapshot().puuid.ok_or("Start the Riot Client or sign in first")?;
         let paths = [format!("/contracts/v1/contracts/{me}"), format!("/account-xp/v1/players/{me}"), format!("/daily-ticket/v1/{me}")];
-        let (contracts, xp, ticket, browse) = tokio::join!(self.session.pd_get(&me, &paths[0], 0.0), self.session.pd_get(&me, &paths[1], 0.0), self.session.pd_find(&me, &paths[2], 0.0), self.browse());
+        let (contracts, xp, ticket, browse) =
+            tokio::join!(self.session.pd_get(&me, &paths[0], 0.0), self.session.pd_get(&me, &paths[1], 0.0), self.session.pd_find(&me, &paths[2], 0.0), self.browse());
         let contracts = contracts.map_err(|e| plain(&e))?;
         let xp = xp.inspect_err(|e| log::warn!("account level: {e}")).ok();
         let ticket = ticket.inspect_err(|e| log::warn!("daily checkpoints: {e}")).ok().flatten();

@@ -212,7 +212,16 @@ pub fn build(raw: &Value, tf: Option<&Transform>) -> Replay {
             let plant = spike("plantRoundTime", "bombPlanter", "plantLocation", "plantSite", "plantPlayerLocations");
             let defuse = spike("defuseRoundTime", "bombDefuser", "defuseLocation", "", "defusePlayerLocations");
             let last = kills.last().map_or(0, |k| k.t).max(plant.as_ref().map_or(0, |p| p.t)).max(defuse.as_ref().map_or(0, |p| p.t)).max(0);
-            ReplayRound { n, winning_team: r["winningTeam"].as_str().map(str::to_owned), result: r["roundResult"].as_str().map(str::to_owned), attackers: plant.as_ref().and_then(|p| team.get(p.player.as_deref()?).cloned()), kills, plant, defuse, length: last + TAIL }
+            ReplayRound {
+                n,
+                winning_team: r["winningTeam"].as_str().map(str::to_owned),
+                result: r["roundResult"].as_str().map(str::to_owned),
+                attackers: plant.as_ref().and_then(|p| team.get(p.player.as_deref()?).cloned()),
+                kills,
+                plant,
+                defuse,
+                length: last + TAIL,
+            }
         })
         .collect();
     // A round without a plant: the same side attacks as in another one of its half.

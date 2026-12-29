@@ -340,7 +340,19 @@ impl Names {
         let own = |v: &Value| v.as_str().map(str::to_owned);
         Self {
             agents: list(&browse["agents"]).iter().map(|a| (text(&a["id"]).into(), (text(&a["name"]).into(), own(&a["icon"])))).collect(),
-            maps: list(&browse["maps"]).iter().map(|m| (text(&m["id"]).into(), MapInfo { name: text(&m["name"]).into(), splash: own(&m["splash"]), list_icon: m["uuid"].as_str().map(|u| format!("https://media.valorant-api.com/maps/{u}/listviewicon.png")) })).collect(),
+            maps: list(&browse["maps"])
+                .iter()
+                .map(|m| {
+                    (
+                        text(&m["id"]).into(),
+                        MapInfo {
+                            name: text(&m["name"]).into(),
+                            splash: own(&m["splash"]),
+                            list_icon: m["uuid"].as_str().map(|u| format!("https://media.valorant-api.com/maps/{u}/listviewicon.png")),
+                        },
+                    )
+                })
+                .collect(),
             ranks: list(&browse["ranks"]).iter().map(|r| (whole(&r["tier"]), Rank { tier: whole(&r["tier"]), name: text(&r["name"]).into(), icon: own(&r["icon"]) })).collect(),
             seasons: list(&browse["seasons"])
                 .iter()
@@ -453,7 +465,11 @@ fn has_id(p: &&Value) -> bool {
 fn ally_team(j: &Value, me: &str) -> Team {
     let direct = &j["AllyTeam"];
     let teams = list(&j["Teams"]);
-    let mine = teams.iter().find(|t| list(&t["Players"]).iter().any(|p| p["Subject"] == me)).or_else(|| teams.iter().find(|t| !text(&direct["TeamID"]).is_empty() && t["TeamID"] == direct["TeamID"])).unwrap_or(&Value::Null);
+    let mine = teams
+        .iter()
+        .find(|t| list(&t["Players"]).iter().any(|p| p["Subject"] == me))
+        .or_else(|| teams.iter().find(|t| !text(&direct["TeamID"]).is_empty() && t["TeamID"] == direct["TeamID"]))
+        .unwrap_or(&Value::Null);
     let (a, b) = (text(&mine["TeamID"]), text(&direct["TeamID"]));
     let mut players = Vec::new();
     for t in [(a.is_empty() || b.is_empty() || a == b).then_some(direct), Some(mine)].into_iter().flatten() {
@@ -472,7 +488,10 @@ fn opponents(j: &Value, ally: &Team, me: &str) -> Team {
         _ => Some(text(&direct["TeamID"])).filter(|t| *t != side).unwrap_or_default(),
     };
     let teams = list(&j["Teams"]);
-    let ours: HashSet<&str> = std::iter::once(me).chain(ally.1.iter().map(|p| text(&p["Subject"]))).chain(teams.iter().filter(|t| !side.is_empty() && t["TeamID"] == side).flat_map(|t| list(&t["Players"])).map(|p| text(&p["Subject"]))).collect();
+    let ours: HashSet<&str> = std::iter::once(me)
+        .chain(ally.1.iter().map(|p| text(&p["Subject"])))
+        .chain(teams.iter().filter(|t| !side.is_empty() && t["TeamID"] == side).flat_map(|t| list(&t["Players"])).map(|p| text(&p["Subject"])))
+        .collect();
     let mut players = Vec::new();
     for t in std::iter::once(direct).chain(teams.iter().filter(|t| !id.is_empty() && t["TeamID"] == id)) {
         let other = text(&t["TeamID"]);
@@ -574,7 +593,8 @@ pub fn sv_score<'a>(past: impl IntoIterator<Item = &'a Summary>) -> Option<Score
     let first_kills = used.iter().filter_map(|m| m.first_bloods).sum::<f64>() / rounds;
     let win_rate = if won + lost > 0 { won as f64 / (won + lost) as f64 } else { 0.5 };
     let part = |v: f64, lo: f64, hi: f64| ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
-    let blend = 0.3 * part(acs, 130.0, 300.0) + 0.2 * part(kd, 0.6, 1.6) + 0.15 * part(adr, 90.0, 180.0) + 0.1 * part(hs, 10.0, 35.0) + 0.1 * part(first_kills, 0.04, 0.2) + 0.15 * part(win_rate, 0.3, 0.7);
+    let blend =
+        0.3 * part(acs, 130.0, 300.0) + 0.2 * part(kd, 0.6, 1.6) + 0.15 * part(adr, 90.0, 180.0) + 0.1 * part(hs, 10.0, 35.0) + 0.1 * part(first_kills, 0.04, 0.2) + 0.15 * part(win_rate, 0.3, 0.7);
     Some(Score { score: (blend * 1000.0).round() as i64, matches: used.len(), acs, kd, adr, hs, first_kills, won, lost })
 }
 
@@ -613,7 +633,12 @@ pub fn form(past: &[Past]) -> (usize, usize, f64, i64) {
     let n = |o| past.iter().filter(|p| p.line.result == o).count();
     let (kills, deaths) = past.iter().fold((0, 0), |a, p| (a.0 + p.line.kills, a.1 + p.line.deaths));
     let acs: Vec<i64> = past.iter().map(|p| p.line.acs).filter(|a| *a > 0).collect();
-    (n(Outcome::Won), n(Outcome::Lost), if deaths > 0 { kills as f64 / deaths as f64 } else { kills as f64 }, if acs.is_empty() { 0 } else { (acs.iter().sum::<i64>() as f64 / acs.len() as f64).round() as i64 })
+    (
+        n(Outcome::Won),
+        n(Outcome::Lost),
+        if deaths > 0 { kills as f64 / deaths as f64 } else { kills as f64 },
+        if acs.is_empty() { 0 } else { (acs.iter().sum::<i64>() as f64 / acs.len() as f64).round() as i64 },
+    )
 }
 
 /// The most-played agents in these matches, up to three, with how many games.
@@ -716,7 +741,17 @@ pub fn view(raw: &Raw, me: &str, names: &Names, known: &Known) -> Live {
         // "HURM" is team deathmatch; its path holds no "Deathmatch".
         let ffa = mode.to_lowercase().contains("deathmatch") || (rows.len() > 10 && one_team);
         let (mine, theirs) = rows.into_iter().partition(|r| r.team == team);
-        return Live::InGame(Box::new(Game { id: text(&j["MatchID"]).into(), map: names.map(text(&j["MapID"])), mode: mode_name(mode), queue: queue_tag(queue), ffa, mine, theirs, loading: known.loading, rounds: known.rounds }));
+        return Live::InGame(Box::new(Game {
+            id: text(&j["MatchID"]).into(),
+            map: names.map(text(&j["MapID"])),
+            mode: mode_name(mode),
+            queue: queue_tag(queue),
+            ffa,
+            mine,
+            theirs,
+            loading: known.loading,
+            rounds: known.rounds,
+        }));
     }
     match &raw.party {
         Some(p) if raw.phase() == Phase::Queue => {
@@ -794,7 +829,8 @@ mod tests {
     #[test]
     fn a_match_is_split_by_team_with_its_parties() {
         let p = |id: &str, t: &str| json!({ "Subject": id, "TeamID": t });
-        let j = json!({ "MatchID": "m", "MapID": "/Game/Maps/New/Newer", "ModeID": "/Game/GameModes/Bomb/x", "Players": [p("me", "Red"), p("b", "Red"), p("c", "Red"), p("x", "Blue"), p("y", "Blue")] });
+        let j =
+            json!({ "MatchID": "m", "MapID": "/Game/Maps/New/Newer", "ModeID": "/Game/GameModes/Bomb/x", "Players": [p("me", "Red"), p("b", "Red"), p("c", "Red"), p("x", "Blue"), p("y", "Blue")] });
         let parties = [("me", "1"), ("c", "1"), ("b", "2"), ("x", "3"), ("y", "3")].map(|(a, b)| (a.to_owned(), b.to_owned())).into();
         let raw = Raw { game: Some(j), ..Default::default() };
         let Live::InGame(g) = view(&raw, "me", &names(), &Known { parties, ..Default::default() }) else { panic!() };
@@ -804,7 +840,22 @@ mod tests {
     }
 
     fn line(id: &str, result: Outcome, acs: i64, kills: i64, deaths: i64, adr: f64, hs: f64, fk: f64) -> Summary {
-        Summary { match_id: id.into(), result, acs, kills, deaths, adr: Some(adr), hs_pct: Some(hs), first_bloods: Some(fk), rounds: 20, character_id: Some("JETT".into()), map_id: Some("/Game/Maps/Bonsai/Bonsai".into()), queue_id: Some("competitive".into()), trs: Some(500.0), ..Default::default() }
+        Summary {
+            match_id: id.into(),
+            result,
+            acs,
+            kills,
+            deaths,
+            adr: Some(adr),
+            hs_pct: Some(hs),
+            first_bloods: Some(fk),
+            rounds: 20,
+            character_id: Some("JETT".into()),
+            map_id: Some("/Game/Maps/Bonsai/Bonsai".into()),
+            queue_id: Some("competitive".into()),
+            trs: Some(500.0),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -828,8 +879,20 @@ mod tests {
     #[test]
     fn sv_score_ranks_players_and_needs_three_matches() {
         let (w, l) = (Outcome::Won, Outcome::Lost);
-        let strong = [line("", w, 300, 26, 14, 182.0, 34.0, 5.0), line("", w, 285, 24, 15, 170.0, 30.0, 4.0), line("", l, 310, 27, 13, 190.0, 36.0, 5.0), line("", w, 290, 25, 16, 175.0, 31.0, 4.0), line("", w, 295, 24, 14, 178.0, 33.0, 4.0)];
-        let average = [line("", w, 200, 15, 15, 135.0, 20.0, 2.0), line("", l, 200, 15, 15, 135.0, 20.0, 2.0), line("", w, 210, 16, 15, 135.0, 20.0, 2.0), line("", l, 190, 14, 16, 135.0, 20.0, 2.0), line("", w, 205, 15, 15, 135.0, 20.0, 2.0)];
+        let strong = [
+            line("", w, 300, 26, 14, 182.0, 34.0, 5.0),
+            line("", w, 285, 24, 15, 170.0, 30.0, 4.0),
+            line("", l, 310, 27, 13, 190.0, 36.0, 5.0),
+            line("", w, 290, 25, 16, 175.0, 31.0, 4.0),
+            line("", w, 295, 24, 14, 178.0, 33.0, 4.0),
+        ];
+        let average = [
+            line("", w, 200, 15, 15, 135.0, 20.0, 2.0),
+            line("", l, 200, 15, 15, 135.0, 20.0, 2.0),
+            line("", w, 210, 16, 15, 135.0, 20.0, 2.0),
+            line("", l, 190, 14, 16, 135.0, 20.0, 2.0),
+            line("", w, 205, 15, 15, 135.0, 20.0, 2.0),
+        ];
         let a = sv_score(&average).unwrap();
         assert!(sv_score(&strong).unwrap().score > 850 && (350..650).contains(&a.score));
         assert_eq!((a.matches, a.won, a.lost, a.acs.round(), a.adr, a.hs), (5, 3, 2, 201.0, 135.0, 20.0));

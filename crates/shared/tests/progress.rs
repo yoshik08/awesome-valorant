@@ -101,7 +101,12 @@ fn levels_rewards_and_our_own_count() {
     let card = Item { kind: "card", id: "cc".into(), name: "Mastery card".into(), ..Default::default() };
     for (i, x) in r["rewards"].as_array().unwrap().iter().enumerate() {
         let kind = |k: &Value| ["spray", "card", "title", "buddy", "skin"].into_iter().find(|n| k == n).unwrap();
-        let gear: Vec<Item> = x["gear"].as_array().unwrap().iter().map(|g| Item { kind: kind(&g["type"]), id: g["id"].as_str().unwrap().into(), name: g["name"].as_str().unwrap().into(), ..Default::default() }).collect();
+        let gear: Vec<Item> = x["gear"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| Item { kind: kind(&g["type"]), id: g["id"].as_str().unwrap().into(), name: g["name"].as_str().unwrap().into(), ..Default::default() })
+            .collect();
         let owned: Option<HashSet<String>> = serde_json::from_value(x["owned"].clone()).unwrap();
         assert_eq!(difference(&format!("rewards {i}"), &json!(rewards(x["lifetime"].as_i64(), Some(&card), owned.as_ref(), &gear)), &x["rows"]), None);
     }

@@ -81,11 +81,24 @@ impl RenderOnce for Tile {
                             .items_center()
                             .gap(px(6.0))
                             .children(self.discount.map(|d| div().rounded_full().bg(WHITE).px(px(8.0)).py(px(2.0)).t_xs().font_weight(FontWeight::BOLD).text_color(BLACK).child(format!("-{d}%"))))
-                            .when(self.watched, |d| d.child(div().flex().size(px(24.0)).items_center().justify_center().rounded_full().bg(alpha(BLACK, 0.5)).child(icon("bell-ringing-fill", 13.0, WARN)))),
+                            .when(self.watched, |d| {
+                                d.child(div().flex().size(px(24.0)).items_center().justify_center().rounded_full().bg(alpha(BLACK, 0.5)).child(icon("bell-ringing-fill", 13.0, WARN)))
+                            }),
                     )
                     .when(self.owned, |d| d.child(owned_mark(20.0).absolute().right(px(12.0)).top(px(12.0)))),
             )
-            .child(div().flex().when(stacked, |d| d.flex_col()).gap(px(if stacked { 2.0 } else { 12.0 })).items_start().justify_between().px(px(6.0)).pt(px(12.0)).child(words).child(div().flex_none().pt(px(1.0)).child(self.price)))
+            .child(
+                div()
+                    .flex()
+                    .when(stacked, |d| d.flex_col())
+                    .gap(px(if stacked { 2.0 } else { 12.0 }))
+                    .items_start()
+                    .justify_between()
+                    .px(px(6.0))
+                    .pt(px(12.0))
+                    .child(words)
+                    .child(div().flex_none().pt(px(1.0)).child(self.price)),
+            )
             .when_some(self.on_open, |d, f| d.on_click(move |_, w, cx| f(w, cx)))
     }
 }

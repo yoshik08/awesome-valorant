@@ -111,7 +111,21 @@ impl Sheet {
             Some(variant.map_or(Selected::Level(*level), Selected::Variant))
         });
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify())];
-        let mut s = Self { model, shell, open, selected: first.unwrap_or(Selected::Level(start)), player: None, failed: HashSet::new(), chosen: first.is_some(), sequence: false, since: Instant::now(), scroll: Scroller::default(), focus, seen, _subs: subs };
+        let mut s = Self {
+            model,
+            shell,
+            open,
+            selected: first.unwrap_or(Selected::Level(start)),
+            player: None,
+            failed: HashSet::new(),
+            chosen: first.is_some(),
+            sequence: false,
+            since: Instant::now(),
+            scroll: Scroller::default(),
+            focus,
+            seen,
+            _subs: subs,
+        };
         s.play(window, cx);
         s
     }
@@ -217,7 +231,9 @@ impl Sheet {
             .child(div().absolute().left(px((w * 0.08).floor())).top(px((h * 0.12).floor())).w(px(aw)).h(px(ah)).children(still))
             .map(|d| match &self.player {
                 Some(p) => d.child(p.clone()),
-                None => d.child(div().absolute().left(px(24.0)).bottom(px(20.0)).t_xs().text_color(FAINT).child(format!("Riot has not published a video for this {}.", if none { "variant" } else { "level" }))),
+                None => d.child(
+                    div().absolute().left(px(24.0)).bottom(px(20.0)).t_xs().text_color(FAINT).child(format!("Riot has not published a video for this {}.", if none { "variant" } else { "level" })),
+                ),
             })
     }
 
@@ -247,7 +263,9 @@ impl Sheet {
                 .text_color(MUTED)
                 .child(weapon)
                 .when_some(theme, |d, t| d.child(soft()).child(t))
-                .when_some(tier.clone(), |d, t| d.child(div().ml(px(4.0)).flex().items_center().gap(px(6.0)).t_xs().medium().text_color(color).child(div().relative().size(px(14.0)).children(gem)).child(t.name))),
+                .when_some(tier.clone(), |d, t| {
+                    d.child(div().ml(px(4.0)).flex().items_center().gap(px(6.0)).t_xs().medium().text_color(color).child(div().relative().size(px(14.0)).children(gem)).child(t.name))
+                }),
         );
         let price = match c.price {
             Some(p) => div()
@@ -259,7 +277,9 @@ impl Sheet {
                         .child(div().t_num(36.0).text_color(INK).child(fmt_num(p)))
                         .child(div().mb(beside(36.0, 13.0, 18.0)).t_sm().semibold().text_color(FAINT).child("VP"))
                         .children(c.base_price.filter(|b| *b != p).map(|b| div().mb(beside(36.0, 13.0, 18.0)).t_sm().tabular().line_through().text_color(FAINT).child(fmt_num(b))))
-                        .children(c.discount.map(|d| div().mb(px(4.0)).rounded_full().bg(WHITE).px(px(8.0)).py(px(2.0)).t_xs().font_weight(FontWeight::BOLD).text_color(BLACK).child(format!("-{d}%")))),
+                        .children(
+                            c.discount.map(|d| div().mb(px(4.0)).rounded_full().bg(WHITE).px(px(8.0)).py(px(2.0)).t_xs().font_weight(FontWeight::BOLD).text_color(BLACK).child(format!("-{d}%"))),
+                        ),
                 )
                 .children(c.source.map(|s| div().mt(px(8.0)).t_sm().text_color(MUTED).child(if c.past { s.to_string() } else { format!("In your store · {s}") }))),
             None => {
@@ -287,8 +307,17 @@ impl Sheet {
         let (watching, quiet) = (m.watch.contains(&skin.id), !m.backend.settings.bool("notifications", true));
         let watch = {
             let (model, id) = (self.model.clone(), skin.id.clone());
-            let text = if watching && quiet { "Watching · notifications are off" } else if watching { "Watching" } else { "Watch" };
-            btn("watch", text).icon(if watching { "bell-ringing-fill" } else { "bell-bold" }, 15.0).tone(if watching { Tone::Primary } else { Tone::Default }).on_click(move |_, cx| model.update(cx, |m, cx| m.toggle_watch(&id, cx)))
+            let text = if watching && quiet {
+                "Watching · notifications are off"
+            } else if watching {
+                "Watching"
+            } else {
+                "Watch"
+            };
+            btn("watch", text)
+                .icon(if watching { "bell-ringing-fill" } else { "bell-bold" }, 15.0)
+                .tone(if watching { Tone::Primary } else { Tone::Default })
+                .on_click(move |_, cx| model.update(cx, |m, cx| m.toggle_watch(&id, cx)))
         };
         let times = watching.then(|| {
             let (last, told) = m.whose().map_or((None, None), |p| m.backend.watch.times(&p, &skin.id));
@@ -352,7 +381,9 @@ impl Sheet {
                     .bg(white(0.06))
                     .map(|d| if on { d.border_2().border_color(WHITE) } else { d.border_1().border_color(white(0.1)).hover(|s| s.border_color(white(0.3))) })
                     .child(if v.swatch.is_some() { div().relative().size(px(36.0)).children(picture) } else { div().t_xs().text_color(MUTED).child((i + 1).to_string()) })
-                    .children(variants[i].map(|o| dot(16.0, SHEET).absolute().right(px(-4.0)).top(px(-4.0)).p(px(2.0)).child(dot(12.0, if o { WIN } else { Rgba { a: 1.0, ..white(0.0) } }).when(!o, |d| d.bg(rgb(0x454546))))))
+                    .children(variants[i].map(|o| {
+                        dot(16.0, SHEET).absolute().right(px(-4.0)).top(px(-4.0)).p(px(2.0)).child(dot(12.0, if o { WIN } else { Rgba { a: 1.0, ..white(0.0) } }).when(!o, |d| d.bg(rgb(0x454546))))
+                    }))
                     .tooltip(tooltip(named))
                     .on_click(cx.listener(move |s, _, w, cx| s.select(Selected::Variant(i), w, cx))),
             );
@@ -370,7 +401,14 @@ impl Sheet {
             .child(title)
             .child(price.children(seen).child(div().mt(px(16.0)).flex().items_center().justify_between().child(div().children(mine)).child(watch)).children(times))
             .child(div().child(head).child(div().flex().flex_col().gap(px(4.0)).children(level_rows)))
-            .when(skin.chromas.len() > 1, |d| d.child(div().child(div().mb(px(12.0)).t_head(16.0).text_color(INK).child("Variants")).child(div().flex().flex_wrap().gap(px(10.0)).children(swatches)).child(div().mt(px(10.0)).t_sm().text_color(MUTED).child(which))))
+            .when(skin.chromas.len() > 1, |d| {
+                d.child(
+                    div()
+                        .child(div().mb(px(12.0)).t_head(16.0).text_color(INK).child("Variants"))
+                        .child(div().flex().flex_wrap().gap(px(10.0)).children(swatches))
+                        .child(div().mt(px(10.0)).t_sm().text_color(MUTED).child(which)),
+                )
+            })
     }
 }
 

@@ -234,5 +234,11 @@ pub fn align(f: &VrfFile, rounds: &[ReplayRound]) -> Timeline {
     };
     let mut aligned: Vec<i64> = known.iter().map(|k| k.0).collect();
     aligned.sort_unstable();
-    Timeline { patch: f.patch.clone(), aligned, rounds_in_file: starts.len(), ults: placed("characterUltimateUsed"), explosions: placed("spikeExploded").into_iter().map(|e| Ult { buy: false, ..e }).collect() }
+    Timeline {
+        patch: f.patch.clone(),
+        aligned,
+        rounds_in_file: starts.len(),
+        ults: placed("characterUltimateUsed"),
+        explosions: placed("spikeExploded").into_iter().map(|e| Ult { buy: false, ..e }).collect(),
+    }
 }

@@ -139,7 +139,8 @@ pub fn open(ask: Ask) -> oneshot::Receiver<PageResult> {
 }
 
 fn is_riot(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|u| (u.scheme() == "https" && u.host_str().is_some_and(|h| h == "riotgames.com" || h.ends_with(".riotgames.com"))) || (u.scheme() == "http" && u.host_str() == Some("127.0.0.1")))
+    url::Url::parse(url)
+        .is_ok_and(|u| (u.scheme() == "https" && u.host_str().is_some_and(|h| h == "riotgames.com" || h.ends_with(".riotgames.com"))) || (u.scheme() == "http" && u.host_str() == Some("127.0.0.1")))
 }
 
 fn run(ask: Ask) -> Result<PageResult, String> {
@@ -153,7 +154,21 @@ fn run(ask: Ask) -> Result<PageResult, String> {
         let scale = GetDpiForSystem() as i32;
         let (w, h) = (1100 * scale / 96, 820 * scale / 96);
         let (x, y) = if shown { ((GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2) } else { (-20_000, 0) };
-        CreateWindowExW(if shown { WINDOW_EX_STYLE(0) } else { WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW }, class, w!("Riot purchase history"), WS_OVERLAPPEDWINDOW, x, y, w, h, None, None, Some(instance), None).map_err(fail)?
+        CreateWindowExW(
+            if shown { WINDOW_EX_STYLE(0) } else { WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW },
+            class,
+            w!("Riot purchase history"),
+            WS_OVERLAPPEDWINDOW,
+            x,
+            y,
+            w,
+            h,
+            None,
+            None,
+            Some(instance),
+            None,
+        )
+        .map_err(fail)?
     };
     let said: Rc<RefCell<Option<PageResult>>> = Rc::default();
     let mut context = WebContext::new(Some(ask.folder));

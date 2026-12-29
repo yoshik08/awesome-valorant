@@ -187,7 +187,16 @@ impl Recovery {
                         div()
                             .min_w_0()
                             .flex_1()
-                            .child(div().flex().items_center().gap(px(8.0)).t_sm().text_color(INK).child(date).when(i == 0 && v.made.is_ok(), |d| d.child(div().rounded_full().bg(white(0.12)).px(px(8.0)).py(px(2.0)).t_2xs().semibold().child("Latest"))))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .t_sm()
+                                    .text_color(INK)
+                                    .child(date)
+                                    .when(i == 0 && v.made.is_ok(), |d| d.child(div().rounded_full().bg(white(0.12)).px(px(8.0)).py(px(2.0)).t_2xs().semibold().child("Latest"))),
+                            )
                             .child(div().t_xs().text_color(MUTED).child(line)),
                     )
                     .when(v.made.is_ok(), |d| {
@@ -208,7 +217,11 @@ impl Recovery {
         let ask = self.ask.clone()?;
         let (title, text, go) = match &ask {
             Ask::Restore(_, date) => (format!("Restore your data to {date}?"), "Your current data is snapshotted first, so you can undo this. Awesome Valorant restarts.", "Restore"),
-            Ask::Import => ("Replace your data with a file’s?".into(), "Importing replaces your current Awesome Valorant data with the file’s. Your current data is snapshotted first. Awesome Valorant restarts.", "Choose a file…"),
+            Ask::Import => (
+                "Replace your data with a file’s?".into(),
+                "Importing replaces your current Awesome Valorant data with the file’s. Your current data is snapshotted first. Awesome Valorant restarts.",
+                "Choose a file…",
+            ),
         };
         let (no, yes) = (cx.entity(), cx.entity());
         Some(
@@ -269,7 +282,10 @@ impl Render for Recovery {
             ("Versions kept", s.versions.iter().filter(|v| v.made.is_ok()).count().to_string()),
             ("Matches kept", fmt_num(s.matches as i64)),
         ];
-        let recovered = s.recovered.filter(|(t, _)| now - t < 7 * 86_400_000).map(|(t, n)| div().mt(px(12.0)).t_xs().text_color(WIN).child(format!("Restored {n} missing item{} from the vault {}.", if n == 1 { "" } else { "s" }, ago(t, now))));
+        let recovered = s
+            .recovered
+            .filter(|(t, _)| now - t < 7 * 86_400_000)
+            .map(|(t, n)| div().mt(px(12.0)).t_xs().text_color(WIN).child(format!("Restored {n} missing item{} from the vault {}.", if n == 1 { "" } else { "s" }, ago(t, now))));
         let head = panel()
             .p(px(24.0))
             .child(
@@ -366,6 +382,16 @@ pub fn tip(model: &Entity<Model>, left: f32) -> Div {
         .border_1()
         .border_color(white(0.1))
         .p(px(16.0))
-        .child(div().t_sm().text_color(alpha(INK, 0.9)).child("Your Awesome Valorant data is saved locally in a .sxyval vault. Back it up somewhere safe if you want to preserve your accounts, settings, and history."))
-        .child(div().mt(px(12.0)).flex().gap(px(8.0)).child(close("tip-open", "Open vault folder", false, true)).child(close("tip-close", "Dismiss", false, false)).child(close("tip-never", "Don’t remind me", true, false)))
+        .child(
+            div()
+                .t_sm()
+                .text_color(alpha(INK, 0.9))
+                .child("Your Awesome Valorant data is saved locally in a .sxyval vault. Back it up somewhere safe if you want to preserve your accounts, settings, and history."),
+        )
+        .child(div().mt(px(12.0)).flex().gap(px(8.0)).child(close("tip-open", "Open vault folder", false, true)).child(close("tip-close", "Dismiss", false, false)).child(close(
+            "tip-never",
+            "Don’t remind me",
+            true,
+            false,
+        )))
 }

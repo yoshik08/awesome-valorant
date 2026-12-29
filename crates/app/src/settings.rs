@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 use sv_core::accounts::CompleteError;
 use sv_core::disk_cache::CacheStats;
 use sv_core::val_web_sync::{ServerRefresh, ValDevice, ValError, ValWebStatus};
-use sv_shared::cache::CACHE_LIMITS;
-use sv_shared::format::fmt_bytes;
-use sv_shared::connection::{AuthUrls, TokenSource};
 use sv_overlay::{Overlay, Panel, Side};
+use sv_shared::cache::CACHE_LIMITS;
+use sv_shared::connection::{AuthUrls, TokenSource};
+use sv_shared::format::fmt_bytes;
 use sv_shared::types::{AccountInfo, AccountStatus};
 
 const TABS: [&str; 9] = ["General", "Overlays", "Accounts", "Data & Recovery", "Network", "Performance", "Stretch", "Boost", "Diagnostics"];
@@ -42,7 +42,10 @@ const CONSENT: [&str; 5] = [
 /// A question that has to be answered before something is deleted.
 #[derive(Clone, PartialEq)]
 enum Ask {
-    Remove { id: String, name: String },
+    Remove {
+        id: String,
+        name: String,
+    },
     TurnOff,
     SignOutPhones,
     /// A cache category, or "all".
@@ -103,7 +106,27 @@ impl Settings {
     pub fn new(model: Entity<Model>, cx: &mut Context<Self>) -> Self {
         let subs = [cx.observe(&model, |_, _, cx| cx.notify())];
         let recovery = cx.new(|_| crate::recovery::Recovery::new(model.clone()));
-        Self { model, recovery, tab: GENERAL, scroll: Scroller::default(), busy: false, signing_in: false, consenting: false, agree: false, adding: false, pin: String::new(), pin_focus: cx.focus_handle(), ask: None, cache: None, cache_busy: false, cache_message: None, limits: None, overlay: None, _subs: subs, _tick: None }
+        Self {
+            model,
+            recovery,
+            tab: GENERAL,
+            scroll: Scroller::default(),
+            busy: false,
+            signing_in: false,
+            consenting: false,
+            agree: false,
+            adding: false,
+            pin: String::new(),
+            pin_focus: cx.focus_handle(),
+            ask: None,
+            cache: None,
+            cache_busy: false,
+            cache_message: None,
+            limits: None,
+            overlay: None,
+            _subs: subs,
+            _tick: None,
+        }
     }
 
     pub fn show(&mut self, tab: usize, cx: &mut Context<Self>) {
@@ -148,12 +171,16 @@ impl Settings {
     }
 
     pub fn turn_on(&mut self, cx: &mut Context<Self>) {
-        self.val(async |v| v.connect(true).await, cx, |s, _, _| {
-            s.consenting = false;
-            s.agree = false;
-            // Straight to picking the phone's PIN.
-            s.adding = true;
-        });
+        self.val(
+            async |v| v.connect(true).await,
+            cx,
+            |s, _, _| {
+                s.consenting = false;
+                s.agree = false;
+                // Straight to picking the phone's PIN.
+                s.adding = true;
+            },
+        );
     }
 
     pub fn start_device(&mut self, pin: String, cx: &mut Context<Self>) {
@@ -187,16 +214,16 @@ impl Settings {
             let backend = b.clone();
             let result = match signed {
                 None => None,
-                Some((redirect, cookies)) => b
-                    .rt
-                    .spawn(async move {
+                Some((redirect, cookies)) => {
+                    b.rt.spawn(async move {
                         match again {
                             Some(id) => backend.accounts.sign_in_again(&id, &redirect, &cookies).await,
                             None => backend.accounts.add(&redirect, &cookies).await.map(|_| ()),
                         }
                     })
                     .await
-                    .ok(),
+                    .ok()
+                }
             };
             _ = this.update(cx, |s, cx| {
                 s.signing_in = false;
@@ -223,7 +250,10 @@ impl Settings {
         let me = cx.entity();
         let add = {
             let me = me.clone();
-            btn("add", if self.signing_in { "Waiting for login…" } else { "Add a Riot account" }).tone(Tone::Primary).disabled(self.signing_in).on_click(move |_, cx| me.update(cx, |s, cx| s.sign_in(None, true, cx)))
+            btn("add", if self.signing_in { "Waiting for login…" } else { "Add a Riot account" })
+                .tone(Tone::Primary)
+                .disabled(self.signing_in)
+                .on_click(move |_, cx| me.update(cx, |s, cx| s.sign_in(None, true, cx)))
         };
         let check = {
             let b = b.clone();
@@ -317,11 +347,19 @@ impl Settings {
         }
         if a.status == AccountStatus::Expired || a.suggest_sign_in {
             let (id, me) = (id.clone(), me.clone());
-            buttons.push(btn("again", "Sign in again").small().tone(if a.status == AccountStatus::Expired { Tone::Primary } else { Tone::Default }).on_click(move |_, cx| me.update(cx, |s, cx| s.sign_in(Some(id.clone()), true, cx))).into_any_element());
+            buttons.push(
+                btn("again", "Sign in again")
+                    .small()
+                    .tone(if a.status == AccountStatus::Expired { Tone::Primary } else { Tone::Default })
+                    .on_click(move |_, cx| me.update(cx, |s, cx| s.sign_in(Some(id.clone()), true, cx)))
+                    .into_any_element(),
+            );
         }
         let ask = Ask::Remove { id, name: name.clone() };
         buttons.push(btn("remove", "Remove").small().tone(Tone::Danger).on_click(move |_, cx| me.update(cx, |s, cx| s.confirm(ask.clone(), cx))).into_any_element());
-        let badge = |t: &'static str, strong: bool| div().rounded_full().bg(white(if strong { 0.12 } else { 0.06 })).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(if strong { INK } else { MUTED }).child(t);
+        let badge = |t: &'static str, strong: bool| {
+            div().rounded_full().bg(white(if strong { 0.12 } else { 0.06 })).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(if strong { INK } else { MUTED }).child(t)
+        };
         div()
             .id(SharedString::from(a.id.clone()))
             .flex()
@@ -421,7 +459,14 @@ impl Settings {
                         s.cache_message = clear.map(|c| match stats.kept {
                             Some((files, bytes)) if bytes > 0 => {
                                 let what = if c == "all" { "Cache" } else { c };
-                                (format!("{what} partly cleared. {files} file{} in use ({}). Close the skin or video that’s open and clear again.", if files == 1 { " is" } else { "s are" }, fmt_bytes(bytes)), WARN)
+                                (
+                                    format!(
+                                        "{what} partly cleared. {files} file{} in use ({}). Close the skin or video that’s open and clear again.",
+                                        if files == 1 { " is" } else { "s are" },
+                                        fmt_bytes(bytes)
+                                    ),
+                                    WARN,
+                                )
                             }
                             _ => ("Cache cleared. Open screens may still show loaded data.".into(), WIN),
                         });
@@ -495,7 +540,18 @@ impl Settings {
         let busy = self.cache_busy;
         let used = div()
             .py(px(16.0))
-            .child(div().mb(px(8.0)).flex().h(px(36.0)).items_center().justify_between().t_sm().text_color(INK).child(if info.is_some() { format!("{} used", fmt_bytes(total)) } else { "Checking…".into() }).children(pick))
+            .child(
+                div()
+                    .mb(px(8.0))
+                    .flex()
+                    .h(px(36.0))
+                    .items_center()
+                    .justify_between()
+                    .t_sm()
+                    .text_color(INK)
+                    .child(if info.is_some() { format!("{} used", fmt_bytes(total)) } else { "Checking…".into() })
+                    .children(pick),
+            )
             .child(div().h(px(6.0)).rounded_full().bg(white(0.1)).child(div().h_full().w(relative(part)).rounded_full().bg(WHITE)))
             .child(div().mt(px(8.0)).t_xs().text_color(MUTED).child(match info.as_ref().map(|i| i.synced) {
                 None => "Last sync · …".into(),
@@ -544,7 +600,10 @@ impl Settings {
             switch("cacheVideos", false, "Keep watched videos on this PC", "A clip you open, or keep pointing at, is saved in full once and plays without a connection afterwards.", cx),
             switch("dataSaver", false, "Data saver", "No hover previews, videos wait for you to press play, and nothing is saved in the background.", cx),
         ];
-        let videos = div().child(heading("Skin videos")).child(rows(videos)).child(foot("Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time."));
+        let videos = div()
+            .child(heading("Skin videos"))
+            .child(rows(videos))
+            .child(foot("Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time."));
         let wait = foot("Not built yet: launch at startup, Windows notifications, updates, and refreshing the saved data by hand.");
         div()
             .flex()
@@ -586,17 +645,37 @@ impl Settings {
         };
         let full = cx.global::<crate::overlays::TheOverlays>().0.read(cx).mode == Some(sv_shared::overlay::DisplayMode::Fullscreen);
         let warning = (full && s.bool("overlayEnabled", true)).then(|| {
-            div().flex().items_center().gap(px(10.0)).py(px(14.0)).t_sm().text_color(INK).child(dot(8.0, WARN)).child("Valorant is in Fullscreen. Switch Display Mode to Windowed Fullscreen to see the overlay.").into_any_element()
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .py(px(14.0))
+                .t_sm()
+                .text_color(INK)
+                .child(dot(8.0, WARN))
+                .child("Valorant is in Fullscreen. Switch Display Mode to Windowed Fullscreen to see the overlay.")
+                .into_any_element()
         });
         let map = switch("overlayEnabled", "Show map and side over the game", "Works with Valorant in Windowed or Windowed Fullscreen. Windows can’t draw anything over exclusive Fullscreen.", cx);
         let found = switch("overlayMatchFound", "Match found", "Pop up the moment your queue finds a match, before the map is known.", cx);
-        let ranks = switch("overlayRanks", "Ranks in agent select and on the loading screen", "Your team’s ranks next to their cards in agent select, then the enemy team’s ranks and peaks under VS while the match loads.", cx);
-        let tab = switch("overlayTab", "Hold Tab for ranks", "While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. Awesome Valorant only checks whether Tab is held while Valorant is in front, and only during a match; the game still gets the key.", cx);
+        let ranks = switch(
+            "overlayRanks",
+            "Ranks in agent select and on the loading screen",
+            "Your team’s ranks next to their cards in agent select, then the enemy team’s ranks and peaks under VS while the match loads.",
+            cx,
+        );
+        let tab = switch(
+            "overlayTab",
+            "Hold Tab for ranks",
+            "While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. Awesome Valorant only checks whether Tab is held while Valorant is in front, and only during a match; the game still gets the key.",
+            cx,
+        );
         let monitors = sv_overlay::monitors();
         let display = (monitors.len() > 1).then(|| {
             let known = s.text("overlayDisplay");
             let on = monitors.iter().position(|m| Some(&m.device) == known.as_ref()).map_or(0, |i| i + 1);
-            let names: Vec<String> = std::iter::once("Primary".to_owned()).chain(monitors.iter().enumerate().map(|(i, m)| format!("{} · {}×{}", i + 1, m.bounds.2 - m.bounds.0, m.bounds.3 - m.bounds.1))).collect();
+            let names: Vec<String> =
+                std::iter::once("Primary".to_owned()).chain(monitors.iter().enumerate().map(|(i, m)| format!("{} · {}×{}", i + 1, m.bounds.2 - m.bounds.0, m.bounds.3 - m.bounds.1))).collect();
             let set = set("overlayDisplay");
             let pick = segmented("overlay-display", names, on, move |i, _, cx| set(if i == 0 { json!(null) } else { json!(monitors[i - 1].device) }, cx)).small();
             split(words("Display", "The one Valorant is on."), pick).into_any_element()
@@ -610,7 +689,10 @@ impl Settings {
             Some(split(words("Position", "Where it sits on the screen."), place).into_any_element()),
             Some(split(words("Size", "How big it is."), size).into_any_element()),
             display,
-            Some(split(words("Sample", "Shows a made-up match for five seconds. Clicks go through it."), btn("sample", "Show").on_click(move |_, cx| sample.update(cx, |s, cx| s.sample_overlay(cx)))).into_any_element()),
+            Some(
+                split(words("Sample", "Shows a made-up match for five seconds. Clicks go through it."), btn("sample", "Show").on_click(move |_, cx| sample.update(cx, |s, cx| s.sample_overlay(cx))))
+                    .into_any_element(),
+            ),
         ];
         let map = div()
             .child(heading("Agent select overlay"))
@@ -660,7 +742,13 @@ impl Settings {
             list.push(
                 div()
                     .py(px(20.0))
-                    .child(div().flex().flex_col().gap(px(10.0)).children(CONSENT.map(|l| div().flex().gap(px(12.0)).t_sm().text_color(MUTED).child(dot(4.0, FAINT).mt(px(7.0))).child(div().min_w_0().child(l)))))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.0))
+                            .children(CONSENT.map(|l| div().flex().gap(px(12.0)).t_sm().text_color(MUTED).child(dot(4.0, FAINT).mt(px(7.0))).child(div().min_w_0().child(l)))),
+                    )
                     .child(
                         div()
                             .id("agree")
@@ -669,14 +757,28 @@ impl Settings {
                             .gap(px(12.0))
                             .t_sm()
                             .text_color(INK)
-                            .child(div().mt(px(1.0)).flex().flex_none().size(px(16.0)).items_center().justify_center().rounded(px(4.0)).border_1().border_color(if agree { WHITE } else { white(0.4) }).when(agree, |d| d.bg(WHITE).child(icon("check-bold", 11.0, BLACK))))
+                            .child(
+                                div()
+                                    .mt(px(1.0))
+                                    .flex()
+                                    .flex_none()
+                                    .size(px(16.0))
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(4.0))
+                                    .border_1()
+                                    .border_color(if agree { WHITE } else { white(0.4) })
+                                    .when(agree, |d| d.bg(WHITE).child(icon("check-bold", 11.0, BLACK))),
+                            )
                             .child(div().min_w_0().child("I understand my Riot sign-in cookies are stored on the server, encrypted, for up to about 30 days."))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.agree = !agree;
                                 cx.notify();
                             })),
                     )
-                    .child(div().mt(px(20.0)).flex().child(btn("turn-on", if self.busy { "Turning on…" } else { "Turn on" }).tone(Tone::Primary).disabled(!agree || self.busy).on_click(move |_, cx| me.update(cx, |s, cx| s.turn_on(cx)))))
+                    .child(div().mt(px(20.0)).flex().child(
+                        btn("turn-on", if self.busy { "Turning on…" } else { "Turn on" }).tone(Tone::Primary).disabled(!agree || self.busy).on_click(move |_, cx| me.update(cx, |s, cx| s.turn_on(cx))),
+                    ))
                     .into_any_element(),
             );
             _ = go;
@@ -704,14 +806,23 @@ impl Settings {
             let sent = st.last_snapshot_at.map_or("Store not sent yet".into(), |t| format!("Store sent {}", ago(t, now)));
             list.push(
                 split(
-                    words(st.label.clone().unwrap_or("Linked account".into()), sent).children(st.server_refresh.as_ref().map(|r| div().mt(px(2.0)).t_sm().text_color(FAINT).child(server_line(r, now)))),
+                    words(st.label.clone().unwrap_or("Linked account".into()), sent)
+                        .children(st.server_refresh.as_ref().map(|r| div().mt(px(2.0)).t_sm().text_color(FAINT).child(server_line(r, now)))),
                     div().flex().gap(px(8.0)).when(!adding, |d| d.child(add)).child(sync),
                 )
                 .into_any_element(),
             );
             if !adding {
-                let text = st.phones_cleared_at.map_or("Lost a phone, or lent one? Sign every phone, Android widget and iPhone widget out at once.".into(), |t| format!("All signed out {}. Add device signs one in again.", ago(t, now)));
-                list.push(split(words("Phones and widgets", text), btn("phones", "Sign out all phones").small().tone(Tone::Danger).disabled(self.busy).on_click(move |_, cx| me.update(cx, |s, cx| s.confirm(Ask::SignOutPhones, cx)))).into_any_element());
+                let text = st.phones_cleared_at.map_or("Lost a phone, or lent one? Sign every phone, Android widget and iPhone widget out at once.".into(), |t| {
+                    format!("All signed out {}. Add device signs one in again.", ago(t, now))
+                });
+                list.push(
+                    split(
+                        words("Phones and widgets", text),
+                        btn("phones", "Sign out all phones").small().tone(Tone::Danger).disabled(self.busy).on_click(move |_, cx| me.update(cx, |s, cx| s.confirm(Ask::SignOutPhones, cx))),
+                    )
+                    .into_any_element(),
+                );
             }
             if let Some(e) = &st.last_error {
                 list.push(div().py(px(16.0)).child(error_note(e.clone())).into_any_element());
@@ -772,7 +883,11 @@ impl Settings {
                                     .child(line("Riot ID", div().body(17.0, 24.0).medium().text_color(INK).child(d.riot_id.clone()).into_any_element()))
                                     .child(line("PIN", div().flex().gap(px(5.0)).children(pin).into_any_element())),
                             )
-                            .child(div().mt(px(16.0)).flex().items_center().gap(px(8.0)).t_sm().tabular().text_color(MUTED).child(dot(8.0, white(0.7))).child(format!("Waiting for your phone · {}:{:02} left", left / 60, left % 60))),
+                            .child(div().mt(px(16.0)).flex().items_center().gap(px(8.0)).t_sm().tabular().text_color(MUTED).child(dot(8.0, white(0.7))).child(format!(
+                                "Waiting for your phone · {}:{:02} left",
+                                left / 60,
+                                left % 60
+                            ))),
                     )
                     .child(btn("cancel", "Cancel").small().tone(Tone::Ghost).on_click(close))
             }
@@ -792,7 +907,9 @@ impl Settings {
                 div()
                     .py(px(20.0))
                     .child(div().t_base().text_color(INK).child("Add a device"))
-                    .child(div().mt(px(4.0)).t_sm().text_color(MUTED).child(format!("Pick any 4-digit PIN. On your phone, open {page} and type it with your Riot ID{id}. It works for 10 minutes, once.")))
+                    .child(
+                        div().mt(px(4.0)).t_sm().text_color(MUTED).child(format!("Pick any 4-digit PIN. On your phone, open {page} and type it with your Riot ID{id}. It works for 10 minutes, once.")),
+                    )
                     .children(ended.map(|e| div().mt(px(8.0)).t_sm().text_color(WARN).child(format!("{e} Pick a PIN to try again."))))
                     .child(
                         div()
@@ -840,7 +957,11 @@ impl Settings {
         let (title, text, go) = match ask {
             Ask::Remove { name, .. } => (format!("Remove {name}?"), "Its saved login is deleted. You can sign in again later.", "Remove"),
             Ask::TurnOff => ("Turn off the web store?".into(), "Your Riot cookies and saved store are deleted from the server right away.", "Turn off"),
-            Ask::SignOutPhones => ("Sign out all phones?".into(), "Every phone signed in at yoshik.xyz/val, the Android widget and every iPhone widget key stop working right away. This PC stays linked; add phones again with Add device.", "Sign out"),
+            Ask::SignOutPhones => (
+                "Sign out all phones?".into(),
+                "Every phone signed in at yoshik.xyz/val, the Android widget and every iPhone widget key stop working right away. This PC stays linked; add phones again with Add device.",
+                "Sign out",
+            ),
             Ask::Clear(_) => Default::default(),
         };
         let (title, text, go) = match ask {
@@ -855,31 +976,33 @@ impl Settings {
         let no = me.clone();
         deferred(
             // Over the whole window, the sidebar and title bar included.
-            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.0), px(0.0))).child(div().w(window.viewport_size().width).h(window.viewport_size().height).occlude().flex().items_center().justify_center().bg(alpha(BLACK, 0.7)).child(
-                div()
-                    .w(px(440.0))
-                    .rounded(px(28.0))
-                    .bg(rgb(0x101012))
-                    .border_1()
-                    .border_color(white(0.1))
-                    .p(px(28.0))
-                    .child(div().t_head(20.0).text_color(INK).child(title))
-                    .child(div().mt(px(8.0)).t_sm().text_color(MUTED).child(text))
-                    .child(
-                        div()
-                            .mt(px(24.0))
-                            .flex()
-                            .justify_end()
-                            .gap(px(8.0))
-                            .child(btn("no", "Cancel").tone(Tone::Ghost).on_click(move |_, cx| {
-                                no.update(cx, |s, cx| {
-                                    s.ask = None;
-                                    cx.notify();
-                                })
-                            }))
-                            .child(btn("yes", go).tone(Tone::Danger).on_click(move |_, cx| me.update(cx, |s, cx| s.confirmed(cx)))),
-                    ),
-            )),
+            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.0), px(0.0))).child(
+                div().w(window.viewport_size().width).h(window.viewport_size().height).occlude().flex().items_center().justify_center().bg(alpha(BLACK, 0.7)).child(
+                    div()
+                        .w(px(440.0))
+                        .rounded(px(28.0))
+                        .bg(rgb(0x101012))
+                        .border_1()
+                        .border_color(white(0.1))
+                        .p(px(28.0))
+                        .child(div().t_head(20.0).text_color(INK).child(title))
+                        .child(div().mt(px(8.0)).t_sm().text_color(MUTED).child(text))
+                        .child(
+                            div()
+                                .mt(px(24.0))
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(btn("no", "Cancel").tone(Tone::Ghost).on_click(move |_, cx| {
+                                    no.update(cx, |s, cx| {
+                                        s.ask = None;
+                                        cx.notify();
+                                    })
+                                }))
+                                .child(btn("yes", go).tone(Tone::Danger).on_click(move |_, cx| me.update(cx, |s, cx| s.confirmed(cx)))),
+                        ),
+                ),
+            ),
         )
         .with_priority(3)
     }
@@ -930,12 +1053,19 @@ impl Render for Settings {
         div()
             .relative()
             .size_full()
-            .child(div().id("settings").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                if s.scroll.wheel(e) {
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            })).pr(px(GUTTER)).child(page)))
+            .child(
+                div().id("settings").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
+                    div()
+                        .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                            if s.scroll.wheel(e) {
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }))
+                        .pr(px(GUTTER))
+                        .child(page),
+                ),
+            )
             .children(bar)
             .children(question)
     }

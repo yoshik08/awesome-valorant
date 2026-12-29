@@ -82,7 +82,9 @@ impl MatchSheet {
                 let cell = |n: usize, t: String, c: Rgba| div().w(px(COLS[n].1)).flex_none().text_right().tabular().text_color(c).child(t);
                 let some = |x: Option<f64>, u: &str| x.map_or("–".to_owned(), |x| format!("{x}{u}"));
                 let (peak, tip) = match players.rank(&p.subject) {
-                    Some(Ranks::Done { peak: Some(r), act, .. }) => (rank_icon(r.icon.as_ref(), 22.0, window, cx).into_any_element(), format!("Peak {}{}", title_case(&r.name), act.map(|a| format!(" · {a}")).unwrap_or_default())),
+                    Some(Ranks::Done { peak: Some(r), act, .. }) => {
+                        (rank_icon(r.icon.as_ref(), 22.0, window, cx).into_any_element(), format!("Peak {}{}", title_case(&r.name), act.map(|a| format!(" · {a}")).unwrap_or_default()))
+                    }
                     Some(Ranks::Done { .. }) => (div().text_color(FAINT).child("–").into_any_element(), "No ranked games".into()),
                     Some(Ranks::Error) => (div().text_color(FAINT).child("–").into_any_element(), "Rank lookup failed".into()),
                     _ => (div().size(px(22.0)).child(skeleton(("peak", i), 11.0)).into_any_element(), "Loading".into()),
@@ -109,9 +111,28 @@ impl MatchSheet {
                             .child(div().w(px(3.0)).h(px(24.0)).flex_none().rounded_full().bg(if won { WIN } else { LOSS }))
                             .child(face(v.agents[i].as_ref().and_then(|a| a.1.as_ref()), 28.0, 6.0, window, cx))
                             .child(div().min_w_0().text_color(INK).child(riot_id(("board-name", i), v.names[i].as_ref(), if Some(i) == v.me { "You" } else { "Name unavailable" }, &self.model)))
-                            .child(div().id(("board-open", i)).flex_none().p(px(4.0)).rounded_full().hover(|s| s.bg(white(0.1))).child(icon("arrow-right-bold", 12.0, FAINT)).tooltip(tooltip("Open profile")).on_click(move |_, w, cx| open(w, cx))),
+                            .child(
+                                div()
+                                    .id(("board-open", i))
+                                    .flex_none()
+                                    .p(px(4.0))
+                                    .rounded_full()
+                                    .hover(|s| s.bg(white(0.1)))
+                                    .child(icon("arrow-right-bold", 12.0, FAINT))
+                                    .tooltip(tooltip("Open profile"))
+                                    .on_click(move |_, w, cx| open(w, cx)),
+                            ),
                     )
-                    .child(div().id(("board-rank", i)).w(px(COLS[0].1)).flex_none().flex().justify_end().child(rank_icon(rank.and_then(|r| r.icon.as_ref()), 22.0, window, cx)).tooltip(tooltip(rank.map_or("Unrated".into(), |r| title_case(&r.name)))))
+                    .child(
+                        div()
+                            .id(("board-rank", i))
+                            .w(px(COLS[0].1))
+                            .flex_none()
+                            .flex()
+                            .justify_end()
+                            .child(rank_icon(rank.and_then(|r| r.icon.as_ref()), 22.0, window, cx))
+                            .tooltip(tooltip(rank.map_or("Unrated".into(), |r| title_case(&r.name)))),
+                    )
                     .child(div().id(("board-peak", i)).w(px(COLS[1].1)).flex_none().flex().justify_end().child(peak).tooltip(tooltip(tip)))
                     .child(cell(2, p.kills.to_string(), INK))
                     .child(cell(3, p.deaths.to_string(), INK))
@@ -173,21 +194,53 @@ impl MatchSheet {
                 .justify_between()
                 .gap(px(12.0))
                 .t_sm()
-                .child(div().flex().min_w_0().gap(px(8.0)).child(div().w(px(28.0)).flex_none().t_2xs().tabular().text_color(FAINT).child(if e.kind == EventKind::End { String::new() } else { format!("{}s", round(e.t / 1000.0)) })).child(div().min_w_0().truncate().text_color(alpha(INK, 0.9)).child(what)))
-                .child(div().flex_none().t_xs().tabular().text_color(if good { WIN } else { LOSS }).child(format!("{}{}% → {}", if good { "+" } else { "−" }, round(e.delta * 100.0).abs(), percent(ours(e.wp)))))
+                .child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .gap(px(8.0))
+                        .child(div().w(px(28.0)).flex_none().t_2xs().tabular().text_color(FAINT).child(if e.kind == EventKind::End { String::new() } else { format!("{}s", round(e.t / 1000.0)) }))
+                        .child(div().min_w_0().truncate().text_color(alpha(INK, 0.9)).child(what)),
+                )
+                .child(div().flex_none().t_xs().tabular().text_color(if good { WIN } else { LOSS }).child(format!(
+                    "{}{}% → {}",
+                    if good { "+" } else { "−" },
+                    round(e.delta * 100.0).abs(),
+                    percent(ours(e.wp))
+                )))
         });
         let mut players: Vec<_> = r.players.iter().collect();
         players.sort_by(|a, b| b.swing.total_cmp(&a.swing));
         let lines = players.into_iter().map(|p| {
             let tags: Vec<_> = p.tags.iter().take(2).map(|t| t.label()).collect();
-            div().w(relative(0.49)).flex().justify_between().gap(px(8.0)).t_xs().child(div().flex().min_w_0().text_color(if p.team == mine { INK } else { MUTED }).child(name(Some(p.p))).when(!tags.is_empty(), |d| d.child(div().min_w_0().truncate().text_color(FAINT).child(format!(" · {}", tags.join(", ")))))).child(div().flex_none().tabular().text_color(swing_tone(p.swing)).child(fmt_swing(p.swing)))
+            div()
+                .w(relative(0.49))
+                .flex()
+                .justify_between()
+                .gap(px(8.0))
+                .t_xs()
+                .child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .text_color(if p.team == mine { INK } else { MUTED })
+                        .child(name(Some(p.p)))
+                        .when(!tags.is_empty(), |d| d.child(div().min_w_0().truncate().text_color(FAINT).child(format!(" · {}", tags.join(", "))))),
+                )
+                .child(div().flex_none().tabular().text_color(swing_tone(p.swing)).child(fmt_swing(p.swing)))
         });
         div()
             .mt(px(12.0))
             .rounded(px(16.0))
             .bg(white(0.03))
             .p(px(16.0))
-            .child(div().flex().justify_between().child(div().t_sm().medium().text_color(INK).child(format!("Round {} · {} · {}", r.n + 1, if won { "won" } else { "lost" }, if attack { "attack" } else { "defense" }))).child(div().t_xs().text_color(FAINT).child(format!("Buys: {}", buys.join(" · ")))))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(div().t_sm().medium().text_color(INK).child(format!("Round {} · {} · {}", r.n + 1, if won { "won" } else { "lost" }, if attack { "attack" } else { "defense" })))
+                    .child(div().t_xs().text_color(FAINT).child(format!("Buys: {}", buys.join(" · ")))),
+            )
             .child(div().mt(px(12.0)).h(px(64.0)).child(chart))
             .child(div().mt(px(8.0)).flex().flex_col().gap(px(4.0)).child(div().t_xs().text_color(FAINT).child(format!("Start: your side {} to win", percent(points[0])))).children(events))
             .child(div().mt(px(12.0)).flex().flex_wrap().justify_between().gap_y(px(4.0)).children(lines))
@@ -249,11 +302,23 @@ impl MatchSheet {
                             .items_center()
                             .gap(px(12.0))
                             .child(face(v.agents[p.p].as_ref().and_then(|a| a.1.as_ref()), 36.0, 8.0, window, cx))
-                            .child(div().flex_1().min_w_0().child(div().t_sm().medium().text_color(INK).child(riot_id(("card-name", p.p), v.names[p.p].as_ref(), "Player", &self.model))).child(div().t_xs().text_color(MUTED).child(format!("{} · {}/{}/{} · {} ACS", v.agents[p.p].as_ref().map_or("—", |a| a.0.as_str()), p.kills, p.deaths, p.assists, p.acs))))
+                            .child(div().flex_1().min_w_0().child(div().t_sm().medium().text_color(INK).child(riot_id(("card-name", p.p), v.names[p.p].as_ref(), "Player", &self.model))).child(
+                                div().t_xs().text_color(MUTED).child(format!("{} · {}/{}/{} · {} ACS", v.agents[p.p].as_ref().map_or("—", |a| a.0.as_str()), p.kills, p.deaths, p.assists, p.acs)),
+                            ))
                             .child(rank_icon(v.ranks[p.p].as_ref().and_then(|r| r.icon.as_ref()), 24.0, window, cx)),
                     )
-                    .child(four(vec![stat("Round impact", fmt_swing(p.swing), swing_tone(p.swing)), stat("Rating", format!("{:.2}", p.rating), rating_tone(p.rating)), stat("≈ Tracker", p.trs.to_string(), trs_tone(p.trs)), stat("KAST", percent(p.kast), INK)]))
-                    .child(four(vec![stat("Opening W–L", format!("{}–{}", p.opening_wins, p.opening_losses), INK), stat("Dmg Δ/round", format!("{}{}", if p.ddelta >= 0.0 { "+" } else { "" }, p.ddelta), if p.ddelta >= 0.0 { INK } else { LOSS }), stat("Clutches", format!("{}/{}", p.clutches_won, p.clutches_won + p.clutches_lost), INK), stat("Util / round", p.casts_per_round.map_or("–".into(), |c| format!("{c:.1}")), INK)]))
+                    .child(four(vec![
+                        stat("Round impact", fmt_swing(p.swing), swing_tone(p.swing)),
+                        stat("Rating", format!("{:.2}", p.rating), rating_tone(p.rating)),
+                        stat("≈ Tracker", p.trs.to_string(), trs_tone(p.trs)),
+                        stat("KAST", percent(p.kast), INK),
+                    ]))
+                    .child(four(vec![
+                        stat("Opening W–L", format!("{}–{}", p.opening_wins, p.opening_losses), INK),
+                        stat("Dmg Δ/round", format!("{}{}", if p.ddelta >= 0.0 { "+" } else { "" }, p.ddelta), if p.ddelta >= 0.0 { INK } else { LOSS }),
+                        stat("Clutches", format!("{}/{}", p.clutches_won, p.clutches_won + p.clutches_lost), INK),
+                        stat("Util / round", p.casts_per_round.map_or("–".into(), |c| format!("{c:.1}")), INK),
+                    ]))
                     .child(div().mt(px(12.0)).flex().flex_col().gap(px(8.0)).child(reasons(p.praise.iter().take(3), true)).child(reasons(p.blame.iter().take(3), false)))
             })
             .collect();
@@ -270,7 +335,15 @@ impl MatchSheet {
                             Some(false) => "Why you lost",
                             None => "How it went",
                         }))
-                        .child(div().mt(px(12.0)).flex().flex_col().gap(px(4.0)).child(reasons(story.iter().filter(|r| r.weight > 0.0).take(4), true)).child(reasons(story.iter().filter(|r| r.weight < 0.0).take(4), false))),
+                        .child(
+                            div()
+                                .mt(px(12.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.0))
+                                .child(reasons(story.iter().filter(|r| r.weight > 0.0).take(4), true))
+                                .child(reasons(story.iter().filter(|r| r.weight < 0.0).take(4), false)),
+                        ),
                 )
             })
             .child(
@@ -294,9 +367,13 @@ impl Render for MatchSheet {
         let title = match &self.view {
             Some(Ok(v)) => {
                 let score: Vec<String> = v.d.teams.iter().map(|t| t.rounds_won.to_string()).collect();
-                div()
-                    .child(div().t_xs().text_color(MUTED).child(format!("Match · {} · {}", queue_tag(v.d.queue_id.as_deref()), when::moment(v.d.start_time))))
-                    .child(div().flex().gap(px(10.0)).t_head(18.0).text_color(INK).child(v.map.clone()).child(div().tabular().text_color(MUTED).child(if score.len() == 2 { score.join(" – ") } else { String::new() })))
+                div().child(div().t_xs().text_color(MUTED).child(format!("Match · {} · {}", queue_tag(v.d.queue_id.as_deref()), when::moment(v.d.start_time)))).child(
+                    div().flex().gap(px(10.0)).t_head(18.0).text_color(INK).child(v.map.clone()).child(div().tabular().text_color(MUTED).child(if score.len() == 2 {
+                        score.join(" – ")
+                    } else {
+                        String::new()
+                    })),
+                )
             }
             _ => div().child(div().t_xs().text_color(MUTED).child("Match")).child(div().t_head(18.0).text_color(INK).child("…")),
         };
@@ -338,52 +415,62 @@ impl Render for MatchSheet {
         };
         let (close, away) = (self.close(), self.close());
         let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
-        div()
-            .id("match-back")
-            .absolute()
-            .size_full()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .pt(px(28.0))
-            .bg(alpha(BLACK, 0.7 * t))
-            .on_click(move |_, w, cx| away(w, cx))
-            .child(
-                div()
-                    .id("match-sheet")
-                    .track_focus(&self.focus)
-                    .occlude()
-                    .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
-                        if e.keystroke.key == "escape" {
-                            cx.stop_propagation();
-                            _ = s.shell.update(cx, |s, cx| s.close_match(cx));
-                        }
-                    }))
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .relative()
-                    .top(px(24.0 * (1.0 - t)))
-                    .opacity(t.max(0.01))
-                    .flex()
-                    .flex_col()
-                    .w(px(w))
-                    .max_h(px(h))
-                    .overflow_hidden()
-                    .rounded(px(24.0))
-                    .bg(SURFACE)
-                    .border_1()
-                    .border_color(white(0.12))
-                    .child(div().flex().flex_none().items_center().justify_between().px(px(20.0)).py(px(12.0)).border_b_1().border_color(white(0.08)).child(title).child(div().flex().gap(px(8.0)).children(copy).child(btn("board-close", "Close").small().on_click(move |w, cx| close(w, cx)))))
-                    .child(
-                        div().relative().flex_1().min_h_0().child(
-                            div().id("match-scroll").max_h(px(h - 64.0)).overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                                if s.scroll.wheel(e) {
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                }
-                            })).child(body)),
-                        ).children(bar),
-                    ),
-            )
+        div().id("match-back").absolute().size_full().occlude().flex().items_center().justify_center().pt(px(28.0)).bg(alpha(BLACK, 0.7 * t)).on_click(move |_, w, cx| away(w, cx)).child(
+            div()
+                .id("match-sheet")
+                .track_focus(&self.focus)
+                .occlude()
+                .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        _ = s.shell.update(cx, |s, cx| s.close_match(cx));
+                    }
+                }))
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .relative()
+                .top(px(24.0 * (1.0 - t)))
+                .opacity(t.max(0.01))
+                .flex()
+                .flex_col()
+                .w(px(w))
+                .max_h(px(h))
+                .overflow_hidden()
+                .rounded(px(24.0))
+                .bg(SURFACE)
+                .border_1()
+                .border_color(white(0.12))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_between()
+                        .px(px(20.0))
+                        .py(px(12.0))
+                        .border_b_1()
+                        .border_color(white(0.08))
+                        .child(title)
+                        .child(div().flex().gap(px(8.0)).children(copy).child(btn("board-close", "Close").small().on_click(move |w, cx| close(w, cx)))),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(
+                            div().id("match-scroll").max_h(px(h - 64.0)).overflow_y_scroll().track_scroll(&self.scroll.handle).child(
+                                div()
+                                    .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                                        if s.scroll.wheel(e) {
+                                            cx.stop_propagation();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(body),
+                            ),
+                        )
+                        .children(bar),
+                ),
+        )
     }
 }

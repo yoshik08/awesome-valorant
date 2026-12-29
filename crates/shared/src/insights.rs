@@ -256,7 +256,9 @@ pub fn insights(all: &[&HistoryRow], map_name: impl Fn(&str) -> Option<String>, 
     if rows.len() < 10 {
         return (out, vec![format!("Insights need at least 10 finished matches; {} stored so far.", rows.len())]);
     }
-    let mut say = |kind, title: String, detail: String, n: i64, unit: &str, high: bool, method: &str| out.push(Insight { kind, title, detail, n, unit: unit.into(), confidence: if high { "high" } else { "medium" }.into(), method: method.into() });
+    let mut say = |kind, title: String, detail: String, n: i64, unit: &str, high: bool, method: &str| {
+        out.push(Insight { kind, title, detail, n, unit: unit.into(), confidence: if high { "high" } else { "medium" }.into(), method: method.into() })
+    };
     let won = |l: &[&HistoryRow]| l.iter().filter(|r| r.result == "W").count();
     let base = won(&rows) as f64 / rows.len() as f64;
     let split = |rows: &[&'_ HistoryRow], key: fn(&HistoryRow) -> Option<&String>| -> Vec<(String, Vec<usize>)> {
@@ -286,9 +288,25 @@ pub fn insights(all: &[&HistoryRow], map_name: impl Fn(&str) -> Option<String>, 
             let name = if what == "map" { map(&k) } else { agent_name(&k).unwrap_or("this agent".into()) };
             let detail = format!("You win {} on {name} ({w}–{}) vs {} overall. 95% range {}–{}.", pct(w as f64 / n as f64), n - w, pct(base), pct(lo), pct(hi));
             if lo > base {
-                say(Kind::Strength, format!("{name} is a strength"), detail, n as i64, "matches", n >= 20, "Wilson 95% interval on match win rate; shown only when the whole interval is above your overall win rate.");
+                say(
+                    Kind::Strength,
+                    format!("{name} is a strength"),
+                    detail,
+                    n as i64,
+                    "matches",
+                    n >= 20,
+                    "Wilson 95% interval on match win rate; shown only when the whole interval is above your overall win rate.",
+                );
             } else if hi < base {
-                say(Kind::Weakness, format!("{name} is costing you games"), detail, n as i64, "matches", n >= 20, "Wilson 95% interval on match win rate; shown only when the whole interval is below your overall win rate.");
+                say(
+                    Kind::Weakness,
+                    format!("{name} is costing you games"),
+                    detail,
+                    n as i64,
+                    "matches",
+                    n >= 20,
+                    "Wilson 95% interval on match win rate; shown only when the whole interval is below your overall win rate.",
+                );
             }
         }
         if thin > 0 {
@@ -304,7 +322,15 @@ pub fn insights(all: &[&HistoryRow], map_name: impl Fn(&str) -> Option<String>, 
         let z = two_shares(atk, def);
         if z.abs() >= Z95 {
             let n = atk.1 + def.1;
-            say(Kind::Info, format!("You're stronger on {}", if z > 0.0 { "attack" } else { "defense" }), format!("Round win rate: attack {} ({} rounds), defense {} ({} rounds).", share(atk), atk.1, share(def), def.1), n, "rounds", n >= 600, "Two-proportion z-test on rounds won per side (|z| ≥ 1.96). Sides from the round number: Red attacks rounds 1–12.");
+            say(
+                Kind::Info,
+                format!("You're stronger on {}", if z > 0.0 { "attack" } else { "defense" }),
+                format!("Round win rate: attack {} ({} rounds), defense {} ({} rounds).", share(atk), atk.1, share(def), def.1),
+                n,
+                "rounds",
+                n >= 600,
+                "Two-proportion z-test on rounds won per side (|z| ≥ 1.96). Sides from the round number: Red attacks rounds 1–12.",
+            );
         }
     } else {
         notes.push("Attack/defense needs 100+ rounds on each side in competitive, unrated or premier.".into());
@@ -342,7 +368,15 @@ pub fn insights(all: &[&HistoryRow], map_name: impl Fn(&str) -> Option<String>, 
         let (lo, hi) = wilson(fk, fk + fd);
         if lo > 0.5 || hi < 0.5 {
             let good = lo > 0.5;
-            say(if good { Kind::Strength } else { Kind::Weakness }, if good { "You win your opening duels" } else { "You lose more opening duels than you win" }.into(), format!("First kills {fk}, first deaths {fd}: {} of the opening duels you took part in. 95% range {}–{}.", pct(fk / (fk + fd)), pct(lo), pct(hi)), (fk + fd) as i64, "duels", fk + fd >= 100.0, "Wilson 95% interval on first kills ÷ (first kills + first deaths); shown when it excludes 50%.");
+            say(
+                if good { Kind::Strength } else { Kind::Weakness },
+                if good { "You win your opening duels" } else { "You lose more opening duels than you win" }.into(),
+                format!("First kills {fk}, first deaths {fd}: {} of the opening duels you took part in. 95% range {}–{}.", pct(fk / (fk + fd)), pct(lo), pct(hi)),
+                (fk + fd) as i64,
+                "duels",
+                fk + fd >= 100.0,
+                "Wilson 95% interval on first kills ÷ (first kills + first deaths); shown when it excludes 50%.",
+            );
         }
     } else {
         notes.push(format!("Opening duels need 30+ recorded ({} so far).", fk + fd));
@@ -352,7 +386,15 @@ pub fn insights(all: &[&HistoryRow], map_name: impl Fn(&str) -> Option<String>, 
     if rows.len() >= 45 {
         let (a, b) = (acs(&rows[..15]), acs(&rows[15..45]));
         if let Some(t) = differs(&a, &b) {
-            say(if t > 0.0 { Kind::TrendUp } else { Kind::TrendDown }, format!("Your recent form is {}", if t > 0.0 { "up" } else { "down" }), format!("Average ACS {} over your last 15 matches vs {} over the 30 before.", round(mean(&a)), round(mean(&b))), 45, "matches", false, "Welch t-test on ACS, last 15 vs previous 30 matches (95%).");
+            say(
+                if t > 0.0 { Kind::TrendUp } else { Kind::TrendDown },
+                format!("Your recent form is {}", if t > 0.0 { "up" } else { "down" }),
+                format!("Average ACS {} over your last 15 matches vs {} over the 30 before.", round(mean(&a)), round(mean(&b))),
+                45,
+                "matches",
+                false,
+                "Welch t-test on ACS, last 15 vs previous 30 matches (95%).",
+            );
         }
     } else {
         notes.push("Form trend needs 45 matches.".into());
@@ -371,7 +413,15 @@ pub fn insights(all: &[&HistoryRow], map_name: impl Fn(&str) -> Option<String>, 
         let early: Vec<f64> = sittings.iter().flat_map(|s| acs(&s[..2])).collect();
         let late: Vec<f64> = sittings.iter().flat_map(|s| acs(&s[3..])).collect();
         if let Some(t) = differs(&late, &early) {
-            say(if t < 0.0 { Kind::Weakness } else { Kind::Strength }, format!("You {} in long sessions", if t < 0.0 { "fade" } else { "warm up" }), format!("Average ACS {} in the first two games of a session vs {} from game 4 on ({} sessions of 4+ games).", round(mean(&early)), round(mean(&late)), sittings.len()), sittings.len() as i64, "sessions", sittings.len() >= 15, "Sessions split at 2 h breaks; Welch t-test on ACS, games 1–2 vs 4+ (95%).");
+            say(
+                if t < 0.0 { Kind::Weakness } else { Kind::Strength },
+                format!("You {} in long sessions", if t < 0.0 { "fade" } else { "warm up" }),
+                format!("Average ACS {} in the first two games of a session vs {} from game 4 on ({} sessions of 4+ games).", round(mean(&early)), round(mean(&late)), sittings.len()),
+                sittings.len() as i64,
+                "sessions",
+                sittings.len() >= 15,
+                "Sessions split at 2 h breaks; Welch t-test on ACS, games 1–2 vs 4+ (95%).",
+            );
         }
     } else {
         notes.push("Session consistency needs 5 sessions of 4+ games.".into());
@@ -384,7 +434,15 @@ pub fn insights(all: &[&HistoryRow], map_name: impl Fn(&str) -> Option<String>, 
     if ranked.len() >= 10 && up.len() >= 3 && down.len() >= 3 {
         let total: i64 = ranked.iter().filter_map(|r| r.rr).sum();
         let (g, l) = (mean(&up), mean(&down));
-        say(Kind::Info, if g + l >= 0.0 { "Your wins are worth more RR than your losses cost" } else { "Your losses cost more RR than your wins give" }.into(), format!("Last {} ranked: +{} RR per win, {} RR per loss, {}{total} RR in total.", ranked.len(), round(g), round(l), if total >= 0 { "+" } else { "" }), ranked.len() as i64, "matches", true, "Averages of Riot’s competitive updates (RR earned) for the matches stored here. Exact figures, not an estimate.");
+        say(
+            Kind::Info,
+            if g + l >= 0.0 { "Your wins are worth more RR than your losses cost" } else { "Your losses cost more RR than your wins give" }.into(),
+            format!("Last {} ranked: +{} RR per win, {} RR per loss, {}{total} RR in total.", ranked.len(), round(g), round(l), if total >= 0 { "+" } else { "" }),
+            ranked.len() as i64,
+            "matches",
+            true,
+            "Averages of Riot’s competitive updates (RR earned) for the matches stored here. Exact figures, not an estimate.",
+        );
     }
     out.sort_by(|a, b| a.kind.cmp(&b.kind).then(b.n.cmp(&a.n)));
     (out, notes)
@@ -402,7 +460,31 @@ pub fn to_csv(rows: &[HistoryRow], map_name: impl Fn(&str) -> Option<String>, ag
         let (day, ms) = (crate::dates::utc_date(r.t), r.t.rem_euclid(86_400_000));
         let at = format!("{day}T{:02}:{:02}:{:02}.{:03}Z", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000);
         let cells = [
-            r.match_id.clone(), at, r.queue.clone(), text(&r.map), text(&r.agent), r.result.clone(), r.rw.to_string(), r.rl.to_string(), r.rounds.to_string(), r.k.to_string(), r.d.to_string(), r.a.to_string(), r.acs.to_string(), num(r.adr), num(r.hs), num(r.fk), num(r.fd), side(r.atk), side(r.def), num(r.length_ms), num(r.tier), int(r.rr), int(r.tier_after), int(r.rr_after), text(&r.act),
+            r.match_id.clone(),
+            at,
+            r.queue.clone(),
+            text(&r.map),
+            text(&r.agent),
+            r.result.clone(),
+            r.rw.to_string(),
+            r.rl.to_string(),
+            r.rounds.to_string(),
+            r.k.to_string(),
+            r.d.to_string(),
+            r.a.to_string(),
+            r.acs.to_string(),
+            num(r.adr),
+            num(r.hs),
+            num(r.fk),
+            num(r.fd),
+            side(r.atk),
+            side(r.def),
+            num(r.length_ms),
+            num(r.tier),
+            int(r.rr),
+            int(r.tier_after),
+            int(r.rr_after),
+            text(&r.act),
             r.map.as_deref().and_then(&map_name).unwrap_or_default(),
             r.agent.as_deref().and_then(&agent_name).unwrap_or_default(),
         ];

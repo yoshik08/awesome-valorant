@@ -36,7 +36,12 @@ fn the_estimate_the_squad_and_every_reason_are_sexyvals() {
     for (i, run) in r["runs"].as_array().unwrap().iter().enumerate() {
         let list: Vec<Update> = run["list"].as_array().unwrap().iter().map(|id| updates.iter().find(|u| u.match_id == id.as_str().unwrap()).unwrap().clone()).collect();
         let premades: HashMap<String, PremadeInfo> = serde_json::from_value(run["premades"].clone()).unwrap();
-        let lines: Vec<PlayerMatch> = run["lines"].as_array().unwrap().iter().map(|l| PlayerMatch { rounds: l["rounds"].as_f64().unwrap(), swing: l["swing"].as_f64().unwrap(), trs: l["trs"].as_f64().unwrap(), ..Default::default() }).collect();
+        let lines: Vec<PlayerMatch> = run["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| PlayerMatch { rounds: l["rounds"].as_f64().unwrap(), swing: l["swing"].as_f64().unwrap(), trs: l["trs"].as_f64().unwrap(), ..Default::default() })
+            .collect();
         let mut input = Input {
             facts: list.iter().filter_map(|u| Some((u.match_id.clone(), facts(&details[&u.match_id], me)?))).collect(),
             tier: list[0].tier_after,
@@ -71,7 +76,8 @@ fn the_history_and_what_stands_out_in_it() {
     assert_eq!(difference("rows", &json!(rows), &r["rows"]), None);
     let all: Vec<&HistoryRow> = rows.iter().collect();
     let maps = group_by(&all, |r| r.map.clone());
-    let maps: Vec<Value> = maps.iter().map(|g| json!({ "key": g.key, "games": g.games, "wins": g.wins, "losses": g.losses, "kd": g.kd, "acs": g.acs, "rr": g.rr, "atk": g.atk, "def": g.def })).collect();
+    let maps: Vec<Value> =
+        maps.iter().map(|g| json!({ "key": g.key, "games": g.games, "wins": g.wins, "losses": g.losses, "kd": g.kd, "acs": g.acs, "rr": g.rr, "atk": g.atk, "def": g.def })).collect();
     assert_eq!(difference("maps", &json!(maps), &r["maps"]), None);
     let (map, agent) = (|m: &str| m.rsplit('/').next().map(str::to_owned), |a: &str| Some(a[..4].to_owned()));
     let (found, notes) = insights(&all, map, agent);

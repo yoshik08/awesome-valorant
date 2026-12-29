@@ -149,7 +149,13 @@ pub fn compute(h: &Input) -> Report {
     } else if h.lockfile {
         add(Part::RiotClient, "Riot Client", State::Connecting, "Running but not answering yet (starting, or not signed in)".into(), Some(Action::Reconnect));
     } else {
-        add(Part::RiotClient, "Riot Client", if source == TokenSource::SignIn { State::Degraded } else { State::Offline }, "Not running. Live, friends and party need it.".into(), Some(Action::StartRiotClient));
+        add(
+            Part::RiotClient,
+            "Riot Client",
+            if source == TokenSource::SignIn { State::Degraded } else { State::Offline },
+            "Not running. Live, friends and party need it.".into(),
+            Some(Action::StartRiotClient),
+        );
     }
 
     let ok = h.accounts.iter().any(|a| a.1 == AccountStatus::Ok);
@@ -169,20 +175,31 @@ pub fn compute(h: &Input) -> Report {
     if let Some(e) = h.events.filter(|e| h.client_up || *e != Events::Off) {
         match e {
             Events::Connected => add(Part::Events, "Instant updates", State::Healthy, "Riot Client event socket connected".into(), None),
-            e => add(Part::Events, "Instant updates", if e == Events::Connecting { State::Connecting } else { State::Degraded }, "Event socket down: polling instead (a second or two slower)".into(), Some(Action::Reconnect)),
+            e => add(
+                Part::Events,
+                "Instant updates",
+                if e == Events::Connecting { State::Connecting } else { State::Degraded },
+                "Event socket down: polling instead (a second or two slower)".into(),
+                Some(Action::Reconnect),
+            ),
         }
     }
 
     if !h.accounts.is_empty() {
         // Pending = not needed yet this run: nothing wrong.
         let fine = |s: AccountStatus| matches!(s, AccountStatus::Ok | AccountStatus::Pending);
-        let worst = h.accounts.iter().map(|a| match a.1 {
-            s if fine(s) => State::Healthy,
-            AccountStatus::Expired => State::AuthRequired,
-            AccountStatus::Offline => State::Offline,
-            AccountStatus::Error => State::Degraded,
-            _ => State::Connecting,
-        }).max().unwrap_or_default();
+        let worst = h
+            .accounts
+            .iter()
+            .map(|a| match a.1 {
+                s if fine(s) => State::Healthy,
+                AccountStatus::Expired => State::AuthRequired,
+                AccountStatus::Offline => State::Offline,
+                AccountStatus::Error => State::Degraded,
+                _ => State::Connecting,
+            })
+            .max()
+            .unwrap_or_default();
         let bad: Vec<_> = h.accounts.iter().filter(|a| !fine(a.1)).collect();
         // One that can't log in only matters as much as the app depends on it.
         let state = if source == TokenSource::RiotClient && !h.pinned { worst.min(State::Degraded) } else { worst };
@@ -202,7 +219,13 @@ pub fn compute(h: &Input) -> Report {
     }
 
     if h.accounts_read_only {
-        add(Part::Storage, "Account storage", State::Error, "accounts.json couldn’t be read, so Awesome Valorant won’t overwrite it. Restart Awesome Valorant; if it persists, restore a backup.".into(), None);
+        add(
+            Part::Storage,
+            "Account storage",
+            State::Error,
+            "accounts.json couldn’t be read, so Awesome Valorant won’t overwrite it. Restart Awesome Valorant; if it persists, restore a backup.".into(),
+            None,
+        );
     } else {
         add(Part::Storage, "Account storage", State::Healthy, "Saved".into(), None);
     }
@@ -225,7 +248,8 @@ pub fn compute(h: &Input) -> Report {
         StoreState::Error => {
             let when = s.fetched_at.map_or("earlier".into(), |t| format!("{} min ago", minutes(h.now - t)));
             let shown = if s.cached { format!("Showing the store from {when}. ") } else { String::new() };
-            let why = if s.blocked { "Riot’s store servers can’t be reached from this network.".into() } else { s.error.as_deref().unwrap_or("Refresh failed").chars().take(140).collect::<String>() };
+            let why =
+                if s.blocked { "Riot’s store servers can’t be reached from this network.".into() } else { s.error.as_deref().unwrap_or("Refresh failed").chars().take(140).collect::<String>() };
             add(Part::Store, "Store sync", if s.blocked { State::Offline } else { State::Degraded }, shown + &why, Some(if s.blocked { Action::OpenNetwork } else { Action::Reconnect }));
         }
         StoreState::Loading => add(Part::Store, "Store sync", State::Connecting, "Refreshing".into(), None),
@@ -234,8 +258,23 @@ pub fn compute(h: &Input) -> Report {
 
     if let Some(p) = &h.proxy {
         match p.worked {
-            Some(false) => add(Part::Proxy, "Store proxy", if p.fallback { State::Degraded } else { State::Error }, p.error.clone().unwrap_or("The proxy didn’t answer".into()), Some(Action::OpenNetwork)),
-            worked => add(Part::Proxy, "Store proxy", State::Healthy, if worked.is_some() { "Working" } else if p.fallback { "Standing by (used only if the direct route fails)" } else { "Ready" }.into(), None),
+            Some(false) => {
+                add(Part::Proxy, "Store proxy", if p.fallback { State::Degraded } else { State::Error }, p.error.clone().unwrap_or("The proxy didn’t answer".into()), Some(Action::OpenNetwork))
+            }
+            worked => add(
+                Part::Proxy,
+                "Store proxy",
+                State::Healthy,
+                if worked.is_some() {
+                    "Working"
+                } else if p.fallback {
+                    "Standing by (used only if the direct route fails)"
+                } else {
+                    "Ready"
+                }
+                .into(),
+                None,
+            ),
         }
     }
 
@@ -255,7 +294,15 @@ mod tests {
     use super::*;
 
     fn good() -> Input {
-        Input { now: 10 * 60_000, client_up: true, lockfile: true, source: Some(TokenSource::RiotClient), conn: Conn::Connected, store: StoreInput { state: StoreState::Done, ..Default::default() }, ..Default::default() }
+        Input {
+            now: 10 * 60_000,
+            client_up: true,
+            lockfile: true,
+            source: Some(TokenSource::RiotClient),
+            conn: Conn::Connected,
+            store: StoreInput { state: StoreState::Done, ..Default::default() },
+            ..Default::default()
+        }
     }
     fn state(r: &Report, p: Part) -> Option<(State, Option<Action>)> {
         r.items.iter().find(|i| i.part == p).map(|i| (i.state, i.action))
@@ -288,7 +335,8 @@ mod tests {
     #[test]
     fn a_blocked_store_points_to_the_network() {
         let store = StoreInput { state: StoreState::Error, cached: true, fetched_at: Some(0), blocked: true, ..Default::default() };
-        let r = compute(&Input { store, proxy: Some(Proxy { fallback: false, worked: Some(false), error: None }), events: Some(Events::Off), vault: Some(Vault { last: Some(0), error: None }), ..good() });
+        let r =
+            compute(&Input { store, proxy: Some(Proxy { fallback: false, worked: Some(false), error: None }), events: Some(Events::Off), vault: Some(Vault { last: Some(0), error: None }), ..good() });
         assert_eq!(state(&r, Part::Store), Some((State::Offline, Some(Action::OpenNetwork))));
         assert_eq!((state(&r, Part::Proxy).unwrap().0, state(&r, Part::Events).unwrap().0, state(&r, Part::Vault).unwrap().0), (State::Error, State::Degraded, State::Healthy));
         assert!(r.items.iter().any(|i| i.detail == "Showing the store from 10 min ago. Riot’s store servers can’t be reached from this network."));

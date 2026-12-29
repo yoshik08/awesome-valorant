@@ -86,7 +86,10 @@ impl SocialService {
 
     pub async fn send_request(&self, who: &str) -> Result<(), String> {
         let (name, tag) = split_riot_id(who).ok_or("Use Name#Tag")?;
-        self.session.client_send(Method::Post, "/chat/v4/friendrequests", json!({ "game_name": name, "game_tag": tag })).await.map_err(|s| if s == 404 { format!("Nobody is called {name}#{tag}.") } else { "The Riot Client didn’t take that request. Try again in a moment.".into() })
+        self.session
+            .client_send(Method::Post, "/chat/v4/friendrequests", json!({ "game_name": name, "game_tag": tag }))
+            .await
+            .map_err(|s| if s == 404 { format!("Nobody is called {name}#{tag}.") } else { "The Riot Client didn’t take that request. Try again in a moment.".into() })
     }
 
     pub async fn cancel_request(&self, who: &str) -> Result<(), String> {
@@ -101,7 +104,11 @@ impl SocialService {
 
     pub fn set_watched(&self, who: &str, on: bool) -> Result<HashSet<String>, String> {
         let mut now = self.watched();
-        if on { now.insert(who.into()) } else { now.remove(who) };
+        if on {
+            now.insert(who.into())
+        } else {
+            now.remove(who)
+        };
         let mut list: Vec<&String> = now.iter().collect();
         list.sort();
         files::write_json(&self.watch_file, &list).map_err(|e| format!("Not saved: {e}"))?;

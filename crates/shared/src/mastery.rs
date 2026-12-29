@@ -273,7 +273,10 @@ pub const TRACK_LEVELS: [i64; 6] = [5, 10, 15, 20, 25, 30];
 
 /// The numbers an Agent ID can show, and the Lifetime Level that lets you buy them (none: everyone has it).
 pub fn stats() -> impl Iterator<Item = (&'static str, Option<i64>)> {
-    ["Assists", "Act Level 10s", "Hours played", "Games won", "Damage", "Kills"].into_iter().map(|n| (n, None)).chain(REWARDS.iter().filter(|r| r.1 == Category::Stat).map(|r| (r.2.trim_end_matches(" stat"), Some(r.0))))
+    ["Assists", "Act Level 10s", "Hours played", "Games won", "Damage", "Kills"]
+        .into_iter()
+        .map(|n| (n, None))
+        .chain(REWARDS.iter().filter(|r| r.1 == Category::Stat).map(|r| (r.2.trim_end_matches(" stat"), Some(r.0))))
 }
 
 /// A real item: a spray, card, title, buddy or skin.

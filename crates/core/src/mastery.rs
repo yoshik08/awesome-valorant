@@ -134,7 +134,15 @@ impl MasteryService {
         let agents: Vec<Agent> = serde_json::from_value(self.browse().await["agents"].take()).unwrap_or_default();
         let (f, act) = (self.file(who), self.act());
         let (agents, old_act) = view(&f, &agents, act.as_ref().map(|a| &a.0));
-        MasteryView { who: who.into(), agents, act: act.map(|a| (a.0.label, a.2)), old_act, synced_at: f.current.map(|c| c.at), live: self.state().live.contains(who), queues: f.queues.map(|q| q.processed).unwrap_or_default() }
+        MasteryView {
+            who: who.into(),
+            agents,
+            act: act.map(|a| (a.0.label, a.2)),
+            old_act,
+            synced_at: f.current.map(|c| c.at),
+            live: self.state().live.contains(who),
+            queues: f.queues.map(|q| q.processed).unwrap_or_default(),
+        }
     }
 
     pub fn is_fresh(&self, who: &str) -> bool {

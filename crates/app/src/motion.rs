@@ -1,7 +1,7 @@
 //! The app's one easing curve, and the two things built on it: values that glide to a new target, and scrolling that
 //! follows the wheel smoothly (GPUI jumps a line at a time).
 
-use gpui_kit::{App, Bounds, Context, ElementId, Pixels, Point, Render, ScrollDelta, ScrollHandle, ScrollEvent, Window, point, px};
+use gpui_kit::{App, Bounds, Context, ElementId, Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollHandle, Window, point, px};
 use std::time::{Duration, Instant};
 
 /// `cubic-bezier(0.23, 1, 0.32, 1)`: quick to answer, long to settle.

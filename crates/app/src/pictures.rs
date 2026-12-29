@@ -84,7 +84,6 @@ pub enum Picture {
 #[derive(Clone)]
 pub struct Drawable(Ready, bool);
 
-
 fn render_image(b: Bitmap) -> Arc<RenderImage> {
     let buffer = image::RgbaImage::from_raw(b.width, b.height, b.bgra).expect("a bitmap's size matches its bytes");
     Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
@@ -210,7 +209,13 @@ impl Pictures {
             return out;
         }
         let now = self.clock.get();
-        let mut old: Vec<(u64, Key)> = self.entries.iter().filter(|(_, e)| matches!(e.slot, Slot::Ready(_))).map(|(k, e)| (e.drawn.load(Ordering::Relaxed), k.clone())).filter(|(d, _)| *d + 2 < now && *d < self.screen).collect();
+        let mut old: Vec<(u64, Key)> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| matches!(e.slot, Slot::Ready(_)))
+            .map(|(k, e)| (e.drawn.load(Ordering::Relaxed), k.clone()))
+            .filter(|(d, _)| *d + 2 < now && *d < self.screen)
+            .collect();
         old.sort_unstable_by_key(|(d, _)| *d);
         for (_, k) in old {
             if self.bytes <= BUDGET * 3 / 4 {

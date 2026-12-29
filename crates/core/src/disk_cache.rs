@@ -339,7 +339,15 @@ mod tests {
     #[test]
     fn clears_one_category_and_keeps_everything_that_is_yours() {
         let d = TempDir::new("cache");
-        for (f, b) in [("videos/a.mp4", 100), ("views/Players/o/1.json", 50), ("views/Missions/o/1.json", 40), ("settings.json", 5), ("accounts.json", 5), ("sign-in/a1b2c3.jar", 5), ("catalog/first-seen.json", 5)] {
+        for (f, b) in [
+            ("videos/a.mp4", 100),
+            ("views/Players/o/1.json", 50),
+            ("views/Missions/o/1.json", 40),
+            ("settings.json", 5),
+            ("accounts.json", 5),
+            ("sign-in/a1b2c3.jar", 5),
+            ("catalog/first-seen.json", 5),
+        ] {
             put(&d, f, b, 0);
         }
         let c = open(&d, 512);

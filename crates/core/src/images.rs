@@ -107,11 +107,9 @@ async fn load(file: PathBuf, http: Arc<dyn Http>, index: Arc<DiskCache>, url: &s
             let data = Arc::new(r.body);
             let copy = data.clone();
             // Saved behind the answer: a full disk must never cost the picture.
-            tokio::task::spawn_blocking(move || {
-                match files::write_atomic(&file, &copy) {
-                    Ok(()) => index.wrote(&file, copy.len() as u64),
-                    Err(e) => log::warn!("picture not saved: {e}"),
-                }
+            tokio::task::spawn_blocking(move || match files::write_atomic(&file, &copy) {
+                Ok(()) => index.wrote(&file, copy.len() as u64),
+                Err(e) => log::warn!("picture not saved: {e}"),
             });
             Ok(data)
         }

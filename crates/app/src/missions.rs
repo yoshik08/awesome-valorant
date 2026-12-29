@@ -65,24 +65,36 @@ impl Missions {
     fn reload(&mut self, cx: &mut Context<Self>) {
         let b = self.model.read(cx).backend.clone();
         let (first, owner) = (self.view.v.is_none(), self.owner.clone());
-        load::into(b, self, cx, |s| &mut s.view, move |b, show| async move {
-            if first && let (Some(who), Some(p)) = (owner, b.saved_view::<Progression>("Missions", "missions").await) {
-                show((who, p, true));
-            }
-            let (who, p) = b.progression.read().await?;
-            b.keep_view("Missions", "missions", who.clone(), p.clone()).await;
-            show((who, p, false));
-            Ok(())
-        });
+        load::into(
+            b,
+            self,
+            cx,
+            |s| &mut s.view,
+            move |b, show| async move {
+                if first && let (Some(who), Some(p)) = (owner, b.saved_view::<Progression>("Missions", "missions").await) {
+                    show((who, p, true));
+                }
+                let (who, p) = b.progression.read().await?;
+                b.keep_view("Missions", "missions", who.clone(), p.clone()).await;
+                show((who, p, false));
+                Ok(())
+            },
+        );
     }
 
     fn preview(&mut self, cx: &mut Context<Self>) {
         let b = self.model.read(cx).backend.clone();
         let Some(at) = sv_shared::spending::parse_date(&self.date.read(cx).value(), false, &ZONE) else { return b.toast(Level::Error, "Write the date like 2026-12-29") };
-        load::into(b, self, cx, |s| &mut s.future, move |b, show| async move {
-            show(b.progression.future(at + 12 * 3_600_000).await);
-            Ok(())
-        });
+        load::into(
+            b,
+            self,
+            cx,
+            |s| &mut s.future,
+            move |b, show| async move {
+                show(b.progression.future(at + 12 * 3_600_000).await);
+                Ok(())
+            },
+        );
     }
 
     fn activate(&mut self, contract: String, cx: &mut Context<Self>) {
@@ -111,7 +123,16 @@ impl Missions {
 
     #[cfg(feature = "shots")]
     pub fn summary(&self) -> String {
-        self.view.v.as_ref().map_or(format!("nothing, {:?}", self.view.err), |(_, p, saved)| format!("saved {saved}, {} weeklies, {} queued, {} contracts, pass {:?}, ticket {:?}", p.weeklies.len(), p.queued_weeklies.len(), p.agent_contracts.len(), p.battlepass.as_ref().map(|b| (b.level, b.max_level)), p.daily_ticket.as_ref().map(|t| &t.milestones)))
+        self.view.v.as_ref().map_or(format!("nothing, {:?}", self.view.err), |(_, p, saved)| {
+            format!(
+                "saved {saved}, {} weeklies, {} queued, {} contracts, pass {:?}, ticket {:?}",
+                p.weeklies.len(),
+                p.queued_weeklies.len(),
+                p.agent_contracts.len(),
+                p.battlepass.as_ref().map(|b| (b.level, b.max_level)),
+                p.daily_ticket.as_ref().map(|t| &t.milestones)
+            )
+        })
     }
     #[cfg(feature = "shots")]
     pub fn jump(&mut self, top: f32, cx: &mut Context<Self>) {
@@ -127,7 +148,12 @@ impl Missions {
             .px(px(20.0))
             .py(px(12.0))
             .child(dot(8.0, if m.complete { WIN } else { white(0.2) }))
-            .child(div().flex_1().min_w_0().child(div().truncate().t_sm().text_color(INK).child(m.title.clone())).child(div().mt(px(6.0)).max_w(px(360.0)).child(bar(m.progress as f64, m.target.max(1) as f64, 6.0, if m.complete { WIN } else { WHITE }))))
+            .child(div().flex_1().min_w_0().child(div().truncate().t_sm().text_color(INK).child(m.title.clone())).child(div().mt(px(6.0)).max_w(px(360.0)).child(bar(
+                m.progress as f64,
+                m.target.max(1) as f64,
+                6.0,
+                if m.complete { WIN } else { WHITE },
+            ))))
             .child(div().w(px(100.0)).text_right().t_sm().tabular().text_color(MUTED).child(format!("{}/{}", fmt_num(m.progress.min(m.target)), fmt_num(m.target))))
             .child(div().w(px(96.0)).text_right().t_sm().tabular().text_color(INK).child(format!("{} XP", fmt_num(m.xp))))
     }
@@ -146,7 +172,16 @@ impl Missions {
                 .rounded(px(16.0))
                 .bg(white(0.04))
                 .p(px(10.0))
-                .child(div().relative().flex().size(px(40.0)).flex_none().items_center().justify_center().map(|d| if i.icon.is_some() { d.children(picture) } else { d.child(icon("gift-duotone", 20.0, MUTED)) }))
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .size(px(40.0))
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .map(|d| if i.icon.is_some() { d.children(picture) } else { d.child(icon("gift-duotone", 20.0, MUTED)) }),
+                )
                 .child(div().min_w_0().child(label("Next reward")).child(div().truncate().t_sm().text_color(INK).child(i.name)))
         });
         panel()
@@ -160,20 +195,20 @@ impl Missions {
                     .justify_between()
                     .gap(px(12.0))
                     .child(div().min_w_0().child(label(title)).child(div().mt(px(4.0)).t_head(18.0).text_color(INK).child(c.name.clone())))
-                    .child(div().flex().items_end().child(div().t_num(24.0).text_color(INK).child(c.level.to_string())).child(div().mb(beside(24.0, 14.0, 20.0)).t_base().tabular().text_color(FAINT).child(format!("/{}", c.max_level)))),
+                    .child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .child(div().t_num(24.0).text_color(INK).child(c.level.to_string()))
+                            .child(div().mb(beside(24.0, 14.0, 20.0)).t_base().tabular().text_color(FAINT).child(format!("/{}", c.max_level))),
+                    ),
             )
             .child(div().mt(px(16.0)).child(bar(c.xp_into_level as f64, c.xp_for_next.max(1) as f64, 6.0, WHITE)))
-            .child(
-                div()
-                    .mt(px(6.0))
-                    .flex()
-                    .justify_between()
-                    .t_xs()
-                    .tabular()
-                    .text_color(MUTED)
-                    .child(format!("Tier {}", (c.level + 1).min(c.max_level)))
-                    .child(if c.xp_for_next > 0 { format!("{} XP to next", fmt_num((c.xp_for_next - c.xp_into_level).max(0))) } else { "Complete".into() }),
-            )
+            .child(div().mt(px(6.0)).flex().justify_between().t_xs().tabular().text_color(MUTED).child(format!("Tier {}", (c.level + 1).min(c.max_level))).child(if c.xp_for_next > 0 {
+                format!("{} XP to next", fmt_num((c.xp_for_next - c.xp_into_level).max(0)))
+            } else {
+                "Complete".into()
+            }))
             .children(reward)
     }
 }
@@ -191,10 +226,22 @@ impl Render for Missions {
         let mut head = page_head("Missions & passes", window);
         let mut right = div().flex().items_center().gap(px(16.0));
         if let Some((level, xp)) = v.as_ref().and_then(|v| Some((v.1.account_level?, v.1.account_xp.unwrap_or(0)))) {
-            right = right.child(div().text_right().child(label("Account level")).child(div().flex().items_end().gap(px(6.0)).child(div().t_num(20.0).text_color(INK).child(level.to_string())).child(div().mb(beside(20.0, 13.0, 18.0)).t_sm().tabular().text_color(MUTED).child(format!("· {} XP into level", fmt_num(xp))))));
+            right = right.child(
+                div().text_right().child(label("Account level")).child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap(px(6.0))
+                        .child(div().t_num(20.0).text_color(INK).child(level.to_string()))
+                        .child(div().mb(beside(20.0, 13.0, 18.0)).t_sm().tabular().text_color(MUTED).child(format!("· {} XP into level", fmt_num(xp)))),
+                ),
+            );
         }
         let again = me.clone();
-        head = head.child(right.child(btn("missions-refresh", if self.view.busy { "Reading…" } else { "Refresh" }).disabled(self.view.busy || !connected).on_click(move |_, cx| again.update(cx, |s, cx| s.reload(cx)))));
+        head =
+            head.child(right.child(
+                btn("missions-refresh", if self.view.busy { "Reading…" } else { "Refresh" }).disabled(self.view.busy || !connected).on_click(move |_, cx| again.update(cx, |s, cx| s.reload(cx))),
+            ));
         let mut body = div().child(head);
         if let Some(e) = &self.view.err {
             body = body.child(div().mb(px(16.0)).child(error_note(e.clone())));
@@ -237,7 +284,19 @@ impl Render for Missions {
             None if t.milestones.iter().all(|n| *n >= CHECKPOINT) => div().t_xs().text_color(WIN).child("Done for today"),
             None => div(),
         });
-        let row = |left: &Mission, right: String| line(div()).flex().items_center().justify_between().gap(px(12.0)).px(px(20.0)).py(px(10.0)).t_sm().text_color(INK).child(div().min_w_0().truncate().child(left.title.clone())).child(div().flex_none().t_xs().tabular().text_color(MUTED).child(right));
+        let row = |left: &Mission, right: String| {
+            line(div())
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .px(px(20.0))
+                .py(px(10.0))
+                .t_sm()
+                .text_color(INK)
+                .child(div().min_w_0().truncate().child(left.title.clone()))
+                .child(div().flex_none().t_xs().tabular().text_color(MUTED).child(right))
+        };
         let day = |t: Option<i64>| t.map_or("–".into(), when::day);
         let look = me.clone();
         let future = match &self.future.v {
@@ -266,10 +325,32 @@ impl Render for Missions {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(div().flex().items_center().gap(px(8.0)).child(div().truncate().t_base().semibold().text_color(INK).child(agent.map_or(c.name.clone(), |a| a.0))).when(c.active, |d| d.child(div().rounded_full().bg(alpha(WIN, 0.14)).px(px(8.0)).py(px(1.0)).t_2xs().semibold().text_color(WIN).child("Active"))))
-                            .child(div().mt(px(6.0)).flex().items_center().gap(px(8.0)).child(div().flex_1().child(bar(c.level as f64, c.max_level.max(1) as f64, 6.0, if c.active { WHITE } else { DEF }))).child(div().t_xs().tabular().text_color(MUTED).child(format!("{}/{}", c.level, c.max_level)))),
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(div().truncate().t_base().semibold().text_color(INK).child(agent.map_or(c.name.clone(), |a| a.0)))
+                                    .when(c.active, |d| d.child(div().rounded_full().bg(alpha(WIN, 0.14)).px(px(8.0)).py(px(1.0)).t_2xs().semibold().text_color(WIN).child("Active"))),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(6.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(div().flex_1().child(bar(c.level as f64, c.max_level.max(1) as f64, 6.0, if c.active { WHITE } else { DEF })))
+                                    .child(div().t_xs().tabular().text_color(MUTED).child(format!("{}/{}", c.level, c.max_level))),
+                            ),
                     )
-                    .when(!c.active, |d| d.child(btn(ElementId::Name(format!("activate-{id}").into()), if waiting { "Activating…" } else { "Activate" }).small().disabled(!connected || self.activating.is_some()).on_click(move |_, cx| on.update(cx, |s, cx| s.activate(id.clone(), cx))))),
+                    .when(!c.active, |d| {
+                        d.child(
+                            btn(ElementId::Name(format!("activate-{id}").into()), if waiting { "Activating…" } else { "Activate" })
+                                .small()
+                                .disabled(!connected || self.activating.is_some())
+                                .on_click(move |_, cx| on.update(cx, |s, cx| s.activate(id.clone(), cx))),
+                        )
+                    }),
             );
         }
         let odd = contracts.len() % 2 == 1;
@@ -293,31 +374,47 @@ impl Render for Missions {
                         .flex()
                         .items_start()
                         .gap(px(20.0))
-                        .child(panel().flex_1().min_w_0().child(title("Queued weeklies (unlock later)")).map(|d| if p.queued_weeklies.is_empty() { d.child(quiet("Nothing queued.")) } else { d.children(p.queued_weeklies.iter().map(|m| row(m, format!("{} · {} XP", day(m.activation), fmt_num(m.xp))))) }))
+                        .child(panel().flex_1().min_w_0().child(title("Queued weeklies (unlock later)")).map(|d| {
+                            if p.queued_weeklies.is_empty() {
+                                d.child(quiet("Nothing queued."))
+                            } else {
+                                d.children(p.queued_weeklies.iter().map(|m| row(m, format!("{} · {} XP", day(m.activation), fmt_num(m.xp)))))
+                            }
+                        }))
                         .child(
                             panel()
                                 .flex_1()
                                 .min_w_0()
                                 .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .px(px(20.0))
-                                        .py(px(6.0))
-                                        .child(label("Future weeklies"))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .gap(px(8.0))
-                                                .child(div().flex().w(px(120.0)).h(px(32.0)).items_center().rounded_full().bg(white(0.08)).px(px(12.0)).child(Input::new(&self.date).text_size(px(13.0)).px_0().appearance(false)))
-                                                .child(btn("preview-week", "Preview").small().on_click(move |_, cx| look.update(cx, |s, cx| s.preview(cx)))),
-                                        ),
+                                    div().flex().items_center().justify_between().px(px(20.0)).py(px(6.0)).child(label("Future weeklies")).child(
+                                        div()
+                                            .flex()
+                                            .gap(px(8.0))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .w(px(120.0))
+                                                    .h(px(32.0))
+                                                    .items_center()
+                                                    .rounded_full()
+                                                    .bg(white(0.08))
+                                                    .px(px(12.0))
+                                                    .child(Input::new(&self.date).text_size(px(13.0)).px_0().appearance(false)),
+                                            )
+                                            .child(btn("preview-week", "Preview").small().on_click(move |_, cx| look.update(cx, |s, cx| s.preview(cx)))),
+                                    ),
                                 )
                                 .child(future),
                         ),
                 )
-                .when(!contracts.is_empty(), |d| d.child(panel().overflow_hidden().child(title("Agent contracts")).child(div().flex().flex_wrap().gap(px(1.0)).border_t_1().border_color(white(0.06)).bg(white(0.06)).children(contracts).when(odd, |d| d.child(div().flex_1().bg(SURFACE)))))),
+                .when(!contracts.is_empty(), |d| {
+                    d.child(
+                        panel()
+                            .overflow_hidden()
+                            .child(title("Agent contracts"))
+                            .child(div().flex().flex_wrap().gap(px(1.0)).border_t_1().border_color(white(0.06)).bg(white(0.06)).children(contracts).when(odd, |d| d.child(div().flex_1().bg(SURFACE)))),
+                    )
+                }),
         );
         page("missions", &self.scroll, |s: &mut Self| &mut s.scroll, 1180.0, body, window, cx)
     }

@@ -578,7 +578,14 @@ pub fn build_squad(matches: &[WindowMatch], my_tier: f64, my_est: Option<f64>, p
     out.sort_by(|a, b| b.eligible.cmp(&a.eligible).then(if a.eligible && b.eligible { b.drain.total_cmp(&a.drain) } else { std::cmp::Ordering::Equal }).then(b.games.cmp(&a.games)));
     let ranked = out.iter().filter(|r| r.eligible).count();
     for r in &mut out[..ranked] {
-        r.verdict = if r.drain >= 10.0 { "costs you RR" } else if r.drain <= -10.0 { "helps you" } else { "neutral" }.into();
+        r.verdict = if r.drain >= 10.0 {
+            "costs you RR"
+        } else if r.drain <= -10.0 {
+            "helps you"
+        } else {
+            "neutral"
+        }
+        .into();
     }
     if let Some(r) = out[..ranked].first_mut().filter(|r| r.drain >= 25.0 && r.games >= 5) {
         r.verdict = "biggest drain".into();

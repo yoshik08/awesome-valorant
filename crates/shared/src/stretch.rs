@@ -30,7 +30,16 @@ pub const SECTION: &str = "[/Script/ShooterGame.ShooterGameUserSettings]";
 /// All of these were seen in a real GameUserSettings.ini. Mode 1 is Windowed Fullscreen, which the overlay needs.
 pub fn keys(r: Res) -> Vec<(&'static str, String)> {
     let (w, h) = (r.w.to_string(), r.h.to_string());
-    let size = [("ResolutionSizeX", &w), ("ResolutionSizeY", &h), ("LastUserConfirmedResolutionSizeX", &w), ("LastUserConfirmedResolutionSizeY", &h), ("DesiredScreenWidth", &w), ("DesiredScreenHeight", &h), ("LastUserConfirmedDesiredScreenWidth", &w), ("LastUserConfirmedDesiredScreenHeight", &h)];
+    let size = [
+        ("ResolutionSizeX", &w),
+        ("ResolutionSizeY", &h),
+        ("LastUserConfirmedResolutionSizeX", &w),
+        ("LastUserConfirmedResolutionSizeY", &h),
+        ("DesiredScreenWidth", &w),
+        ("DesiredScreenHeight", &h),
+        ("LastUserConfirmedDesiredScreenWidth", &w),
+        ("LastUserConfirmedDesiredScreenHeight", &h),
+    ];
     let mut l: Vec<_> = size.into_iter().map(|(k, v)| (k, v.clone())).collect();
     l.extend(["bShouldLetterbox", "bLastConfirmedShouldLetterbox"].map(|k| (k, "False".to_owned())));
     l.extend(["FullscreenMode", "LastConfirmedFullscreenMode", "PreferredFullscreenMode"].map(|k| (k, "1".to_owned())));
@@ -126,15 +135,22 @@ pub struct State {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    Enable { game: bool },
+    Enable {
+        game: bool,
+    },
     Disable,
     GameStart,
     GameExit,
     FocusLost,
     FocusGained,
     /// The app started; the desktop may still be stretched from a crash.
-    Startup { stretched: bool, game: bool },
-    Changed { game: bool },
+    Startup {
+        stretched: bool,
+        game: bool,
+    },
+    Changed {
+        game: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -5,8 +5,8 @@ use crate::modal::{self, Frame};
 use crate::pictures::Look;
 use crate::shell::{OpenSkin, Shell, SkinContext};
 use crate::theme::white;
-use crate::thumb::{previewed, thumb, tint_of};
 use crate::theme::*;
+use crate::thumb::{previewed, thumb, tint_of};
 use crate::ui::*;
 use crate::when;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -35,7 +35,13 @@ fn long_day(date: &str) -> String {
 
 fn vp(n: Option<i64>, size: f32) -> Div {
     match n.filter(|n| *n > 0) {
-        Some(n) => div().flex().items_end().gap(px(4.0)).whitespace_nowrap().child(div().t_num(size).text_color(INK).child(fmt_num(n))).child(div().mb(beside(size, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child("VP")),
+        Some(n) => div()
+            .flex()
+            .items_end()
+            .gap(px(4.0))
+            .whitespace_nowrap()
+            .child(div().t_num(size).text_color(INK).child(fmt_num(n)))
+            .child(div().mb(beside(size, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child("VP")),
         None => div().t_sm().text_color(FAINT).child("–"),
     }
 }
@@ -68,7 +74,21 @@ impl Past {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Find a skin"));
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify())];
         let date = shop_date_at(model.read(cx).backend.time.wall_ms());
-        Self { model, shell, made: None, extras: HashMap::new(), days: Arc::default(), account: None, date, search, grid: cx.focus_handle().tab_stop(true), calendar: false, width: 0.0, seen: (0.0, 0.0), _subs: subs }
+        Self {
+            model,
+            shell,
+            made: None,
+            extras: HashMap::new(),
+            days: Arc::default(),
+            account: None,
+            date,
+            search,
+            grid: cx.focus_handle().tab_stop(true),
+            calendar: false,
+            width: 0.0,
+            seen: (0.0, 0.0),
+            _subs: subs,
+        }
     }
 
     fn refresh(&mut self, cx: &App) {
@@ -128,7 +148,14 @@ impl Past {
                 div()
                     .min_w_0()
                     .flex_1()
-                    .child(div().flex().items_center().gap(px(8.0)).child(div().min_w_0().truncate().t_title(20.0).text_color(INK).child(name.clone())).when(here, |d| d.child(div().flex_none().rounded_full().bg(alpha(WIN, 0.14)).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(WIN).child("In the store"))))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(div().min_w_0().truncate().t_title(20.0).text_color(INK).child(name.clone()))
+                            .when(here, |d| d.child(div().flex_none().rounded_full().bg(alpha(WIN, 0.14)).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(WIN).child("In the store"))),
+                    )
                     .child(div().mt(px(4.0)).t_sm().text_color(MUTED).child(when)),
             )
             .child(
@@ -176,7 +203,10 @@ impl Past {
             });
         }
         let short = (columns - b.items.len() % columns) % columns;
-        panel().overflow_hidden().child(head).child(div().flex().flex_wrap().gap(px(1.0)).border_t_1().border_color(white(0.07)).bg(white(0.07)).children(cells).when(short > 0, |d| d.child(div().flex_1().bg(SURFACE))))
+        panel()
+            .overflow_hidden()
+            .child(head)
+            .child(div().flex().flex_wrap().gap(px(1.0)).border_t_1().border_color(white(0.07)).bg(white(0.07)).children(cells).when(short > 0, |d| d.child(div().flex_1().bg(SURFACE))))
     }
 
     fn bundles(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -290,12 +320,30 @@ impl Past {
             .items_center()
             .gap(px(12.0))
             .when(ids.len() > 1, |d| {
-                d.child(segmented("calendar-account", labels, picked, move |i, _, cx| choose.update(cx, |s, cx| {
-                    s.account = ids.get(i).cloned();
-                    cx.notify();
-                })).small())
+                d.child(
+                    segmented("calendar-account", labels, picked, move |i, _, cx| {
+                        choose.update(cx, |s, cx| {
+                            s.account = ids.get(i).cloned();
+                            cx.notify();
+                        })
+                    })
+                    .small(),
+                )
             })
-            .child(div().ml_auto().flex().h(px(36.0)).w(px(240.0)).items_center().gap(px(8.0)).rounded_full().bg(white(0.08)).px(px(14.0)).child(icon("magnifying-glass-regular", 14.0, FAINT)).child(Input::new(&self.search).text_size(px(13.0)).px_0().appearance(false)));
+            .child(
+                div()
+                    .ml_auto()
+                    .flex()
+                    .h(px(36.0))
+                    .w(px(240.0))
+                    .items_center()
+                    .gap(px(8.0))
+                    .rounded_full()
+                    .bg(white(0.08))
+                    .px(px(14.0))
+                    .child(icon("magnifying-glass-regular", 14.0, FAINT))
+                    .child(Input::new(&self.search).text_size(px(13.0)).px_0().appearance(false)),
+            );
         let chips: Vec<_> = found
             .iter()
             .enumerate()
@@ -326,7 +374,17 @@ impl Past {
             ("Highest-value day", numbers.best.as_ref().map_or("–".into(), |(d, n)| format!("{} · {} VP", short_day(d), fmt_num(*n)))),
             ("Watchlist days", numbers.watch_days.to_string()),
         ]
-        .map(|(k, v)| div().flex_1().min_w_0().rounded(px(16.0)).bg(white(0.04)).px(px(16.0)).py(px(12.0)).child(div().t_xs().text_color(FAINT).child(k)).child(div().mt(px(4.0)).truncate().t_sm().medium().text_color(INK).child(v)));
+        .map(|(k, v)| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .rounded(px(16.0))
+                .bg(white(0.04))
+                .px(px(16.0))
+                .py(px(12.0))
+                .child(div().t_xs().text_color(FAINT).child(k))
+                .child(div().mt(px(4.0)).truncate().t_sm().medium().text_color(INK).child(v))
+        });
 
         let (y, month, _) = parts(&self.date);
         let lead = weekday(&iso(y, month, 1));
@@ -353,7 +411,14 @@ impl Past {
                 .justify_between()
                 .px(px(2.0))
                 .child(div().t_xs().tabular().when(now, |d| d.semibold()).text_color(if now { INK } else { MUTED }).child(d.to_string()))
-                .child(div().flex().items_center().gap(px(4.0)).when(day.is_some_and(ShopDay::has_night), |d| d.child(icon("sparkle-fill", 11.0, DEF))).when(star, |d| d.child(icon("star-fill", 11.0, WARN))));
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .when(day.is_some_and(ShopDay::has_night), |d| d.child(icon("sparkle-fill", 11.0, DEF)))
+                        .when(star, |d| d.child(icon("star-fill", 11.0, WARN))),
+                );
             let body = match day {
                 None => div().flex().flex_1().items_center().justify_center().text_color(alpha(FAINT, 0.5)).child("–"),
                 Some(day) => {
@@ -362,10 +427,20 @@ impl Past {
                         let s = skin(&i.level_id);
                         four.push(thumb(None, s, None, tint_of(&c, s, 0.2), small, 6.0, window, cx));
                     }
-                    div().child(div().mt(px(4.0)).flex().flex_wrap().gap(px(4.0)).children(four)).child(div().mt(px(4.0)).px(px(2.0)).t_2xs().tabular().text_color(MUTED).child(format!("{} VP", fmt_num(day.total()))))
+                    div()
+                        .child(div().mt(px(4.0)).flex().flex_wrap().gap(px(4.0)).children(four))
+                        .child(div().mt(px(4.0)).px(px(2.0)).t_2xs().tabular().text_color(MUTED).child(format!("{} VP", fmt_num(day.total()))))
                 }
             };
-            let border = if hit { alpha(DEF, 0.7) } else if focused && date == self.date { white(0.7) } else if now { white(0.5) } else { CLEAR };
+            let border = if hit {
+                alpha(DEF, 0.7)
+            } else if focused && date == self.date {
+                white(0.7)
+            } else if now {
+                white(0.5)
+            } else {
+                CLEAR
+            };
             let (known, open) = (day.is_some(), me.clone());
             cells.push(
                 div()
@@ -379,7 +454,13 @@ impl Past {
                     .p(px(5.0))
                     .border_1()
                     .border_color(border)
-                    .bg(white(if hit { 0.1 } else if known { 0.04 } else { 0.015 }))
+                    .bg(white(if hit {
+                        0.1
+                    } else if known {
+                        0.04
+                    } else {
+                        0.015
+                    }))
                     .when(!hits.is_empty() && !hit, |d| d.opacity(0.35))
                     .when(known, |d| d.hover(|s| s.bg(white(0.08))))
                     .child(head)
@@ -395,13 +476,15 @@ impl Past {
         let month_panel = panel()
             .p(px(20.0))
             .child(
-                div()
-                    .mb(px(16.0))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().t_head(18.0).text_color(INK).child(format!("{} {y}", MONTHS[(month - 1).clamp(0, 11) as usize])))
-                    .child(div().flex().items_center().gap(px(6.0)).child(turn("month-back", "caret-left-bold", "Previous month", -1)).child(btn("today", "Today").small().on_click(move |_, cx| back.update(cx, |s, cx| s.turn_to(today.clone(), cx)))).child(turn("month-next", "caret-right-bold", "Next month", 1))),
+                div().mb(px(16.0)).flex().items_center().justify_between().child(div().t_head(18.0).text_color(INK).child(format!("{} {y}", MONTHS[(month - 1).clamp(0, 11) as usize]))).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(turn("month-back", "caret-left-bold", "Previous month", -1))
+                        .child(btn("today", "Today").small().on_click(move |_, cx| back.update(cx, |s, cx| s.turn_to(today.clone(), cx))))
+                        .child(turn("month-next", "caret-right-bold", "Next month", 1)),
+                ),
             )
             .child(div().mb(px(6.0)).flex().gap(px(GAP)).children(WEEK.map(|d| div().w(px(w)).text_center().t_2xs().text_color(FAINT).child(&d[..3]))))
             .child(div().id("calendar").track_focus(&self.grid).on_key_down(cx.listener(Self::on_key)).flex().flex_wrap().gap(px(GAP)).children(cells))
@@ -456,37 +539,49 @@ impl Render for DaySheet {
             let size = (114.0, 64.0);
             let picture = thumb(skin.map(|_| &id), skin, None, tint_of(&c, skin, 0.14), size, 6.0, window, cx);
             let mine = owned.as_ref().map(|o| o.sets.levels.contains(&i.level_id));
-            let d = div()
-                .id(id.clone())
-                .flex()
-                .items_center()
-                .gap(px(16.0))
-                .rounded(px(16.0))
-                .p(px(8.0))
-                .child(picture)
-                .child(
-                    div().min_w_0().flex_1().child(div().truncate().t_base().text_color(INK).child(skin.map_or("Unknown skin".into(), |s| s.name.clone()))).children(mine.map(|yes| {
+            let d =
+                div()
+                    .id(id.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(16.0))
+                    .rounded(px(16.0))
+                    .p(px(8.0))
+                    .child(picture)
+                    .child(div().min_w_0().flex_1().child(div().truncate().t_base().text_color(INK).child(skin.map_or("Unknown skin".into(), |s| s.name.clone()))).children(mine.map(|yes| {
                         let d = div().mt(px(2.0)).flex().items_center().gap(px(4.0)).t_xs();
                         if yes { d.text_color(WIN).child(icon("check-bold", 12.0, WIN)).child("You own it") } else { d.text_color(FAINT).child("Not owned") }
-                    })),
-                )
-                .child(
-                    div().flex().flex_col().items_end().child(vp(Some(i.vp), 15.0)).children(i.base_vp.filter(|_| night).map(|b| div().flex().gap(px(4.0)).t_xs().tabular().text_color(FAINT).child(div().line_through().child(fmt_num(b))).child(format!("· −{}%", i.discount_percent.unwrap_or(0))))),
-                );
+                    })))
+                    .child(div().flex().flex_col().items_end().child(vp(Some(i.vp), 15.0)).children(i.base_vp.filter(|_| night).map(|b| {
+                        div().flex().gap(px(4.0)).t_xs().tabular().text_color(FAINT).child(div().line_through().child(fmt_num(b))).child(format!("· −{}%", i.discount_percent.unwrap_or(0)))
+                    })));
             let Some(s) = skin else { return d };
             let (shell, skin_id) = (self.shell.clone(), s.id.clone());
-            let ctx = SkinContext { price: Some(i.vp).filter(|p| *p > 0), base_price: i.base_vp, discount: i.discount_percent, source: Some(format!("{} · {}", if night { "Night Market" } else { "Daily Store" }, short_day(&self.day.date)).into()), past: true, start: None };
-            previewed(d, id, skin, size, window).hover(|s| s.bg(white(0.04))).on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_skin(OpenSkin { skin: skin_id.clone(), ctx: ctx.clone() }, w, cx)))
+            let ctx = SkinContext {
+                price: Some(i.vp).filter(|p| *p > 0),
+                base_price: i.base_vp,
+                discount: i.discount_percent,
+                source: Some(format!("{} · {}", if night { "Night Market" } else { "Daily Store" }, short_day(&self.day.date)).into()),
+                past: true,
+                start: None,
+            };
+            previewed(d, id, skin, size, window)
+                .hover(|s| s.bg(white(0.04)))
+                .on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_skin(OpenSkin { skin: skin_id.clone(), ctx: ctx.clone() }, w, cx)))
         };
         let day = self.day.clone();
         let daily: Vec<_> = day.daily.iter().enumerate().map(|(n, i)| row(i, n, false, cx)).collect();
         let night: Vec<_> = day.night.iter().flatten().enumerate().map(|(n, i)| row(i, n, true, cx)).collect();
-        let sub = div().flex().gap(px(4.0)).child(format!("{} · daily total", day.label.as_deref().unwrap_or("Account"))).child(div().tabular().text_color(INK).child(format!("{} VP", fmt_num(day.total()))));
-        let body = div()
-            .p(px(24.0))
-            .child(modal::title(long_day(&day.date), sub, self.shell.clone()).mb(px(16.0)))
-            .child(div().flex().flex_col().gap(px(4.0)).children(daily))
-            .when(!night.is_empty(), |d| d.child(div().mt(px(20.0)).mb(px(8.0)).flex().items_center().gap(px(8.0)).child(icon("sparkle-fill", 15.0, DEF)).child(div().t_head(15.0).text_color(INK).child("Night Market"))).child(div().flex().flex_col().gap(px(4.0)).children(night)));
+        let sub = div()
+            .flex()
+            .gap(px(4.0))
+            .child(format!("{} · daily total", day.label.as_deref().unwrap_or("Account")))
+            .child(div().tabular().text_color(INK).child(format!("{} VP", fmt_num(day.total()))));
+        let body =
+            div().p(px(24.0)).child(modal::title(long_day(&day.date), sub, self.shell.clone()).mb(px(16.0))).child(div().flex().flex_col().gap(px(4.0)).children(daily)).when(!night.is_empty(), |d| {
+                d.child(div().mt(px(20.0)).mb(px(8.0)).flex().items_center().gap(px(8.0)).child(icon("sparkle-fill", 15.0, DEF)).child(div().t_head(15.0).text_color(INK).child("Night Market")))
+                    .child(div().flex().flex_col().gap(px(4.0)).children(night))
+            });
         Frame { id: "day-sheet", focus: self.focus.clone(), since: self.since, width: 620.0, shell: self.shell.clone() }.show(body, |_, _, _| {}, window, cx)
     }
 }

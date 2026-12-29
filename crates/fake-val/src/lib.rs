@@ -209,7 +209,10 @@ fn route(state: &Mutex<State>, method: &str, target: &str, body: &Value, secret:
             let a = s.accounts.entry(puuid).or_default();
             a.key = Some(names);
             a.uploads += 1;
-            (200, json!({ "ok": true, "kept": "desktop", "keyValidUntil": "2027-01-28", "server": { "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64 - 3_600_000), "outcome": "ok", "detail": "fake" } }))
+            (
+                200,
+                json!({ "ok": true, "kept": "desktop", "keyValidUntil": "2027-01-28", "server": { "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64 - 3_600_000), "outcome": "ok", "detail": "fake" } }),
+            )
         }
         ("POST", "/api/snapshot") => {
             let snap = &body["snapshot"];

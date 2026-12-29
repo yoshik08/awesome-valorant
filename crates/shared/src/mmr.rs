@@ -338,7 +338,14 @@ fn tag(r: &Row, w: &Side, l: &Side) -> String {
     if d.abs() >= 2.0 {
         return format!("{} vs your average {}", plus(d), if rr > 0.0 { "win" } else { "loss" });
     }
-    if rr > 0.0 { "a normal win" } else if rr < 0.0 { "a normal loss" } else { "no RR change" }.into()
+    if rr > 0.0 {
+        "a normal win"
+    } else if rr < 0.0 {
+        "a normal loss"
+    } else {
+        "no RR change"
+    }
+    .into()
 }
 
 pub fn estimate(input: &Input) -> Estimate {
@@ -399,7 +406,10 @@ fn core(input: &Input, updates: &[Update], (tier, rr): (i64, i64), full: bool) -
 
     let premade_mmr: HashMap<String, f64> = input.premades.iter().filter(|p| p.1.status == PremadeStatus::Ready).filter_map(|(p, i)| Some((p.clone(), i.est_mmr?))).collect();
     let signal: Vec<(&str, f64, Stack)> = if input.team.is_some() {
-        usable.iter().filter_map(|r| Some((r.u.match_id.as_str(), team_lobby_value(team_of(r), r.f.and_then(|f| lobby_average(&f.other_tiers)), &premade_mmr)?, team_of(r).and_then(|t| t.stack)))).collect()
+        usable
+            .iter()
+            .filter_map(|r| Some((r.u.match_id.as_str(), team_lobby_value(team_of(r), r.f.and_then(|f| lobby_average(&f.other_tiers)), &premade_mmr)?, team_of(r).and_then(|t| t.stack))))
+            .collect()
     } else {
         Vec::new()
     };
@@ -498,7 +508,16 @@ fn core(input: &Input, updates: &[Update], (tier, rr): (i64, i64), full: bool) -
         let window: Vec<WindowMatch> = rows
             .iter()
             .filter(|r| r.out.is_none_or(|o| matches!(o, "draw" | "5-stack")))
-            .map(|r| WindowMatch { id: r.u.match_id.clone(), start: r.u.start_time, rr: r.u.rr_earned as f64, result: r.result(), stack: stack_of(r), team: team_of(r).cloned(), map: r.f.and_then(|f| f.map.clone()), score: r.f.and_then(|f| f.score.clone()) })
+            .map(|r| WindowMatch {
+                id: r.u.match_id.clone(),
+                start: r.u.start_time,
+                rr: r.u.rr_earned as f64,
+                result: r.result(),
+                stack: stack_of(r),
+                team: team_of(r).cloned(),
+                map: r.f.and_then(|f| f.map.clone()),
+                score: r.f.and_then(|f| f.score.clone()),
+            })
             .collect();
         let lobbies = |f: fn(Stack) -> bool| some_mean(&usable.iter().filter(|r| f(stack_of(r))).filter_map(|r| lobby_average(&r.f?.other_tiers)).collect::<Vec<_>>()).map(r1);
         let (squad, randoms) = build_squad(&window, my_tier as f64, Some(e.est_tier_decimal).filter(|e| *e != 0.0), &input.premades);
@@ -544,7 +563,15 @@ pub fn with_performance(mut e: Estimate, lines: &[PlayerMatch]) -> Estimate {
             if high { " (counts less at Immortal and up)" } else { "" }
         )
     };
-    let performance = Performance { matches: lines.len(), swing, trs: round(lines.iter().map(|l| l.trs).sum::<f64>() / lines.len() as f64), offset, base_tier_decimal: e.est_tier_decimal, base_rank_gap: e.rank_gap, note };
+    let performance = Performance {
+        matches: lines.len(),
+        swing,
+        trs: round(lines.iter().map(|l| l.trs).sum::<f64>() / lines.len() as f64),
+        offset,
+        base_tier_decimal: e.est_tier_decimal,
+        base_rank_gap: e.rank_gap,
+        note,
+    };
     e.set(e.est_tier_decimal + offset);
     e.performance = Some(performance);
     e

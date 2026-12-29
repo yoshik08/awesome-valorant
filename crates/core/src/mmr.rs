@@ -268,7 +268,13 @@ impl CareerService {
             let updates = files::read_json::<StoredUpdates>(&updates.join(safe(&who) + ".json")).ok().unwrap_or_default().updates;
             let mut w = files::read_json::<Warehouse>(&file).ok().filter(|w| w.version == 1 && w.puuid == who).unwrap_or_default();
             let known: HashSet<&str> = w.rows.iter().map(|r| r.match_id.as_str()).chain(w.checked.iter().map(String::as_str)).collect();
-            let new: Vec<String> = std::fs::read_dir(&matches).into_iter().flatten().flatten().filter_map(|f| f.file_name().to_string_lossy().strip_suffix(".v2.json").map(str::to_owned)).filter(|id| !known.contains(id.as_str())).collect();
+            let new: Vec<String> = std::fs::read_dir(&matches)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|f| f.file_name().to_string_lossy().strip_suffix(".v2.json").map(str::to_owned))
+                .filter(|id| !known.contains(id.as_str()))
+                .collect();
             let changed = !new.is_empty();
             for id in new {
                 // An unreadable file is tried again next time.
@@ -335,6 +341,7 @@ impl CareerService {
         if csv {
             return Ok(to_csv(&rows, |m| content.map(m).map(|m| m.name), |a| content.agent(&serde_json::Value::String(a.into())).map(|a| a.0)));
         }
-        serde_json::to_string_pretty(&serde_json::json!({ "app": "Awesome Valorant", "kind": "lifetime-history", "exportedAt": self.time.wall_ms(), "puuid": me, "rows": rows })).map_err(|e| e.to_string())
+        serde_json::to_string_pretty(&serde_json::json!({ "app": "Awesome Valorant", "kind": "lifetime-history", "exportedAt": self.time.wall_ms(), "puuid": me, "rows": rows }))
+            .map_err(|e| e.to_string())
     }
 }

@@ -192,7 +192,18 @@ pub fn is_running(sc: &str) -> bool {
 
 pub const PRESET_SECTION: &str = "[ScalabilityGroups]";
 /// 0 = Low or off. Seen in a real file. Resolution, stretch and Reflex are other keys and never touched.
-pub const PRESET: [&str; 10] = ["sg.ViewDistanceQuality", "sg.AntiAliasingQuality", "sg.ShadowQuality", "sg.GlobalIlluminationQuality", "sg.ReflectionQuality", "sg.PostProcessQuality", "sg.TextureQuality", "sg.EffectsQuality", "sg.FoliageQuality", "sg.ShadingQuality"];
+pub const PRESET: [&str; 10] = [
+    "sg.ViewDistanceQuality",
+    "sg.AntiAliasingQuality",
+    "sg.ShadowQuality",
+    "sg.GlobalIlluminationQuality",
+    "sg.ReflectionQuality",
+    "sg.PostProcessQuality",
+    "sg.TextureQuality",
+    "sg.EffectsQuality",
+    "sg.FoliageQuality",
+    "sg.ShadingQuality",
+];
 
 /// Valorant's program, from the Riot Client's product settings.
 pub fn exe_from_yaml(text: &str) -> Option<String> {
@@ -216,7 +227,10 @@ mod tests {
         let plans = schemes("Power Scheme GUID: 381B4222-f694-41f0-9685-ff5bb260df2e  (Balanced) *\r\nnothing\r\nPower Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
         assert_eq!(plans, [("381b4222-f694-41f0-9685-ff5bb260df2e".into(), "Balanced".into()), (HIGH.into(), String::new())]);
         assert!(is_running("        STATE              : 4  RUNNING \r\n") && !is_running("        STATE              : 1  STOPPED"));
-        assert_eq!(exe_from_yaml("a: 1\nproduct_install_full_path: \"D:/Riot Games/VALORANT/live\"\n").as_deref(), Some(r"D:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe"));
+        assert_eq!(
+            exe_from_yaml("a: 1\nproduct_install_full_path: \"D:/Riot Games/VALORANT/live\"\n").as_deref(),
+            Some(r"D:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe")
+        );
         assert_eq!(exe_from_yaml("nothing"), None);
     }
 

@@ -145,12 +145,33 @@ fn run(url: String, folder: PathBuf, visible: bool) -> Result<Option<SignedIn>, 
     let hwnd = unsafe {
         let instance = GetModuleHandleW(None).map_err(fail)?.into();
         let class = w!("AwesomeValorantSignIn");
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: class, hbrBackground: HBRUSH((COLOR_WINDOWFRAME.0 + 1) as usize as *mut _), hCursor: LoadCursorW(None, IDC_ARROW).map_err(fail)?, ..Default::default() });
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(window_proc),
+            hInstance: instance,
+            lpszClassName: class,
+            hbrBackground: HBRUSH((COLOR_WINDOWFRAME.0 + 1) as usize as *mut _),
+            hCursor: LoadCursorW(None, IDC_ARROW).map_err(fail)?,
+            ..Default::default()
+        });
         let scale = GetDpiForSystem() as i32;
         let (w, h) = (480 * scale / 96, 760 * scale / 96);
         // Checks run off-screen and never take focus.
         let (x, y) = if visible { ((GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2) } else { (-20_000, 0) };
-        CreateWindowExW(if visible { WINDOW_EX_STYLE(0) } else { WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW }, class, w!("Sign in with Riot · tick “Stay signed in”"), WS_OVERLAPPEDWINDOW, x, y, w, h, None, None, Some(instance), None).map_err(fail)?
+        CreateWindowExW(
+            if visible { WINDOW_EX_STYLE(0) } else { WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW },
+            class,
+            w!("Sign in with Riot · tick “Stay signed in”"),
+            WS_OVERLAPPEDWINDOW,
+            x,
+            y,
+            w,
+            h,
+            None,
+            None,
+            Some(instance),
+            None,
+        )
+        .map_err(fail)?
     };
     let redirect: Rc<RefCell<Option<AuthRedirect>>> = Rc::default();
     let mut context = WebContext::new(Some(folder));

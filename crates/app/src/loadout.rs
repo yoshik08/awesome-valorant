@@ -98,7 +98,25 @@ impl LoadoutScreen {
             }),
         ];
         let presets = model.read(cx).backend.loadout.presets().unwrap_or_default();
-        Self { model, shell, server: Load::default(), draft: None, owner: None, weapon: None, held: HashMap::new(), gun_pictures: RefCell::default(), message: None, hide: Task::ready(()), busy: false, presets, name, menu: None, scroll: Scroller::default(), side: Scroller::default(), _subs: subs }
+        Self {
+            model,
+            shell,
+            server: Load::default(),
+            draft: None,
+            owner: None,
+            weapon: None,
+            held: HashMap::new(),
+            gun_pictures: RefCell::default(),
+            message: None,
+            hide: Task::ready(()),
+            busy: false,
+            presets,
+            name,
+            menu: None,
+            scroll: Scroller::default(),
+            side: Scroller::default(),
+            _subs: subs,
+        }
     }
 
     /// The screen was opened, or the account changed.
@@ -307,7 +325,15 @@ impl LoadoutScreen {
         let from = d.put_buddy(weapon, id, &level, &copies);
         if let Some(name) = from.and_then(|f| c.weapons.iter().find(|w| w.id == f)).map(|w| w.name.clone()) {
             let n = copies.len();
-            self.say(true, format!("Buddy moved from your {name}. You own {}, so it fits {} at a time.", if n == 1 { "one copy".into() } else { format!("{n} copies") }, if n == 1 { "one weapon".into() } else { format!("{n} weapons") }), cx);
+            self.say(
+                true,
+                format!(
+                    "Buddy moved from your {name}. You own {}, so it fits {} at a time.",
+                    if n == 1 { "one copy".into() } else { format!("{n} copies") },
+                    if n == 1 { "one weapon".into() } else { format!("{n} weapons") }
+                ),
+                cx,
+            );
         }
         cx.notify();
     }
@@ -357,7 +383,9 @@ impl LoadoutScreen {
             .child(picture.absolute().left(px(16.0)).top(px(12.0)))
             .children(clip)
             .children(s.map(|s| preview::watcher(card(&id, s, (tw, th), window))))
-            .when(playing, |d| d.child(div().absolute().left_0().right_0().bottom_0().h(px(64.0)).bg(linear_gradient(0.0, linear_color_stop(alpha(BLACK, 0.75), 0.0), linear_color_stop(alpha(BLACK, 0.0), 1.0)))))
+            .when(playing, |d| {
+                d.child(div().absolute().left_0().right_0().bottom_0().h(px(64.0)).bg(linear_gradient(0.0, linear_color_stop(alpha(BLACK, 0.75), 0.0), linear_color_stop(alpha(BLACK, 0.0), 1.0))))
+            })
             .child(
                 div()
                     .absolute()
@@ -376,7 +404,17 @@ impl LoadoutScreen {
             }))
     }
 
-    fn select(&self, id: &'static str, which: Menu, shown: String, options: Vec<(String, String)>, now: &str, pick: fn(&mut Self, &Menu, &str, &mut Context<Self>), window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn select(
+        &self,
+        id: &'static str,
+        which: Menu,
+        shown: String,
+        options: Vec<(String, String)>,
+        now: &str,
+        pick: fn(&mut Self, &Menu, &str, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let me = cx.entity();
         let open = self.menu.as_ref().filter(|m| m.0 == which).map(|m| m.1);
         let options = if open.is_none() {
@@ -386,24 +424,35 @@ impl LoadoutScreen {
                 .into_iter()
                 .map(|(key, name)| {
                     let (me, which, on) = (me.clone(), which.clone(), key == now);
-                    (name.into(), None, on, click(move |_, cx| me.update(cx, |s, cx| {
-                        s.menu = None;
-                        pick(s, &which, &key, cx);
-                        cx.notify();
-                    })))
+                    (
+                        name.into(),
+                        None,
+                        on,
+                        click(move |_, cx| {
+                            me.update(cx, |s, cx| {
+                                s.menu = None;
+                                pick(s, &which, &key, cx);
+                                cx.notify();
+                            })
+                        }),
+                    )
                 })
                 .collect()
         };
         let shut = me.clone();
         Select { id, label: shown.into(), width: 300.0, open, options }.show(
-            move |_, cx| me.update(cx, |s, cx| {
-                s.menu = if s.menu.as_ref().is_some_and(|m| m.0 == which) { None } else { Some((which.clone(), Instant::now())) };
-                cx.notify();
-            }),
-            move |_, cx| shut.update(cx, |s, cx| {
-                s.menu = None;
-                cx.notify();
-            }),
+            move |_, cx| {
+                me.update(cx, |s, cx| {
+                    s.menu = if s.menu.as_ref().is_some_and(|m| m.0 == which) { None } else { Some((which.clone(), Instant::now())) };
+                    cx.notify();
+                })
+            },
+            move |_, cx| {
+                shut.update(cx, |s, cx| {
+                    s.menu = None;
+                    cx.notify();
+                })
+            },
             window,
             cx,
         )
@@ -444,21 +493,38 @@ impl LoadoutScreen {
             let icon = now.and_then(|x| x.icon.clone()).and_then(|u| art(&[u], 56.0, 56.0, Look::Contain, 0.0, 1.0, 0.0, window, cx));
             let options = c.sprays.iter().filter(|x| mine(ExtraKind::Spray, &x.id) || x.id == p.spray_id).map(|x| (x.id.clone(), x.name.clone())).collect();
             let pick = self.select(SPRAYS[i], Menu::Spray(i), "Change".into(), options, &p.spray_id, set, window, cx);
-            wheel.push(div().w(px(cell)).flex().flex_col().items_center().gap(px(8.0)).rounded(px(16.0)).bg(white(0.04)).p(px(12.0)).child(div().relative().size(px(56.0)).children(icon)).child(div().w_full().truncate().text_center().t_xs().text_color(MUTED).child(now.map_or("Empty".into(), |x| x.name.clone()))).child(pick));
+            wheel.push(
+                div()
+                    .w(px(cell))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(8.0))
+                    .rounded(px(16.0))
+                    .bg(white(0.04))
+                    .p(px(12.0))
+                    .child(div().relative().size(px(56.0)).children(icon))
+                    .child(div().w_full().truncate().text_center().t_xs().text_color(MUTED).child(now.map_or("Empty".into(), |x| x.name.clone())))
+                    .child(pick),
+            );
         }
         let (a, b) = (cx.entity(), cx.entity());
-        let hide = toggle("hide-level", d.hide_account_level, "Hide account level", "Other players do not see your level.", window, cx, move |on, _, cx| a.update(cx, |s, cx| {
-            if let Some(d) = &mut s.draft {
-                d.hide_account_level = on;
-            }
-            cx.notify();
-        }));
-        let incognito = toggle("incognito", d.incognito, "Incognito", "Your name is hidden in agent select and in game.", window, cx, move |on, _, cx| b.update(cx, |s, cx| {
-            if let Some(d) = &mut s.draft {
-                d.incognito = on;
-            }
-            cx.notify();
-        }));
+        let hide = toggle("hide-level", d.hide_account_level, "Hide account level", "Other players do not see your level.", window, cx, move |on, _, cx| {
+            a.update(cx, |s, cx| {
+                if let Some(d) = &mut s.draft {
+                    d.hide_account_level = on;
+                }
+                cx.notify();
+            })
+        });
+        let incognito = toggle("incognito", d.incognito, "Incognito", "Your name is hidden in agent select and in game.", window, cx, move |on, _, cx| {
+            b.update(cx, |s, cx| {
+                if let Some(d) = &mut s.draft {
+                    d.incognito = on;
+                }
+                cx.notify();
+            })
+        });
         let card_name = card.map_or("None".into(), |x| x.name.clone());
         let cards = self.select("card", Menu::Card, card_name, cards, &card_id, set, window, cx);
         let titles = self.select("title", Menu::Title, title, titles, &title_id, set, window, cx);
@@ -535,7 +601,10 @@ impl LoadoutScreen {
         chips.push(self.chip("skin-standard".into(), "Standard".into(), None, standard, None, s.is_none(), window, cx).on_click(cx.listener(move |s, _, _, cx| s.pick_skin(&id, None, cx))));
         for k in mine {
             let (id, skin) = (w.id.clone(), k.id.clone());
-            chips.push(self.chip(format!("skin-{}", k.id), k.name.clone(), Some(k), k.icon.clone(), Self::color(c, Some(k)), s.is_some_and(|s| s.id == k.id), window, cx).on_click(cx.listener(move |s, _, _, cx| s.pick_skin(&id, Some(&skin), cx))));
+            chips.push(
+                self.chip(format!("skin-{}", k.id), k.name.clone(), Some(k), k.icon.clone(), Self::color(c, Some(k)), s.is_some_and(|s| s.id == k.id), window, cx)
+                    .on_click(cx.listener(move |s, _, _, cx| s.pick_skin(&id, Some(&skin), cx))),
+            );
         }
         let head = |t: &'static str| div().mb(px(8.0)).t_sm().text_color(MUTED).child(t);
         let mut body = div()
@@ -550,7 +619,12 @@ impl LoadoutScreen {
                     .items_start()
                     .justify_between()
                     .gap(px(12.0))
-                    .child(div().min_w_0().child(div().t_title(22.0).text_color(INK).child(s.map_or(w.name.clone(), |s| s.name.clone()))).child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(if s.is_some() { w.name.clone() } else { "Standard skin".into() })))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .child(div().t_title(22.0).text_color(INK).child(s.map_or(w.name.clone(), |s| s.name.clone())))
+                            .child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(if s.is_some() { w.name.clone() } else { "Standard skin".into() })),
+                    )
                     .children(watch),
             )
             .child(
@@ -583,7 +657,13 @@ impl LoadoutScreen {
                 })
                 .collect();
             let top = is_top_level(s, level);
-            let under = format!("Level {} of {} · {}{}", level + 1, s.levels.len(), label(s.levels.get(level).and_then(|l| l.item.as_ref()), level), if s.chromas.len() > 1 && !top { format!(" · Variants need level {}", s.levels.len()) } else { String::new() });
+            let under = format!(
+                "Level {} of {} · {}{}",
+                level + 1,
+                s.levels.len(),
+                label(s.levels.get(level).and_then(|l| l.item.as_ref()), level),
+                if s.chromas.len() > 1 && !top { format!(" · Variants need level {}", s.levels.len()) } else { String::new() }
+            );
             body = body.child(div().child(head("Level")).child(div().flex().flex_wrap().gap(px(6.0)).children(levels)).child(div().mt(px(6.0)).t_xs().text_color(FAINT).child(under)));
             if s.chromas.len() > 1 {
                 let mut swatches = Vec::new();
@@ -625,20 +705,18 @@ impl LoadoutScreen {
         }
         panel()
             .overflow_hidden()
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .h(px(190.0))
-                    .items_center()
-                    .justify_center()
-                    .child(stage)
-                    .child(picture)
-                    .child(div().absolute().right(px(14.0)).top(px(14.0)).child(round_button("close-weapon", "x-bold", 16.0, "Close (Esc)", Some(click(move |_, cx| shut.update(cx, |s, cx| {
+            .child(div().relative().flex().h(px(190.0)).items_center().justify_center().child(stage).child(picture).child(div().absolute().right(px(14.0)).top(px(14.0)).child(round_button(
+                "close-weapon",
+                "x-bold",
+                16.0,
+                "Close (Esc)",
+                Some(click(move |_, cx| {
+                    shut.update(cx, |s, cx| {
                         (s.menu, s.weapon) = (None, None);
                         cx.notify();
-                    })))))),
-            )
+                    })
+                })),
+            ))))
             .child(body)
     }
 
@@ -657,17 +735,33 @@ impl LoadoutScreen {
                 .pr(px(6.0))
                 .hover(|s| s.bg(white(0.05)))
                 .child(div().flex_1().min_w_0().truncate().t_sm().text_color(INK).child(p.name.clone()))
-                .child(btn(ElementId::Name(format!("load-{id}").into()), "Load").small().tone(Tone::Ghost).on_click(move |_, cx| one.update(cx, |s, cx| {
-                    s.draft = Some(load.clone());
-                    cx.notify();
-                })))
-                .child(div().id(ElementId::Name(format!("drop-{id}").into())).flex().size(px(32.0)).items_center().justify_center().rounded_full().hover(|s| s.bg(white(0.08))).tooltip(tooltip("Delete")).child(icon("trash-regular", 14.0, FAINT)).on_click(move |_, _, cx| two.update(cx, |s, cx| {
-                    match s.model.read(cx).backend.loadout.delete_preset(&id) {
-                        Ok(l) => s.presets = l,
-                        Err(e) => s.say(false, e, cx),
-                    }
-                    cx.notify();
-                })))
+                .child(btn(ElementId::Name(format!("load-{id}").into()), "Load").small().tone(Tone::Ghost).on_click(move |_, cx| {
+                    one.update(cx, |s, cx| {
+                        s.draft = Some(load.clone());
+                        cx.notify();
+                    })
+                }))
+                .child(
+                    div()
+                        .id(ElementId::Name(format!("drop-{id}").into()))
+                        .flex()
+                        .size(px(32.0))
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .hover(|s| s.bg(white(0.08)))
+                        .tooltip(tooltip("Delete"))
+                        .child(icon("trash-regular", 14.0, FAINT))
+                        .on_click(move |_, _, cx| {
+                            two.update(cx, |s, cx| {
+                                match s.model.read(cx).backend.loadout.delete_preset(&id) {
+                                    Ok(l) => s.presets = l,
+                                    Err(e) => s.say(false, e, cx),
+                                }
+                                cx.notify();
+                            })
+                        }),
+                )
         });
         panel()
             .p(px(20.0))
@@ -678,10 +772,29 @@ impl LoadoutScreen {
                     .mt(px(12.0))
                     .flex()
                     .gap(px(8.0))
-                    .child(div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(&self.name).text_size(px(13.0)).px_0().appearance(false)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(36.0))
+                            .items_center()
+                            .rounded_full()
+                            .bg(white(0.08))
+                            .px(px(14.0))
+                            .child(Input::new(&self.name).text_size(px(13.0)).px_0().appearance(false)),
+                    )
                     .child(btn("save-preset", "Save").icon("floppy-disk-bold", 14.0).on_click(move |w, cx| save.update(cx, |s, cx| s.save_preset(w, cx)))),
             )
-            .child(div().mt(px(12.0)).flex().flex_col().gap(px(4.0)).children(rows).when(self.presets.is_empty(), |d| d.child(div().py(px(4.0)).t_sm().text_color(FAINT).child("None yet. Arrange a loadout, then save it."))))
+            .child(
+                div()
+                    .mt(px(12.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .children(rows)
+                    .when(self.presets.is_empty(), |d| d.child(div().py(px(4.0)).t_sm().text_color(FAINT).child("None yet. Arrange a loadout, then save it."))),
+            )
     }
 
     fn bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
@@ -695,7 +808,19 @@ impl LoadoutScreen {
             let me = me.clone();
             move |_: &mut Window, cx: &mut App| me.update(cx, f)
         };
-        let mut d = div().occlude().flex().items_center().gap(px(12.0)).rounded_full().bg(MENU).border_1().border_color(white(0.1)).shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.9)), offset: point(px(0.0), px(18.0)), blur_radius: px(50.0), spread_radius: px(-8.0), inset: false }]).py(px(8.0)).pl(px(20.0)).pr(px(8.0));
+        let mut d = div()
+            .occlude()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .rounded_full()
+            .bg(MENU)
+            .border_1()
+            .border_color(white(0.1))
+            .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.9)), offset: point(px(0.0), px(18.0)), blur_radius: px(50.0), spread_radius: px(-8.0), inset: false }])
+            .py(px(8.0))
+            .pl(px(20.0))
+            .pr(px(8.0));
         if let Some((ok, text, at)) = &self.message {
             let t = entered(*at, 240, crate::motion::ease_out, window, cx);
             let mark = if *ok { icon("check-bold", 12.0, BLACK).into_any_element() } else { div().t_xs().font_weight(FontWeight::BOLD).child("!").into_any_element() };
@@ -703,10 +828,12 @@ impl LoadoutScreen {
                 .opacity(t.max(0.01))
                 .child(div().flex().size(px(20.0)).flex_none().items_center().justify_center().rounded_full().bg(if *ok { WIN } else { LOSS }).text_color(BLACK).child(mark))
                 .child(div().max_w(px(380.0)).py(px(6.0)).pr(px(12.0)).t_sm().text_color(INK).child(text.clone()))
-                .when(!ok, |d| d.child(btn("dismiss-loadout", "Dismiss").small().tone(Tone::Ghost).on_click(act(|s, cx| {
-                    s.message = None;
-                    cx.notify();
-                }))));
+                .when(!ok, |d| {
+                    d.child(btn("dismiss-loadout", "Dismiss").small().tone(Tone::Ghost).on_click(act(|s, cx| {
+                        s.message = None;
+                        cx.notify();
+                    })))
+                });
         }
         if n > 0 {
             d = d
@@ -717,7 +844,22 @@ impl LoadoutScreen {
                     s.held.clear();
                     cx.notify();
                 })))
-                .child(btn("apply", if self.busy { "Applying…" } else if connected { "Apply" } else { "Reconnect to apply" }).small().tone(Tone::Primary).disabled(self.busy || !connected).on_click(act(Self::apply)));
+                .child(
+                    btn(
+                        "apply",
+                        if self.busy {
+                            "Applying…"
+                        } else if connected {
+                            "Apply"
+                        } else {
+                            "Reconnect to apply"
+                        },
+                    )
+                    .small()
+                    .tone(Tone::Primary)
+                    .disabled(self.busy || !connected)
+                    .on_click(act(Self::apply)),
+                );
         }
         Some(div().absolute().left_0().right_0().bottom(px(24.0)).flex().justify_center().child(d))
     }
@@ -768,12 +910,22 @@ impl Render for LoadoutScreen {
         let busy = self.server.busy;
         let mut head = div().flex().items_center().justify_between().child(div().t_page(win.width).text_color(INK).child("Loadout"));
         if connected {
-            head = head.child(btn("reload-loadout", if busy { "Reading…" } else { "Reload" }).icon("arrow-clockwise-bold", 15.0).tone(Tone::Ghost).disabled(busy).on_click(move |_, cx| me.update(cx, |s, cx| s.reload(cx))));
+            head = head.child(
+                btn("reload-loadout", if busy { "Reading…" } else { "Reload" })
+                    .icon("arrow-clockwise-bold", 15.0)
+                    .tone(Tone::Ghost)
+                    .disabled(busy)
+                    .on_click(move |_, cx| me.update(cx, |s, cx| s.reload(cx))),
+            );
         }
         let saved = self.server.v.as_ref().is_some_and(|s| s.saved);
         let mut page = div().w(px(width + pad * 2.0)).mx_auto().px(px(pad)).pt(px(24.0)).pb(px(128.0)).child(head);
         if saved {
-            page = page.child(div().mt(px(8.0)).t_xs().text_color(WARN).child(if connected { "Your loadout from last time. Reading the current one…" } else { "Your loadout from last time. Sign in or start the Riot Client to change it." }));
+            page = page.child(div().mt(px(8.0)).t_xs().text_color(WARN).child(if connected {
+                "Your loadout from last time. Reading the current one…"
+            } else {
+                "Your loadout from last time. Sign in or start the Riot Client to change it."
+            }));
         }
         if let Some(e) = &self.server.err {
             page = page.child(div().mt(px(16.0)).child(error_note(e.clone())));
@@ -781,7 +933,12 @@ impl Render for LoadoutScreen {
         let mut aside = None;
         if self.draft.is_none() {
             page = page.child(if busy && connected {
-                div().mt(px(24.0)).flex().gap(px(32.0)).child(div().w(px(left)).h(px(520.0)).child(skeleton("loadout-a", 28.0))).child(div().w(px(side)).h(px(520.0)).child(skeleton("loadout-b", 28.0)))
+                div()
+                    .mt(px(24.0))
+                    .flex()
+                    .gap(px(32.0))
+                    .child(div().w(px(left)).h(px(520.0)).child(skeleton("loadout-a", 28.0)))
+                    .child(div().w(px(side)).h(px(520.0)).child(skeleton("loadout-b", 28.0)))
             } else {
                 div().mt(px(24.0)).when(!connected, |d| d.child(note("Sign in to see your loadout. ", "Start the Riot Client, or sign in from Settings. Valorant itself does not need to be open.")))
             });
@@ -833,13 +990,20 @@ impl Render for LoadoutScreen {
         div()
             .relative()
             .size_full()
-            .child(div().id("loadout").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                if s.scroll.wheel(e) {
-                    preview::scrolled(cx.entity_id(), cx);
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            })).pr(px(GUTTER)).child(page)))
+            .child(
+                div().id("loadout").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
+                    div()
+                        .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                            if s.scroll.wheel(e) {
+                                preview::scrolled(cx.entity_id(), cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }))
+                        .pr(px(GUTTER))
+                        .child(page),
+                ),
+            )
             .children(aside)
             .children(bar)
             .children(floating)

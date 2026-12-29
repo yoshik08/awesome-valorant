@@ -75,10 +75,16 @@ impl PartyScreen {
             return;
         }
         let b = self.model.read(cx).backend.clone();
-        load::into(b, self, cx, |s| &mut s.view, |b, show| async move {
-            show(b.social.party().await?);
-            Ok(())
-        });
+        load::into(
+            b,
+            self,
+            cx,
+            |s| &mut s.view,
+            |b, show| async move {
+                show(b.social.party().await?);
+                Ok(())
+            },
+        );
     }
 
     fn act(&mut self, a: PartyAction, cx: &mut Context<Self>) {
@@ -126,7 +132,12 @@ impl PartyScreen {
             "ready" => self.act(PartyAction::Ready(true), cx),
             _ => {}
         }
-        format!("{:?}, error {:?} {:?}", self.view.v.as_ref().map(|p| p.as_ref().map(|p| (p.members.len(), p.state.clone(), p.is_owner, p.eligible_queues.len(), p.requests.len()))), self.view.err, self.error)
+        format!(
+            "{:?}, error {:?} {:?}",
+            self.view.v.as_ref().map(|p| p.as_ref().map(|p| (p.members.len(), p.state.clone(), p.is_owner, p.eligible_queues.len(), p.requests.len()))),
+            self.view.err,
+            self.error
+        )
     }
 
     fn members(&self, p: &Party, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -169,16 +180,25 @@ impl PartyScreen {
                                     .when(x.is_owner, |d| d.child(div().t_2xs().semibold().text_color(WARN).child("Owner")))
                                     .when(x.is_me, |d| d.child(div().t_2xs().semibold().text_color(MUTED).child("You"))),
                             )
-                            .child(div().truncate().t_xs().tabular().text_color(MUTED).child(format!("Level {} · best ping {}", x.level.map_or("–".into(), |l| l.to_string()), ping.map_or("–".into(), |p| format!("{p} ms"))))),
+                            .child(div().truncate().t_xs().tabular().text_color(MUTED).child(format!(
+                                "Level {} · best ping {}",
+                                x.level.map_or("–".into(), |l| l.to_string()),
+                                ping.map_or("–".into(), |p| format!("{p} ms"))
+                            ))),
                     )
                     .child(rank)
                     .child(div().w(px(64.0)).text_right().t_xs().semibold().text_color(if x.is_ready { WIN } else { FAINT }).child(if x.is_ready { "Ready" } else { "Not ready" }))
-                    .when(p.is_owner && !x.is_me, |d| d.child(btn(("kick", i), "Kick").small().tone(Tone::Danger).disabled(self.busy).on_click(self.press(PartyAction::Kick(kick), cx))))
+                    .when(p.is_owner && !x.is_me, |d| d.child(btn(("kick", i), "Kick").small().tone(Tone::Danger).disabled(self.busy).on_click(self.press(PartyAction::Kick(kick), cx)))),
             );
         }
         let button = |id: &'static str, t: &'static str, a: PartyAction, cx: &mut Context<Self>| btn(id, t).small().disabled(self.busy).on_click(self.press(a, cx));
         panel()
-            .child(div().flex().items_center().justify_between().px(px(20.0)).py(px(10.0)).child(label(format!("Members · {}", p.members.len()))).child(button("pings", "Refresh pings", PartyAction::RefreshPings, cx)))
+            .child(div().flex().items_center().justify_between().px(px(20.0)).py(px(10.0)).child(label(format!("Members · {}", p.members.len()))).child(button(
+                "pings",
+                "Refresh pings",
+                PartyAction::RefreshPings,
+                cx,
+            )))
             .children(rows)
             .child(div().flex().justify_end().border_t_1().border_color(white(0.06)).px(px(20.0)).py(px(12.0)).child(button("leave-party", "Leave party", PartyAction::Leave, cx)))
     }
@@ -198,14 +218,18 @@ impl PartyScreen {
         let options = list.into_iter().map(|q| (queue_name(&q).into(), None, q == now, click(self.press(PartyAction::Queue(q), cx)))).collect();
         let (open, shut) = (cx.entity(), cx.entity());
         let picker = Select { id: "party-queue", label: queue_name(&now).into(), width: 220.0, open: self.queues.filter(|_| can), options }.show(
-            move |_, cx| open.update(cx, |s, cx| {
-                s.queues = if s.queues.is_some() || !can { None } else { Some(Instant::now()) };
-                cx.notify();
-            }),
-            move |_, cx| shut.update(cx, |s, cx| {
-                s.queues = None;
-                cx.notify();
-            }),
+            move |_, cx| {
+                open.update(cx, |s, cx| {
+                    s.queues = if s.queues.is_some() || !can { None } else { Some(Instant::now()) };
+                    cx.notify();
+                })
+            },
+            move |_, cx| {
+                shut.update(cx, |s, cx| {
+                    s.queues = None;
+                    cx.notify();
+                })
+            },
             window,
             cx,
         );
@@ -219,11 +243,26 @@ impl PartyScreen {
                     .items_end()
                     .gap(px(12.0))
                     .child(div().flex().flex_col().gap(px(6.0)).child(label("Queue")).child(picker.when(!can, |d| d.opacity(0.5))))
-                    .child(if queueing { btn("stop-queue", "Leave queue").tone(Tone::Danger).disabled(self.busy).on_click(self.press(PartyAction::Stop, cx)) } else { btn("start-queue", "Start queue").tone(Tone::Primary).disabled(self.busy || !p.is_owner).on_click(self.press(PartyAction::Start, cx)) })
+                    .child(if queueing {
+                        btn("stop-queue", "Leave queue").tone(Tone::Danger).disabled(self.busy).on_click(self.press(PartyAction::Stop, cx))
+                    } else {
+                        btn("start-queue", "Start queue").tone(Tone::Primary).disabled(self.busy || !p.is_owner).on_click(self.press(PartyAction::Start, cx))
+                    })
                     .child(btn("ready", if ready { "Set not ready" } else { "Set ready" }).disabled(self.busy).on_click(self.press(PartyAction::Ready(!ready), cx)))
                     .child(div().flex_1())
                     .children(p.rr_penalty.map(|v| {
-                        div().id("penalty").mb(px(6.0)).rounded_full().bg(alpha(LOSS, 0.14)).px(px(10.0)).py(px(4.0)).t_2xs().semibold().text_color(LOSS).child(format!("RR −{}%", (v * 100.0).round())).tooltip(tooltip("Riot’s RR penalty for this party: every player earns and loses this much less RR"))
+                        div()
+                            .id("penalty")
+                            .mb(px(6.0))
+                            .rounded_full()
+                            .bg(alpha(LOSS, 0.14))
+                            .px(px(10.0))
+                            .py(px(4.0))
+                            .t_2xs()
+                            .semibold()
+                            .text_color(LOSS)
+                            .child(format!("RR −{}%", (v * 100.0).round()))
+                            .tooltip(tooltip("Riot’s RR penalty for this party: every player earns and loses this much less RR"))
                     }))
                     .child(div().mb(px(8.0)).t_sm().semibold().text_color(if queueing { WARN } else { MUTED }).child(state)),
             )
@@ -243,7 +282,14 @@ impl PartyScreen {
             let ping = mine.and_then(|m| m.pings.iter().find(|x| x.0 == **pod)).map(|x| x.1);
             let name = pod.rsplit('.').next().unwrap_or(pod).replace("-gp-", " · ");
             div().w(px(w)).border_b_1().border_color(white(0.06)).px(px(16.0)).py(px(12.0)).child(div().truncate().t_sm().text_color(INK).child(name)).child(
-                div().flex().gap(px(4.0)).t_xs().tabular().text_color(MUTED).child(ping.map_or("–".into(), |p| format!("{p} ms"))).when(p.preferred_pods.contains(pod), |d| d.child(div().text_color(WIN).child("· preferred"))),
+                div()
+                    .flex()
+                    .gap(px(4.0))
+                    .t_xs()
+                    .tabular()
+                    .text_color(MUTED)
+                    .child(ping.map_or("–".into(), |p| format!("{p} ms")))
+                    .when(p.preferred_pods.contains(pod), |d| d.child(div().text_color(WIN).child("· preferred"))),
             )
         };
         panel()
@@ -253,7 +299,9 @@ impl PartyScreen {
     }
 
     fn side(&self, p: &Party, cx: &mut Context<Self>) -> Div {
-        let field = |i: &Entity<InputState>| div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false));
+        let field = |i: &Entity<InputState>| {
+            div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
+        };
         let access = |id: &'static str, t: &'static str, open: bool, cx: &mut Context<Self>| {
             let on = p.accessibility.as_deref() == Some(if open { "OPEN" } else { "CLOSED" });
             btn(id, t).tone(if on { Tone::Primary } else { Tone::Default }).disabled(!p.is_owner || self.busy).on_click(self.press(PartyAction::Open(open), cx))
@@ -296,17 +344,56 @@ impl PartyScreen {
                     .child(label("Access"))
                     .child(div().mt(px(8.0)).flex().gap(px(8.0)).child(access("open", "Open", true, cx)).child(access("closed", "Closed", false, cx)))
                     .child(label("Party code").mt(px(20.0)))
-                    .child(div().mt(px(8.0)).flex().items_center().gap(px(8.0)).child(div().flex_1().flex().h(px(36.0)).items_center().rounded_full().bg(white(0.05)).px(px(14.0)).t_num(15.0).text_color(INK).child(p.invite_code.clone().unwrap_or("——".into()))).child(code)),
+                    .child(
+                        div()
+                            .mt(px(8.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .h(px(36.0))
+                                    .items_center()
+                                    .rounded_full()
+                                    .bg(white(0.05))
+                                    .px(px(14.0))
+                                    .t_num(15.0)
+                                    .text_color(INK)
+                                    .child(p.invite_code.clone().unwrap_or("——".into())),
+                            )
+                            .child(code),
+                    ),
             )
             .child(
                 panel()
                     .p(px(20.0))
                     .child(label("Invite by Name#Tag"))
-                    .child(div().mt(px(8.0)).flex().gap(px(8.0)).child(field(&self.invite)).child(btn("invite", "Invite").disabled(self.busy || !self.invite.read(cx).value().contains('#')).on_click(move |_, cx| invite.update(cx, |s, cx| s.send_invite(cx)))))
+                    .child(
+                        div()
+                            .mt(px(8.0))
+                            .flex()
+                            .gap(px(8.0))
+                            .child(field(&self.invite))
+                            .child(btn("invite", "Invite").disabled(self.busy || !self.invite.read(cx).value().contains('#')).on_click(move |_, cx| invite.update(cx, |s, cx| s.send_invite(cx)))),
+                    )
                     .child(label("Join by code").mt(px(20.0)))
-                    .child(div().mt(px(8.0)).flex().gap(px(8.0)).child(field(&self.code)).child(btn("join", "Join").disabled(self.busy || self.code.read(cx).value().trim().is_empty()).on_click(move |_, cx| join.update(cx, |s, cx| s.join(cx))))),
+                    .child(
+                        div()
+                            .mt(px(8.0))
+                            .flex()
+                            .gap(px(8.0))
+                            .child(field(&self.code))
+                            .child(btn("join", "Join").disabled(self.busy || self.code.read(cx).value().trim().is_empty()).on_click(move |_, cx| join.update(cx, |s, cx| s.join(cx)))),
+                    ),
             )
-            .child(panel().child(div().px(px(20.0)).py(px(12.0)).child(label(format!("Join requests · {}", requests.len())))).children(requests).when(none, |d| d.child(div().border_t_1().border_color(white(0.06)).px(px(20.0)).py(px(12.0)).t_sm().text_color(MUTED).child("None."))))
+            .child(
+                panel()
+                    .child(div().px(px(20.0)).py(px(12.0)).child(label(format!("Join requests · {}", requests.len()))))
+                    .children(requests)
+                    .when(none, |d| d.child(div().border_t_1().border_color(white(0.06)).px(px(20.0)).py(px(12.0)).t_sm().text_color(MUTED).child("None."))),
+            )
             .child(note("Not possible: ", "accepting invites or join requests, and handing over the party. There is no documented way for these, so use the game for them."))
     }
 }

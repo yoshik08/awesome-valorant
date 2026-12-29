@@ -11,9 +11,9 @@ use crate::theme::*;
 use crate::ui::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use serde_json::json;
 use std::time::Duration;
 use sv_shared::career::Lifetime;
-use serde_json::json;
 use sv_shared::format::clock;
 use sv_shared::live::{AgentSelect, Game, Live, MapInfo, Past, Queue, Rank, Ranks, Row, StartSide, form, mains, sv_score, tracker_estimate, tracker_url};
 
@@ -131,7 +131,16 @@ impl LiveScreen {
     /// What an opened row says.
     fn detail(&self, r: &Row, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let id = |k: &str| SharedString::from(format!("{k}-{}", r.puuid));
-        let mut half = |k: &'static str, rank: Option<&Rank>, text: String| div().flex().flex_1().min_w_0().items_center().gap(px(10.0)).child(rank_icon(rank.and_then(|r| r.icon.as_ref()), 32.0, window, cx)).child(div().min_w_0().child(div().t_2xs().text_color(FAINT).child(k)).child(div().truncate().t_sm().medium().text_color(INK).child(text)));
+        let mut half = |k: &'static str, rank: Option<&Rank>, text: String| {
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(px(10.0))
+                .child(rank_icon(rank.and_then(|r| r.icon.as_ref()), 32.0, window, cx))
+                .child(div().min_w_0().child(div().t_2xs().text_color(FAINT).child(k)).child(div().truncate().t_sm().medium().text_color(INK).child(text)))
+        };
         let (now, best) = match &r.ranks {
             Ranks::Done { current, rr, peak, act } => (
                 half("Current", current.as_ref(), current.as_ref().map_or("Unrated".into(), |c| format!("{} · {rr} RR", title_case(&c.name)))),
@@ -142,7 +151,16 @@ impl LiveScreen {
         };
         let score = match sv_score(r.past.iter().map(|p| &p.line)) {
             Some(s) => div().flex().gap(px(12.0)).children(
-                [("SV", s.score.to_string()), ("ACS", format!("{:.0}", s.acs)), ("K/D", format!("{:.2}", s.kd)), ("ADR", format!("{:.0}", s.adr)), ("HS%", format!("{:.0}%", s.hs)), ("FB/rd", format!("{:.2}", s.first_kills)), ("W–L", format!("{}–{}", s.won, s.lost))].map(|(k, v)| stat(k, v, INK).flex_1()),
+                [
+                    ("SV", s.score.to_string()),
+                    ("ACS", format!("{:.0}", s.acs)),
+                    ("K/D", format!("{:.2}", s.kd)),
+                    ("ADR", format!("{:.0}", s.adr)),
+                    ("HS%", format!("{:.0}%", s.hs)),
+                    ("FB/rd", format!("{:.2}", s.first_kills)),
+                    ("W–L", format!("{}–{}", s.won, s.lost)),
+                ]
+                .map(|(k, v)| stat(k, v, INK).flex_1()),
             ),
             None => div().t_xs().text_color(MUTED).child(if r.past_done { "No SV Score: fewer than 3 recent matches with round data." } else { "Loading recent matches…" }),
         };
@@ -153,26 +171,49 @@ impl LiveScreen {
                 let l = &p.line;
                 let c = outcome(Some(l.result));
                 let n = |w: f32, t: String, c: Rgba| div().w(px(w)).flex_none().text_right().tabular().text_color(c).child(t);
-                div().flex().items_center().gap(px(8.0)).py(px(4.0)).t_xs().child(div().w(px(4.0)).h(px(16.0)).rounded_full().bg(c)).child(face(p.agent.as_ref().and_then(|a| a.1.as_ref()), 20.0, 6.0, window, cx)).child(div().flex_1().min_w_0().truncate().text_color(alpha(INK, 0.9)).child(p.map.clone())).child(n(56.0, format!("{}/{}/{}", l.kills, l.deaths, l.assists), alpha(INK, 0.9))).child(n(52.0, if l.acs > 0 { format!("{} ACS", l.acs) } else { "–".into() }, MUTED)).child(n(40.0, l.score.clone(), c))
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .py(px(4.0))
+                    .t_xs()
+                    .child(div().w(px(4.0)).h(px(16.0)).rounded_full().bg(c))
+                    .child(face(p.agent.as_ref().and_then(|a| a.1.as_ref()), 20.0, 6.0, window, cx))
+                    .child(div().flex_1().min_w_0().truncate().text_color(alpha(INK, 0.9)).child(p.map.clone()))
+                    .child(n(56.0, format!("{}/{}/{}", l.kills, l.deaths, l.assists), alpha(INK, 0.9)))
+                    .child(n(52.0, if l.acs > 0 { format!("{} ACS", l.acs) } else { "–".into() }, MUTED))
+                    .child(n(40.0, l.score.clone(), c))
             })
             .collect();
         let life = match self.lifetimes.get(&r.puuid) {
             Some(Some(Ok(l))) => {
                 let t = &l.totals;
-                let parts: Vec<String> = [Some(format!("{} matches", l.matches)), l.win_rate().map(|w| format!("{w}% WR")), Some(format!("{:.2} K/D", t.form.kd)), Some(format!("{} ACS", t.form.acs)), t.adr.map(|a| format!("{a} ADR"))].into_iter().flatten().collect();
+                let parts: Vec<String> = [
+                    Some(format!("{} matches", l.matches)),
+                    l.win_rate().map(|w| format!("{w}% WR")),
+                    Some(format!("{:.2} K/D", t.form.kd)),
+                    Some(format!("{} ACS", t.form.acs)),
+                    t.adr.map(|a| format!("{a} ADR")),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
                 div().t_xs().flex().gap(px(4.0)).text_color(FAINT).child("Lifetime").child(div().tabular().text_color(alpha(INK, 0.9)).child(parts.join(" · "))).into_any_element()
             }
             Some(Some(Err(e))) => div().t_xs().text_color(FAINT).child(format!("Lifetime unavailable: {e}")).into_any_element(),
             Some(None) => div().w(px(260.0)).h(px(14.0)).child(skeleton(id("life"), 6.0)).into_any_element(),
             None => {
                 let (me, who) = (cx.entity(), r.puuid.clone());
-                btn(id("life-ask"), "Show lifetime").small().on_click(move |_, cx| {
-                    let who = who.clone();
-                    me.update(cx, |s, cx| {
-                        s.lifetime(who, cx);
-                        cx.notify();
+                btn(id("life-ask"), "Show lifetime")
+                    .small()
+                    .on_click(move |_, cx| {
+                        let who = who.clone();
+                        me.update(cx, |s, cx| {
+                            s.lifetime(who, cx);
+                            cx.notify();
+                        })
                     })
-                }).into_any_element()
+                    .into_any_element()
             }
         };
         let (shell, who) = (self.shell.clone(), r.puuid.clone());
@@ -188,7 +229,13 @@ impl LiveScreen {
             .child(div().rounded(px(16.0)).bg(white(0.04)).px(px(12.0)).py(px(10.0)).child(score))
             .when(!games.is_empty(), |d| d.child(div().children(games)))
             .child(life)
-            .child(div().flex().gap(px(8.0)).child(btn(id("profile"), "Full profile").small().icon("arrow-right-bold", 12.0).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx)))).children(tracker))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(btn(id("profile"), "Full profile").small().icon("arrow-right-bold", 12.0).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx))))
+                    .children(tracker),
+            )
     }
 
     fn row(&self, r: &Row, enemy: bool, detailed: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -250,7 +297,17 @@ impl LiveScreen {
                             .when(r.is_me, |d| d.child(badge("You".into(), INK, white(0.15))))
                             .children(party.map(|(c, t)| badge(t, c, alpha(c, 0.12)))),
                     )
-                    .child(div().mt(px(1.0)).flex().t_xs().text_color(MUTED).child(div().text_color(color).child(doing)).child(agent).children(r.level.map(|l| div().text_color(FAINT).child(format!(" · Lv {l}")))).children(self.mains(r, id("mains"), window, cx))),
+                    .child(
+                        div()
+                            .mt(px(1.0))
+                            .flex()
+                            .t_xs()
+                            .text_color(MUTED)
+                            .child(div().text_color(color).child(doing))
+                            .child(agent)
+                            .children(r.level.map(|l| div().text_color(FAINT).child(format!(" · Lv {l}"))))
+                            .children(self.mains(r, id("mains"), window, cx)),
+                    ),
             )
             .child(self.ranks(r, id("rank"), window, cx))
             .child(Self::score(r, id("score")))
@@ -261,10 +318,15 @@ impl LiveScreen {
         let d = div().id(id.clone()).flex().flex_col().flex_none().w(px(36.0)).items_end();
         let estimate = tracker_estimate(r.past.iter().map(|p| &p.line));
         match sv_score(r.past.iter().map(|p| &p.line)) {
-            Some(s) => d.child(div().t_num(15.0).text_color(if s.score >= 400 { INK } else { MUTED }).child(s.score.to_string())).children(estimate.map(|t| div().t_2xs().tabular().text_color(trs_tone(t as f64)).child(format!("≈{t}")))).tooltip(tooltip(format!(
-                "SV Score {} from {} matches\nACS {:.0} · K/D {:.2} · ADR {:.0}\nHS {:.0}% · first kills {:.2} a round · {}W {}L",
-                s.score, s.matches, s.acs, s.kd, s.adr, s.hs, s.first_kills, s.won, s.lost
-            ) + &estimate.map(|t| format!("\n≈ Tracker Score {t}: an estimate, its formula is private")).unwrap_or_default())),
+            Some(s) => d
+                .child(div().t_num(15.0).text_color(if s.score >= 400 { INK } else { MUTED }).child(s.score.to_string()))
+                .children(estimate.map(|t| div().t_2xs().tabular().text_color(trs_tone(t as f64)).child(format!("≈{t}"))))
+                .tooltip(tooltip(
+                    format!(
+                        "SV Score {} from {} matches\nACS {:.0} · K/D {:.2} · ADR {:.0}\nHS {:.0}% · first kills {:.2} a round · {}W {}L",
+                        s.score, s.matches, s.acs, s.kd, s.adr, s.hs, s.first_kills, s.won, s.lost
+                    ) + &estimate.map(|t| format!("\n≈ Tracker Score {t}: an estimate, its formula is private")).unwrap_or_default(),
+                )),
             None if !r.past_done => d.child(div().w(px(32.0)).h(px(14.0)).child(skeleton(id, 7.0))),
             None => d.t_sm().text_color(FAINT).child("—").tooltip(tooltip("Fewer than 3 recent matches with round data")),
         }
@@ -273,7 +335,11 @@ impl LiveScreen {
     fn mains(&self, r: &Row, id: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let m = mains(&r.past);
         let text = m.iter().map(|(n, _, g)| format!("{n} {g}/{}", r.past.len())).collect::<Vec<_>>().join(" · ");
-        let faces: Vec<_> = m.into_iter().filter_map(|m| m.1).map(|i| div().relative().size(px(16.0)).rounded(px(5.0)).bg(white(0.05)).children(art(&[i], 16.0, 16.0, Look::Cover, 5.0, 1.0, 0.0, window, cx))).collect();
+        let faces: Vec<_> = m
+            .into_iter()
+            .filter_map(|m| m.1)
+            .map(|i| div().relative().size(px(16.0)).rounded(px(5.0)).bg(white(0.05)).children(art(&[i], 16.0, 16.0, Look::Cover, 5.0, 1.0, 0.0, window, cx)))
+            .collect();
         (!faces.is_empty()).then(|| div().id(id).ml(px(8.0)).flex().flex_none().gap(px(4.0)).children(faces).tooltip(tooltip(format!("Recent mains: {text}"))))
     }
 
@@ -309,7 +375,11 @@ impl LiveScreen {
                 .py(px(10.0))
                 .child(div().w(px(6.0)).h(px(32.0)).rounded_full().bg(c))
                 .child(div().relative().size(px(40.0)).flex_none().rounded(px(12.0)).bg(white(0.05)).children(face))
-                .child(div().flex_1().min_w_0().child(div().t_base().semibold().text_color(INK).child(p.map.clone())).child(div().t_xs().text_color(MUTED).child(format!("{} · {}", p.agent.as_ref().map_or("—", |a| a.0.as_str()), p.queue))))
+                .child(div().flex_1().min_w_0().child(div().t_base().semibold().text_color(INK).child(p.map.clone())).child(div().t_xs().text_color(MUTED).child(format!(
+                    "{} · {}",
+                    p.agent.as_ref().map_or("—", |a| a.0.as_str()),
+                    p.queue
+                ))))
                 .child(div().w(px(76.0)).text_right().t_sm().tabular().text_color(INK).child(format!("{}/{}/{}", l.kills, l.deaths, l.assists)))
                 .child(div().w(px(64.0)).text_right().t_sm().tabular().text_color(MUTED).child(if l.acs > 0 { format!("{} ACS", l.acs) } else { "–".into() }))
                 .child(div().w(px(52.0)).text_right().t_num(15.0).text_color(c).child(l.score.clone()))
@@ -321,9 +391,24 @@ impl LiveScreen {
             .min_w_0()
             .px(px(12.0))
             .pb(px(12.0))
-            .child(div().flex().items_center().justify_between().px(px(12.0)).pt(px(20.0)).pb(px(8.0)).child(div().t_head(16.0).text_color(INK).child("Last five matches")).when(!lines.is_empty(), |d| {
-                d.child(div().flex().gap(px(4.0)).t_sm().tabular().child(part(format!("{won}W"), WIN)).child(part(format!("{lost}L"), LOSS)).child(part("· K/D".into(), MUTED)).child(part(format!("{kd:.2}"), INK)).child(part("· ACS".into(), MUTED)).child(part(acs.to_string(), INK)))
-            }))
+            .child(div().flex().items_center().justify_between().px(px(12.0)).pt(px(20.0)).pb(px(8.0)).child(div().t_head(16.0).text_color(INK).child("Last five matches")).when(
+                !lines.is_empty(),
+                |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .gap(px(4.0))
+                            .t_sm()
+                            .tabular()
+                            .child(part(format!("{won}W"), WIN))
+                            .child(part(format!("{lost}L"), LOSS))
+                            .child(part("· K/D".into(), MUTED))
+                            .child(part(format!("{kd:.2}"), INK))
+                            .child(part("· ACS".into(), MUTED))
+                            .child(part(acs.to_string(), INK)),
+                    )
+                },
+            ))
             .when(lines.is_empty() && r.past_done, |d| d.child(div().px(px(12.0)).py(px(12.0)).t_sm().text_color(MUTED).child("No recent matches.")))
             .when(!r.past_done, |d| d.children((lines.len()..5).map(|i| div().mx(px(12.0)).my(px(10.0)).h(px(40.0)).child(skeleton(("past", i), 12.0)))))
             .children(lines)
@@ -338,7 +423,9 @@ impl LiveScreen {
         let box_ = div().id(id.clone()).flex().flex_none().w(px(60.0)).items_center().gap(px(6.0));
         match &r.ranks {
             Ranks::Error if now.is_none() => box_.t_sm().text_color(FAINT).child("—").tooltip(tooltip("Rank unavailable")),
-            Ranks::Loading if now.is_none() => box_.child(div().size(px(24.0)).child(skeleton(SharedString::from(format!("{id}-now")), 12.0))).child(div().size(px(18.0)).child(skeleton(SharedString::from(format!("{id}-peak")), 9.0))),
+            Ranks::Loading if now.is_none() => box_
+                .child(div().size(px(24.0)).child(skeleton(SharedString::from(format!("{id}-now")), 12.0)))
+                .child(div().size(px(18.0)).child(skeleton(SharedString::from(format!("{id}-peak")), 9.0))),
             Ranks::Done { rr, peak, act, .. } => {
                 let text = now.as_ref().map_or("Unrated".to_owned(), |r| format!("{} · {rr} RR", title_case(&r.name)));
                 let best = peak.as_ref().map_or("No peak rank".to_owned(), |p| format!("Peak {}{}", title_case(&p.name), act.as_ref().map(|a| format!(" · {a}")).unwrap_or_default()));
@@ -356,8 +443,30 @@ impl LiveScreen {
             .flex_grow(1.0)
             .min_w_0()
             .pb(px(8.0))
-            .child(div().flex().items_center().gap(px(10.0)).px(px(20.0)).pt(px(20.0)).pb(px(8.0)).child(dot(10.0, if enemy { ATTACK } else { DEF })).child(div().t_head(16.0).text_color(INK).child(title)))
-            .child(div().flex().px(px(18.0)).py(px(6.0)).gap(px(12.0)).t_xs().text_color(FAINT).child(div().flex_1().child("Player")).child(div().w(px(60.0)).child("Rank")).child(div().w(px(36.0)).text_right().child("SV")).child(div().w(px(70.0)).child("Last 5")))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(20.0))
+                    .pt(px(20.0))
+                    .pb(px(8.0))
+                    .child(dot(10.0, if enemy { ATTACK } else { DEF }))
+                    .child(div().t_head(16.0).text_color(INK).child(title)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .px(px(18.0))
+                    .py(px(6.0))
+                    .gap(px(12.0))
+                    .t_xs()
+                    .text_color(FAINT)
+                    .child(div().flex_1().child("Player"))
+                    .child(div().w(px(60.0)).child("Rank"))
+                    .child(div().w(px(36.0)).text_right().child("SV"))
+                    .child(div().w(px(70.0)).child("Last 5")),
+            )
             .children(lines)
             .when(rows.is_empty(), |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No players reported.")))
     }
@@ -368,7 +477,10 @@ impl LiveScreen {
         let height = if tall { (f32::from(window.viewport_size().height) * 0.22).clamp(150.0, 232.0) } else { 120.0 };
         let picture = map.and_then(|m| m.splash.clone()).and_then(|s| art(&[s], width, height, Look::Cover, 0.0, 1.0, 0.0, window, cx));
         let title = map.map_or("Unknown map".to_owned(), |m| m.name.clone());
-        let chips = chips.into_iter().enumerate().map(|(i, t)| div().rounded_full().px(px(12.0)).py(px(4.0)).t_xs().semibold().bg(if i == 0 { WHITE } else { white(0.12) }).text_color(if i == 0 { BLACK } else { INK }).child(t));
+        let chips = chips
+            .into_iter()
+            .enumerate()
+            .map(|(i, t)| div().rounded_full().px(px(12.0)).py(px(4.0)).t_xs().semibold().bg(if i == 0 { WHITE } else { white(0.12) }).text_color(if i == 0 { BLACK } else { INK }).child(t));
         let chips = div().flex().flex_wrap().items_center().gap(px(8.0)).children(chips);
         let head = div().face("SV Display", if tall { 47.0 } else { 34.0 }, if tall { 48.0 } else { 36.0 }).text_color(INK).child(title);
         div()
@@ -377,7 +489,11 @@ impl LiveScreen {
             .overflow_hidden()
             .child(div().absolute().size_full().opacity(if tall { 1.0 } else { 0.6 }).children(picture))
             .child(div().absolute().size_full().bg(linear_gradient(90.0, linear_color_stop(BLACK, 0.0), linear_color_stop(alpha(BLACK, 0.45), 1.0))))
-            .child(div().absolute().left_0().right_0().bottom_0().h(px(if tall { 112.0 } else { 64.0 })).bg(linear_gradient(0.0, linear_color_stop(BLACK, 0.0), linear_color_stop(alpha(BLACK, 0.0), 1.0))))
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(if tall { 112.0 } else { 64.0 })).bg(linear_gradient(
+                0.0,
+                linear_color_stop(BLACK, 0.0),
+                linear_color_stop(alpha(BLACK, 0.0), 1.0),
+            )))
             .child(
                 div()
                     .relative()
@@ -395,8 +511,25 @@ impl LiveScreen {
         let left = v.ends_at.map(|e| ((e - now).max(0) + 999) / 1000);
         let which = v.side.map(|s| {
             let (word, long, c) = if s == StartSide::Attack { ("ATK", "Attack first", ATTACK) } else { ("DEF", "Defense first", DEF) };
-            let why = if v.side_verified { "Red attacks first, Blue defends first. Checked on competitive matches." } else { "Red attacks first, Blue defends first. For this queue it is assumed from competitive, unverified." };
-            div().id("side").flex().flex_col().w(px(120.0)).h(px(84.0)).items_center().justify_center().rounded(px(26.0)).bg(Rgba { r: c.r * 0.18, g: c.g * 0.18, b: c.b * 0.18, a: 0.9 }).text_color(c).child(div().t_title(34.0).child(word)).child(div().mt(px(4.0)).t_xs().medium().child(long)).tooltip(tooltip(why))
+            let why = if v.side_verified {
+                "Red attacks first, Blue defends first. Checked on competitive matches."
+            } else {
+                "Red attacks first, Blue defends first. For this queue it is assumed from competitive, unverified."
+            };
+            div()
+                .id("side")
+                .flex()
+                .flex_col()
+                .w(px(120.0))
+                .h(px(84.0))
+                .items_center()
+                .justify_center()
+                .rounded(px(26.0))
+                .bg(Rgba { r: c.r * 0.18, g: c.g * 0.18, b: c.b * 0.18, a: 0.9 })
+                .text_color(c)
+                .child(div().t_title(34.0).child(word))
+                .child(div().mt(px(4.0)).t_xs().medium().child(long))
+                .tooltip(tooltip(why))
         });
         let timer = div()
             .flex()
@@ -420,7 +553,15 @@ impl LiveScreen {
         let theirs = if v.enemies.is_empty() {
             let lock = |i: usize| {
                 let on = i < v.enemy_locked;
-                div().flex().w(px(36.0)).h(px(44.0)).items_center().justify_center().rounded(px(12.0)).bg(if on { alpha(ATTACK, 0.2) } else { white(0.05) }).when(on, |d| d.child(icon("lock-fill", 15.0, ATTACK)))
+                div()
+                    .flex()
+                    .w(px(36.0))
+                    .h(px(44.0))
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(12.0))
+                    .bg(if on { alpha(ATTACK, 0.2) } else { white(0.05) })
+                    .when(on, |d| d.child(icon("lock-fill", 15.0, ATTACK)))
             };
             panel()
                 .w(relative(0.5))
@@ -430,18 +571,22 @@ impl LiveScreen {
                 .child(div().t_head(16.0).text_color(INK).child("Enemy team"))
                 .child(div().mt(px(4.0)).t_sm().text_color(MUTED).child("Riot hasn’t shared opponent IDs yet. Ranks will appear when the roster arrives."))
                 .child(
-                    div()
-                        .mt(px(16.0))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(div().flex().gap(px(8.0)).children((0..v.enemy_size.clamp(1, 12)).map(lock)))
-                        .child(div().flex().items_end().gap(px(6.0)).child(div().t_num(26.0).text_color(INK).child(format!("{}/{}", v.enemy_locked, v.enemy_size))).child(div().mb(px(4.0)).t_xs().text_color(MUTED).child("locked"))),
+                    div().mt(px(16.0)).flex().items_center().justify_between().child(div().flex().gap(px(8.0)).children((0..v.enemy_size.clamp(1, 12)).map(lock))).child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap(px(6.0))
+                            .child(div().t_num(26.0).text_color(INK).child(format!("{}/{}", v.enemy_locked, v.enemy_size)))
+                            .child(div().mb(px(4.0)).t_xs().text_color(MUTED).child("locked")),
+                    ),
                 )
         } else {
             self.team(format!("Enemy team · {}/{} locked", v.enemy_locked, v.enemy_size), &v.enemies, true, detailed, window, cx)
         };
-        div().child(banner).child(div().px(px(side)).pt(px(24.0)).flex().items_center().justify_between().child(div().t_head(18.0).text_color(INK).child("Agent select")).child(self.density(cx))).child(div().px(px(side)).pt(px(12.0)).flex().items_start().gap(px(16.0)).child(ours).child(theirs))
+        div()
+            .child(banner)
+            .child(div().px(px(side)).pt(px(24.0)).flex().items_center().justify_between().child(div().t_head(18.0).text_color(INK).child("Agent select")).child(self.density(cx)))
+            .child(div().px(px(side)).pt(px(12.0)).flex().items_start().gap(px(16.0)).child(ours).child(theirs))
     }
 
     fn in_game(&self, v: &Game, side: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -456,11 +601,34 @@ impl LiveScreen {
             let everyone: Vec<Row> = v.mine.iter().chain(&v.theirs).cloned().collect();
             div().max_w(px(860.0)).mx_auto().flex().child(self.team(format!("Players · {}", everyone.len()), &everyone, false, detailed, window, cx))
         } else {
-            div().flex().items_start().gap(px(20.0)).child(self.team("Your team".into(), &v.mine, false, detailed, window, cx)).child(self.team("Enemy team".into(), &v.theirs, true, detailed, window, cx))
+            div().flex().items_start().gap(px(20.0)).child(self.team("Your team".into(), &v.mine, false, detailed, window, cx)).child(self.team(
+                "Enemy team".into(),
+                &v.theirs,
+                true,
+                detailed,
+                window,
+                cx,
+            ))
         };
         div()
             .child(banner)
-            .child(div().px(px(side)).pt(px(16.0)).flex().items_center().justify_between().child(div().t_xs().text_color(FAINT).child("Click a player for ranks, SV Score, their last five and lifetime stats. Click a name to copy it.")).child(div().flex().items_center().gap(px(8.0)).child(btn("copy-names", "Copy names").small().tone(Tone::Ghost).icon("copy-regular", 14.0).disabled(n == 0).on_click(move |w, cx| copy(w, cx))).child(self.density(cx))))
+            .child(
+                div()
+                    .px(px(side))
+                    .pt(px(16.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().t_xs().text_color(FAINT).child("Click a player for ranks, SV Score, their last five and lifetime stats. Click a name to copy it."))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(btn("copy-names", "Copy names").small().tone(Tone::Ghost).icon("copy-regular", 14.0).disabled(n == 0).on_click(move |w, cx| copy(w, cx)))
+                            .child(self.density(cx)),
+                    ),
+            )
             .child(div().px(px(side)).pt(px(12.0)).child(teams))
     }
 
@@ -483,7 +651,17 @@ impl LiveScreen {
     fn queue(q: &Queue, now: i64) -> Div {
         let secs = q.since.map(|s| (now - s).max(0) as f64 / 1000.0);
         let penalty = q.penalty.map(|p| {
-            div().id("penalty").rounded_full().bg(alpha(LOSS, 0.14)).px(px(10.0)).py(px(3.0)).t_2xs().semibold().text_color(LOSS).child(format!("RR −{}%", (p * 100.0).round())).tooltip(tooltip("Riot’s RR penalty for this party: every player earns and loses this much less RR."))
+            div()
+                .id("penalty")
+                .rounded_full()
+                .bg(alpha(LOSS, 0.14))
+                .px(px(10.0))
+                .py(px(3.0))
+                .t_2xs()
+                .semibold()
+                .text_color(LOSS)
+                .child(format!("RR −{}%", (p * 100.0).round()))
+                .tooltip(tooltip("Riot’s RR penalty for this party: every player earns and loses this much less RR."))
         });
         panel()
             .mb(px(24.0))
@@ -512,26 +690,25 @@ impl LiveScreen {
             .mx_auto()
             .px(px(side))
             .pt(px(24.0))
-            .child(
-                div()
-                    .mb(px(32.0))
-                    .flex()
-                    .items_end()
-                    .justify_between()
-                    .gap(px(32.0))
-                    .child(div().t_page(window.viewport_size().width).text_color(INK).child(name))
-                    .child(div().max_w(px(320.0)).text_right().t_sm().text_color(MUTED).child(if q.is_some() { "Searching for a match." } else { "You are in the menus. Agent select and live matches show up here on their own." })),
-            )
+            .child(div().mb(px(32.0)).flex().items_end().justify_between().gap(px(32.0)).child(div().t_page(window.viewport_size().width).text_color(INK).child(name)).child(
+                div().max_w(px(320.0)).text_right().t_sm().text_color(MUTED).child(if q.is_some() {
+                    "Searching for a match."
+                } else {
+                    "You are in the menus. Agent select and live matches show up here on their own."
+                }),
+            ))
             .children(q.map(|q| Self::queue(q, now)))
             .child(
-                div().flex().items_start().gap(px(20.0)).child(past).child(panel()
-                    .w(px(300.0))
-                    .flex_none()
-                    .p(px(24.0))
-                    .child(div().t_head(16.0).text_color(INK).child("Starting side"))
-                    .child(div().mt(px(8.0)).t_sm().text_color(INK).child("Red attacks first, Blue defends first."))
-                    .child(div().mt(px(2.0)).t_sm().text_color(MUTED).child("Agent select shows your side here."))
-                    .child(div().mt(px(12.0)).t_xs().text_color(FAINT).child("Checked on competitive matches; other spike queues are assumed to match."))),
+                div().flex().items_start().gap(px(20.0)).child(past).child(
+                    panel()
+                        .w(px(300.0))
+                        .flex_none()
+                        .p(px(24.0))
+                        .child(div().t_head(16.0).text_color(INK).child("Starting side"))
+                        .child(div().mt(px(8.0)).t_sm().text_color(INK).child("Red attacks first, Blue defends first."))
+                        .child(div().mt(px(2.0)).t_sm().text_color(MUTED).child("Agent select shows your side here."))
+                        .child(div().mt(px(12.0)).t_xs().text_color(FAINT).child("Checked on competitive matches; other spike queues are assumed to match.")),
+                ),
             )
     }
 
@@ -548,7 +725,16 @@ impl LiveScreen {
             .items_center()
             .justify_center()
             .text_center()
-            .child(div().relative().size(px(128.0)).child(ring(111.0, 0.1)).child(ring(73.0, 0.08)).child(ring(34.0, 0.07)).child(ping).child(div().absolute().left(px(61.0)).top(px(61.0)).size(px(6.0)).rounded_full().bg(WHITE)))
+            .child(
+                div()
+                    .relative()
+                    .size(px(128.0))
+                    .child(ring(111.0, 0.1))
+                    .child(ring(73.0, 0.08))
+                    .child(ring(34.0, 0.07))
+                    .child(ping)
+                    .child(div().absolute().left(px(61.0)).top(px(61.0)).size(px(6.0)).rounded_full().bg(WHITE)),
+            )
             .child(div().mt(px(32.0)).t_title(30.0).text_color(INK).child("Waiting for Valorant"))
             .child(div().mt(px(10.0)).max_w(px(384.0)).t_base().text_color(MUTED).child(message))
             .child(div().mt(px(6.0)).t_sm().text_color(FAINT).child("Checking every few seconds. Start the game and this page fills in by itself."))
@@ -579,12 +765,18 @@ impl Render for LiveScreen {
         div()
             .relative()
             .size_full()
-            .child(div().id("live").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                if s.scroll.wheel(e) {
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            })).child(page)))
+            .child(
+                div().id("live").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
+                    div()
+                        .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                            if s.scroll.wheel(e) {
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }))
+                        .child(page),
+                ),
+            )
             .children(bar)
     }
 }

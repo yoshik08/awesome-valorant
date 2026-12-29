@@ -120,7 +120,32 @@ impl Lineups {
         let b = &model.read(cx).backend;
         let stars = b.settings.text("lineupFavorites").map(|t| t.split('\n').filter(|s| !s.is_empty()).map(str::to_owned).collect()).unwrap_or_default();
         let mine = b.lineups.mine().unwrap_or_default();
-        Self { model, shell, tab: 0, agents: Vec::new(), maps: Vec::new(), agent: 0, map: 0, side: 0, ability: None, library: Load::default(), layout: None, stars, only_stars: false, over: None, menu: None, mine, show_agent: None, show_map: None, draft: Lineup::default(), title, link, notes, scroll: Scroller::default(), _subs: subs }
+        Self {
+            model,
+            shell,
+            tab: 0,
+            agents: Vec::new(),
+            maps: Vec::new(),
+            agent: 0,
+            map: 0,
+            side: 0,
+            ability: None,
+            library: Load::default(),
+            layout: None,
+            stars,
+            only_stars: false,
+            over: None,
+            menu: None,
+            mine,
+            show_agent: None,
+            show_map: None,
+            draft: Lineup::default(),
+            title,
+            link,
+            notes,
+            scroll: Scroller::default(),
+            _subs: subs,
+        }
     }
 
     /// 0 the library, 1 your own.
@@ -196,7 +221,13 @@ impl Lineups {
         let bytes = cx.global::<Pictures>().bytes(&url);
         cx.spawn(async move |this, cx| {
             let Some(b) = bytes.await else { return };
-            let kind = if url.ends_with(".svg") { ImageFormat::Svg } else if url.ends_with(".png") { ImageFormat::Png } else { ImageFormat::Jpeg };
+            let kind = if url.ends_with(".svg") {
+                ImageFormat::Svg
+            } else if url.ends_with(".png") {
+                ImageFormat::Png
+            } else {
+                ImageFormat::Jpeg
+            };
             let picture = Arc::new(Image::from_bytes(kind, b.to_vec()));
             _ = this.update(cx, |s, cx| {
                 s.layout = Some((url, picture));
@@ -334,33 +365,63 @@ impl Lineups {
             _ => {}
         }
         cx.notify();
-        format!("{} agents, {:?} tips, stale {:?}, layout {:?}, error {:?}, {} own, {} starred", self.agents.len(), self.library.v.as_ref().map(|v| v.tips.len()), self.library.v.as_ref().map(|v| v.stale), self.library.v.as_ref().map(|v| v.layout.is_some()), self.library.err, self.mine.len(), self.stars.len())
+        format!(
+            "{} agents, {:?} tips, stale {:?}, layout {:?}, error {:?}, {} own, {} starred",
+            self.agents.len(),
+            self.library.v.as_ref().map(|v| v.tips.len()),
+            self.library.v.as_ref().map(|v| v.stale),
+            self.library.v.as_ref().map(|v| v.layout.is_some()),
+            self.library.err,
+            self.mine.len(),
+            self.stars.len()
+        )
     }
 
-    fn select(&self, id: &'static str, which: Menu, shown: String, options: Vec<(Option<String>, String)>, now: Option<&String>, pick: fn(&mut Self, Option<String>, &mut Context<Self>), window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn select(
+        &self,
+        id: &'static str,
+        which: Menu,
+        shown: String,
+        options: Vec<(Option<String>, String)>,
+        now: Option<&String>,
+        pick: fn(&mut Self, Option<String>, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let open = self.menu.filter(|m| m.0 == which).map(|m| m.1);
         let me = cx.entity();
         let options = options
             .into_iter()
             .map(|(key, name)| {
                 let (me, on) = (me.clone(), key.as_ref() == now);
-                (name.into(), None, on, click(move |_, cx| me.update(cx, |s, cx| {
-                    s.menu = None;
-                    pick(s, key.clone(), cx);
-                    cx.notify();
-                })))
+                (
+                    name.into(),
+                    None,
+                    on,
+                    click(move |_, cx| {
+                        me.update(cx, |s, cx| {
+                            s.menu = None;
+                            pick(s, key.clone(), cx);
+                            cx.notify();
+                        })
+                    }),
+                )
             })
             .collect();
         let shut = me.clone();
         Select { id, label: shown.into(), width: 220.0, open, options }.show(
-            move |_, cx| me.update(cx, |s, cx| {
-                s.menu = if s.menu.is_some_and(|m| m.0 == which) { None } else { Some((which, Instant::now())) };
-                cx.notify();
-            }),
-            move |_, cx| shut.update(cx, |s, cx| {
-                s.menu = None;
-                cx.notify();
-            }),
+            move |_, cx| {
+                me.update(cx, |s, cx| {
+                    s.menu = if s.menu.is_some_and(|m| m.0 == which) { None } else { Some((which, Instant::now())) };
+                    cx.notify();
+                })
+            },
+            move |_, cx| {
+                shut.update(cx, |s, cx| {
+                    s.menu = None;
+                    cx.notify();
+                })
+            },
             window,
             cx,
         )
@@ -417,10 +478,19 @@ impl Lineups {
         let map_name = self.maps.get(self.map).map(|m| m.1.clone()).unwrap_or_default();
         let maps = self.maps.iter().map(|m| (Some(m.0.clone()), m.1.clone())).collect();
         let now = self.maps.get(self.map).map(|m| m.0.clone());
-        let map = self.select("lineup-map", Menu::Map, map_name.clone(), maps, now.as_ref(), |s, id, cx| {
-            s.map = s.maps.iter().position(|m| Some(&m.0) == id.as_ref()).unwrap_or(0);
-            s.read(false, cx);
-        }, window, cx);
+        let map = self.select(
+            "lineup-map",
+            Menu::Map,
+            map_name.clone(),
+            maps,
+            now.as_ref(),
+            |s, id, cx| {
+                s.map = s.maps.iter().position(|m| Some(&m.0) == id.as_ref()).unwrap_or(0);
+                s.read(false, cx);
+            },
+            window,
+            cx,
+        );
         let ability = (abilities.len() > 1).then(|| {
             let options = std::iter::once((None, "All abilities".to_owned())).chain(abilities.iter().map(|a| (Some(a.clone()), ability_name(Some(a))))).collect();
             let shown = self.ability.as_deref().map_or("All abilities".into(), |a| ability_name(Some(a)));
@@ -435,10 +505,12 @@ impl Lineups {
             .items_center()
             .gap(px(10.0))
             .child(map)
-            .child(segmented("lineup-side", ["Both sides", "Attack", "Defense"], self.side, move |i, _, cx| pick.update(cx, |s, cx| {
-                s.side = i;
-                cx.notify();
-            })))
+            .child(segmented("lineup-side", ["Both sides", "Attack", "Defense"], self.side, move |i, _, cx| {
+                pick.update(cx, |s, cx| {
+                    s.side = i;
+                    cx.notify();
+                })
+            }))
             .children(ability)
             .child(
                 div()
@@ -460,8 +532,18 @@ impl Lineups {
                     })),
             )
             .child(div().flex_1())
-            .children(v.as_ref().and_then(|v| v.fetched_at.map(|t| div().t_xs().text_color(if v.stale { WARN } else { MUTED }).child(format!("{}updated {}", if v.stale { "Blitz can’t be reached, last copy · " } else { "" }, ago(t, wall))))))
-            .child(btn("lineup-refresh", if self.library.busy { "Reading…" } else { "Refresh" }).small().tone(Tone::Ghost).disabled(self.library.busy).on_click(move |_, cx| again.update(cx, |s, cx| s.read(true, cx))));
+            .children(v.as_ref().and_then(|v| {
+                v.fetched_at.map(|t| {
+                    div().t_xs().text_color(if v.stale { WARN } else { MUTED }).child(format!("{}updated {}", if v.stale { "Blitz can’t be reached, last copy · " } else { "" }, ago(t, wall)))
+                })
+            }))
+            .child(
+                btn("lineup-refresh", if self.library.busy { "Reading…" } else { "Refresh" })
+                    .small()
+                    .tone(Tone::Ghost)
+                    .disabled(self.library.busy)
+                    .on_click(move |_, cx| again.update(cx, |s, cx| s.read(true, cx))),
+            );
         let mut out = div().flex().flex_col().gap(px(20.0)).child(div().flex().flex_wrap().gap(px(4.0)).children(faces)).child(bar);
         if let Some(e) = &self.library.err {
             out = out.child(error_note(e.clone()));
@@ -469,12 +551,29 @@ impl Lineups {
         let Some(v) = v else { return out.when(self.library.err.is_none(), |d| d.child(div().h(px(288.0)).child(skeleton("tips", 20.0)))) };
         let key = |t: &Tip| format!("{}/{}/{}", v.agent, v.map, t.id);
         let side = [None, Some("attack"), Some("defense")][self.side];
-        let mut shown: Vec<&Tip> = v.tips.iter().filter(|t| (side.is_none() || t.side.as_deref() == side) && (self.ability.is_none() || t.ability == self.ability) && (!only || self.stars.contains(&key(t)))).collect();
+        let mut shown: Vec<&Tip> =
+            v.tips.iter().filter(|t| (side.is_none() || t.side.as_deref() == side) && (self.ability.is_none() || t.ability == self.ability) && (!only || self.stars.contains(&key(t)))).collect();
         shown.sort_by_key(|t| !self.stars.contains(&key(t)));
         let source = v.source.clone();
-        let credit = div().flex().gap(px(4.0)).t_xs().text_color(FAINT).child("Lineups and clips by").child(div().id("blitz").text_color(MUTED).underline().child("Blitz.gg").on_click(move |_, _, cx| cx.open_url(&source))).child(", read when you open an agent and map, and kept for a day.");
+        let credit = div()
+            .flex()
+            .gap(px(4.0))
+            .t_xs()
+            .text_color(FAINT)
+            .child("Lineups and clips by")
+            .child(div().id("blitz").text_color(MUTED).underline().child("Blitz.gg").on_click(move |_, _, cx| cx.open_url(&source)))
+            .child(", read when you open an agent and map, and kept for a day.");
         if shown.is_empty() {
-            let why = if only && !v.tips.is_empty() { "No favourites here yet. The star on a lineup adds it.".to_owned() } else if !v.tips.is_empty() { "No lineups for this side or ability.".into() } else { format!("Blitz has no {} lineups for {map_name} yet. They exist mostly for agents with utility you throw or bounce (Sova, Viper, Brimstone, Killjoy, KAY/O, Fade, Gekko…).", self.agents[self.agent].1) };
+            let why = if only && !v.tips.is_empty() {
+                "No favourites here yet. The star on a lineup adds it.".to_owned()
+            } else if !v.tips.is_empty() {
+                "No lineups for this side or ability.".into()
+            } else {
+                format!(
+                    "Blitz has no {} lineups for {map_name} yet. They exist mostly for agents with utility you throw or bounce (Sova, Viper, Brimstone, Killjoy, KAY/O, Fade, Gekko…).",
+                    self.agents[self.agent].1
+                )
+            };
             return out.child(note("", &why)).child(credit);
         }
         let map_size = if v.layout.is_some() { (width * 0.32).clamp(260.0, 400.0).floor() } else { 0.0 };
@@ -517,7 +616,9 @@ impl Lineups {
                 .w(px(map_size))
                 .flex_none()
                 .child(div().relative().size(px(map_size)).rounded(px(16.0)).bg(white(0.03)).child(div().absolute().size_full().opacity(0.8).children(picture)).children(dots))
-                .child(div().mt(px(8.0)).flex().gap(px(12.0)).t_2xs().text_color(FAINT).child(legend(ATTACK, "Attack")).child(legend(DEFENSE, "Defense")).child(div().ml_auto().child("where it lands")))
+                .child(
+                    div().mt(px(8.0)).flex().gap(px(12.0)).t_2xs().text_color(FAINT).child(legend(ATTACK, "Attack")).child(legend(DEFENSE, "Defense")).child(div().ml_auto().child("where it lands")),
+                )
         });
         let room = width - if left.is_some() { map_size + 20.0 } else { 0.0 };
         let columns = ((room + 16.0) / 236.0).floor().max(1.0);
@@ -549,12 +650,55 @@ impl Lineups {
                             .overflow_hidden()
                             .bg(BLACK)
                             .children(picture)
-                            .when(t.video.is_some(), |d| d.child(div().absolute().size_full().flex().items_center().justify_center().opacity(0.0).group_hover("tip", |s| s.opacity(1.0)).child(div().flex().size(px(44.0)).items_center().justify_center().rounded_full().bg(white(0.9)).child(icon("play-fill", 18.0, BLACK)))))
-                            .child(div().absolute().left(px(8.0)).top(px(8.0)).flex().size(px(24.0)).items_center().justify_center().rounded_full().bg(alpha(BLACK, 0.7)).body(11.0, 14.0).semibold().tabular().text_color(INK).child((i + 1).to_string()))
-                            .child(div().id(("star", i)).absolute().right(px(8.0)).top(px(8.0)).flex().size(px(28.0)).items_center().justify_center().rounded_full().bg(alpha(BLACK, 0.7)).child(icon(if starred { "star-fill" } else { "star-bold" }, 14.0, if starred { WARN } else { alpha(INK, 0.7) })).tooltip(tooltip(if starred { "Remove from favourites" } else { "Add to favourites" })).on_click(cx.listener(move |s, _, _, cx| {
-                                cx.stop_propagation();
-                                s.star(k.clone(), cx);
-                            }))),
+                            .when(t.video.is_some(), |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .size_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .opacity(0.0)
+                                        .group_hover("tip", |s| s.opacity(1.0))
+                                        .child(div().flex().size(px(44.0)).items_center().justify_center().rounded_full().bg(white(0.9)).child(icon("play-fill", 18.0, BLACK))),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(8.0))
+                                    .top(px(8.0))
+                                    .flex()
+                                    .size(px(24.0))
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .bg(alpha(BLACK, 0.7))
+                                    .body(11.0, 14.0)
+                                    .semibold()
+                                    .tabular()
+                                    .text_color(INK)
+                                    .child((i + 1).to_string()),
+                            )
+                            .child(
+                                div()
+                                    .id(("star", i))
+                                    .absolute()
+                                    .right(px(8.0))
+                                    .top(px(8.0))
+                                    .flex()
+                                    .size(px(28.0))
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .bg(alpha(BLACK, 0.7))
+                                    .child(icon(if starred { "star-fill" } else { "star-bold" }, 14.0, if starred { WARN } else { alpha(INK, 0.7) }))
+                                    .tooltip(tooltip(if starred { "Remove from favourites" } else { "Add to favourites" }))
+                                    .on_click(cx.listener(move |s, _, _, cx| {
+                                        cx.stop_propagation();
+                                        s.star(k.clone(), cx);
+                                    })),
+                            ),
                     )
                     .child(div().flex().flex_col().flex_1().gap(px(4.0)).p(px(14.0)).child(div().t_sm().medium().line_clamp(2).text_color(INK).child(t.title.clone())).child(about(t).mt_auto()))
                     .on_hover(cx.listener(move |s, on: &bool, _, cx| {
@@ -568,24 +712,52 @@ impl Lineups {
                     .on_click(cx.listener(move |s, _, w, cx| s.open(&tip, w, cx))),
             );
         }
-        out.child(div().flex().items_start().gap(px(20.0)).when(self.library.busy, |d| d.opacity(0.6)).children(left).child(div().w(px(room)).flex().flex_wrap().gap(px(16.0)).children(cards))).child(credit)
+        out.child(div().flex().items_start().gap(px(20.0)).when(self.library.busy, |d| d.opacity(0.6)).children(left).child(div().w(px(room)).flex().flex_wrap().gap(px(16.0)).children(cards)))
+            .child(credit)
     }
 
     fn pictures(&self, l: &[String], h: f32, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
         let w = (h * 16.0 / 9.0).floor();
-        l.iter().map(|u| div().relative().w(px(w)).h(px(h)).flex_none().rounded(px(12.0)).bg(white(0.04)).children(art(std::slice::from_ref(u), w, h, Look::Cover, 12.0, 1.0, 0.0, window, cx))).collect()
+        l.iter()
+            .map(|u| div().relative().w(px(w)).h(px(h)).flex_none().rounded(px(12.0)).bg(white(0.04)).children(art(std::slice::from_ref(u), w, h, Look::Cover, 12.0, 1.0, 0.0, window, cx)))
+            .collect()
     }
 
     fn mine_tab(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let agent = self.select("show-agent", Menu::ShowAgent, Self::name_of(&self.agents, self.show_agent.as_ref(), "All agents"), Self::any("All agents", &self.agents), self.show_agent.as_ref(), |s, id, _| s.show_agent = id, window, cx);
-        let map = self.select("show-map", Menu::ShowMap, Self::name_of(&self.maps, self.show_map.as_ref(), "All maps"), Self::any("All maps", &self.maps), self.show_map.as_ref(), |s, id, _| s.show_map = id, window, cx);
+        let agent = self.select(
+            "show-agent",
+            Menu::ShowAgent,
+            Self::name_of(&self.agents, self.show_agent.as_ref(), "All agents"),
+            Self::any("All agents", &self.agents),
+            self.show_agent.as_ref(),
+            |s, id, _| s.show_agent = id,
+            window,
+            cx,
+        );
+        let map = self.select(
+            "show-map",
+            Menu::ShowMap,
+            Self::name_of(&self.maps, self.show_map.as_ref(), "All maps"),
+            Self::any("All maps", &self.maps),
+            self.show_map.as_ref(),
+            |s, id, _| s.show_map = id,
+            window,
+            cx,
+        );
         let mut list = Vec::new();
         for l in self.mine.iter().filter(|l| (self.show_agent.is_none() || l.agent_id == self.show_agent) && (self.show_map.is_none() || l.map_id == self.show_map)) {
             let id = l.id.clone();
             let images = self.pictures(&l.images, 112.0, window, cx);
             let links = l.links.iter().enumerate().map(|(i, u)| {
                 let to = u.clone();
-                div().id(ElementId::Name(format!("link-{}-{i}", l.id).into())).truncate().t_xs().text_color(MUTED).hover(|s| s.text_color(INK)).child(u.clone()).on_click(move |_, _, cx| cx.open_url(&to))
+                div()
+                    .id(ElementId::Name(format!("link-{}-{i}", l.id).into()))
+                    .truncate()
+                    .t_xs()
+                    .text_color(MUTED)
+                    .hover(|s| s.text_color(INK))
+                    .child(u.clone())
+                    .on_click(move |_, _, cx| cx.open_url(&to))
             });
             let me = cx.entity();
             list.push(
@@ -597,9 +769,12 @@ impl Lineups {
                             .items_start()
                             .justify_between()
                             .gap(px(12.0))
-                            .child(
-                                div().min_w_0().child(div().t_head(15.0).text_color(INK).child(l.title.clone())).child(div().mt(px(2.0)).t_xs().text_color(MUTED).child(format!("{} · {}{}", Self::name_of(&self.agents, l.agent_id.as_ref(), "Any agent"), Self::name_of(&self.maps, l.map_id.as_ref(), "Any map"), l.site.as_ref().map_or(String::new(), |s| if s == "Mid" { " · Mid".into() } else { format!(" · {s} site") })))),
-                            )
+                            .child(div().min_w_0().child(div().t_head(15.0).text_color(INK).child(l.title.clone())).child(div().mt(px(2.0)).t_xs().text_color(MUTED).child(format!(
+                                "{} · {}{}",
+                                Self::name_of(&self.agents, l.agent_id.as_ref(), "Any agent"),
+                                Self::name_of(&self.maps, l.map_id.as_ref(), "Any map"),
+                                l.site.as_ref().map_or(String::new(), |s| if s == "Mid" { " · Mid".into() } else { format!(" · {s} site") })
+                            ))))
                             .child(btn(ElementId::Name(format!("delete-{id}").into()), "Delete").small().tone(Tone::Danger).on_click(move |_, cx| me.update(cx, |s, cx| s.delete(&id, cx)))),
                     )
                     .children(l.notes.as_ref().map(|n| div().mt(px(8.0)).t_sm().text_color(alpha(INK, 0.85)).child(n.clone())))
@@ -608,10 +783,22 @@ impl Lineups {
             );
         }
         let none = list.is_empty();
-        let field = |i: &Entity<InputState>| div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false));
+        let field = |i: &Entity<InputState>| {
+            div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
+        };
         let d = &self.draft;
-        let for_agent = self.select("draft-agent", Menu::Agent, Self::name_of(&self.agents, d.agent_id.as_ref(), "Agent"), Self::any("Any agent", &self.agents), d.agent_id.as_ref(), |s, id, _| s.draft.agent_id = id, window, cx);
-        let for_map = self.select("draft-map", Menu::OnMap, Self::name_of(&self.maps, d.map_id.as_ref(), "Map"), Self::any("Any map", &self.maps), d.map_id.as_ref(), |s, id, _| s.draft.map_id = id, window, cx);
+        let for_agent = self.select(
+            "draft-agent",
+            Menu::Agent,
+            Self::name_of(&self.agents, d.agent_id.as_ref(), "Agent"),
+            Self::any("Any agent", &self.agents),
+            d.agent_id.as_ref(),
+            |s, id, _| s.draft.agent_id = id,
+            window,
+            cx,
+        );
+        let for_map =
+            self.select("draft-map", Menu::OnMap, Self::name_of(&self.maps, d.map_id.as_ref(), "Map"), Self::any("Any map", &self.maps), d.map_id.as_ref(), |s, id, _| s.draft.map_id = id, window, cx);
         let sites = std::iter::once((None, "Any site".to_owned())).chain(SITES.map(|s| (Some(s.to_owned()), s.to_owned()))).collect();
         let site = self.select("draft-site", Menu::Site, d.site.clone().unwrap_or("Site".into()), sites, d.site.as_ref(), |s, id, _| s.draft.site = id, window, cx);
         let images = self.pictures(&d.images, 60.0, window, cx);
@@ -637,7 +824,16 @@ impl Lineups {
             .flex()
             .items_start()
             .gap(px(20.0))
-            .child(div().w(px(width - 360.0)).flex().flex_col().gap(px(12.0)).child(div().flex().gap(px(8.0)).child(agent).child(map)).children(list).when(none, |d| d.child(note("", "No saved lineups yet. Add your own with screenshots and links."))))
+            .child(
+                div()
+                    .w(px(width - 360.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .child(div().flex().gap(px(8.0)).child(agent).child(map))
+                    .children(list)
+                    .when(none, |d| d.child(note("", "No saved lineups yet. Add your own with screenshots and links."))),
+            )
             .child(form)
     }
 }
@@ -649,11 +845,13 @@ impl Render for Lineups {
         let (width, _) = page_width(&self.scroll, 1280.0, window);
         let me = cx.entity();
         let tab = if self.tab == 0 { self.library_tab(width, window, cx) } else { self.mine_tab(width, window, cx) };
-        let head = page_head("Lineups", window).child(segmented("lineup-tabs", ["Library", "My lineups"], self.tab, move |i, _, cx| me.update(cx, |s, cx| {
-            (s.tab, s.menu) = (i, None);
-            s.scroll.jump(0.0);
-            cx.notify();
-        })));
+        let head = page_head("Lineups", window).child(segmented("lineup-tabs", ["Library", "My lineups"], self.tab, move |i, _, cx| {
+            me.update(cx, |s, cx| {
+                (s.tab, s.menu) = (i, None);
+                s.scroll.jump(0.0);
+                cx.notify();
+            })
+        }));
         page("lineups", &self.scroll, |s: &mut Self| &mut s.scroll, 1280.0, div().child(head).child(tab), window, cx)
     }
 }
@@ -684,7 +882,14 @@ impl Render for TipSheet {
                 .items_start()
                 .gap(px(24.0))
                 .p(px(24.0))
-                .child(div().flex_1().min_w_0().child(div().flex().gap(px(4.0)).t_xs().text_color(MUTED).child(format!("{} ·", self.agent)).child(about(t))).child(div().mt(px(4.0)).t_head(20.0).text_color(INK).child(t.title.clone())).children(t.description.as_ref().map(|d| div().mt(px(8.0)).t_sm().text_color(alpha(INK, 0.8)).child(d.clone()))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().flex().gap(px(4.0)).t_xs().text_color(MUTED).child(format!("{} ·", self.agent)).child(about(t)))
+                        .child(div().mt(px(4.0)).t_head(20.0).text_color(INK).child(t.title.clone()))
+                        .children(t.description.as_ref().map(|d| div().mt(px(8.0)).t_sm().text_color(alpha(INK, 0.8)).child(d.clone()))),
+                )
                 .child(btn("close-tip", "Close").on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.close_over(cx)))),
         );
         let player = self.player.clone();

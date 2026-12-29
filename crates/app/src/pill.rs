@@ -171,20 +171,13 @@ impl Pill {
 
     fn health_box(&self, r: &Report, cx: &mut Context<Self>) -> Div {
         let one = |i: &sv_shared::health::Item| {
-            div()
-                .flex()
-                .items_start()
-                .gap(px(10.0))
-                .px(px(12.0))
-                .py(px(8.0))
-                .child(div().mt(px(6.0)).child(dot(8.0, color(i.state))))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(div().flex().justify_between().gap(px(8.0)).t_sm().text_color(INK).child(i.label).child(div().t_2xs().text_color(FAINT).child(i.state.word())))
-                        .child(div().t_xs().text_color(MUTED).child(i.detail.clone())),
-                )
+            div().flex().items_start().gap(px(10.0)).px(px(12.0)).py(px(8.0)).child(div().mt(px(6.0)).child(dot(8.0, color(i.state)))).child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .child(div().flex().justify_between().gap(px(8.0)).t_sm().text_color(INK).child(i.label).child(div().t_2xs().text_color(FAINT).child(i.state.word())))
+                    .child(div().t_xs().text_color(MUTED).child(i.detail.clone())),
+            )
         };
         let has = |l: &[Action]| r.items.iter().any(|i| i.action.is_some_and(|a| l.contains(&a)));
         let me = cx.entity();
@@ -233,7 +226,11 @@ impl Pill {
                 .when(selected, |d| d.bg(white(0.06)))
                 .hover(|s| s.bg(white(0.07)))
                 .child(dot(8.0, dot_color))
-                .child(div().min_w_0().flex_1().child(div().truncate().t_sm().text_color(INK).child(title)).child(div().truncate().t_xs().text_color(MUTED).child(if working { "Switching…".into() } else { detail })))
+                .child(div().min_w_0().flex_1().child(div().truncate().t_sm().text_color(INK).child(title)).child(div().truncate().t_xs().text_color(MUTED).child(if working {
+                    "Switching…".into()
+                } else {
+                    detail
+                })))
                 .when(selected, |d| d.child(icon("check-bold", 16.0, INK)))
                 .when(free, |d| d.on_click(move |_, w, cx| on(w, cx)))
         };
@@ -255,7 +252,11 @@ impl Pill {
                 let selected = pinned && a.active;
                 let expired = a.status == AccountStatus::Expired;
                 let same = a.puuid.is_some() && a.puuid == client;
-                let detail = if expired { "Needs a new login · click to sign in".into() } else { format!("Saved sign-in{}{}", a.region.as_ref().map_or(String::new(), |r| format!(" · {}", r.to_uppercase())), if same { " · same as Riot Client" } else { "" }) };
+                let detail = if expired {
+                    "Needs a new login · click to sign in".into()
+                } else {
+                    format!("Saved sign-in{}{}", a.region.as_ref().map_or(String::new(), |r| format!(" · {}", r.to_uppercase())), if same { " · same as Riot Client" } else { "" })
+                };
                 let color = match a.status {
                     AccountStatus::Ok => WIN,
                     AccountStatus::Expired => LOSS,
@@ -286,7 +287,13 @@ impl Pill {
                     .pt(px(6.0))
                     .pb(px(8.0))
                     .child(div().min_w_0().flex_1().child(div().t_sm().semibold().text_color(INK).child("Riot accounts")).child(div().t_xs().text_color(MUTED).child("Which account is shown")))
-                    .child(btn("account-recheck", if checking { "Checking…" } else { "Check now" }).small().icon("arrows-clockwise-bold", 14.0).disabled(busy.is_some()).on_click(move |_, cx| check.update(cx, |p, cx| p.recheck(cx)))),
+                    .child(
+                        btn("account-recheck", if checking { "Checking…" } else { "Check now" })
+                            .small()
+                            .icon("arrows-clockwise-bold", 14.0)
+                            .disabled(busy.is_some())
+                            .on_click(move |_, cx| check.update(cx, |p, cx| p.recheck(cx))),
+                    ),
             )
             .child(first)
             .children(saved)
@@ -301,7 +308,13 @@ impl Pill {
                     .border_color(white(0.06))
                     .px(px(4.0))
                     .pt(px(8.0))
-                    .child(btn("account-add", "Add a Riot account").small().tone(Tone::Ghost).icon("user-plus-regular", 16.0).on_click(move |_, cx| _ = add.update(cx, |s, cx| s.settings.clone().update(cx, |s, cx| s.sign_in(None, true, cx)))))
+                    .child(
+                        btn("account-add", "Add a Riot account")
+                            .small()
+                            .tone(Tone::Ghost)
+                            .icon("user-plus-regular", 16.0)
+                            .on_click(move |_, cx| _ = add.update(cx, |s, cx| s.settings.clone().update(cx, |s, cx| s.sign_in(None, true, cx)))),
+                    )
                     .child(btn("account-manage", "Manage…").small().tone(Tone::Ghost).on_click(move |_, cx| manage.update(cx, |p, cx| p.settings(settings::ACCOUNTS, cx)))),
             )
     }
@@ -314,8 +327,20 @@ impl Render for Pill {
         let report = health(m);
         let running = m.session.as_ref().is_some_and(|s| s.valorant_running);
         let (tone, head, sub) = if m.is_connected() {
-            let source = if mock { "Mock" } else if m.source() == TokenSource::SignIn { "Saved sign-in" } else { "Riot Client" };
-            let sub = if running { format!("{} · {}", if mock { "Mock" } else { "Valorant" }, m.live.phase().label()) } else if mock || m.source() == TokenSource::SignIn { format!("{source} · Valorant closed") } else { "Valorant closed".into() };
+            let source = if mock {
+                "Mock"
+            } else if m.source() == TokenSource::SignIn {
+                "Saved sign-in"
+            } else {
+                "Riot Client"
+            };
+            let sub = if running {
+                format!("{} · {}", if mock { "Mock" } else { "Valorant" }, m.live.phase().label())
+            } else if mock || m.source() == TokenSource::SignIn {
+                format!("{source} · Valorant closed")
+            } else {
+                "Valorant closed".into()
+            };
             (WIN, m.account_name().unwrap_or("Connected".into()), sub)
         } else if let Some(t) = &m.trouble {
             (WARN, "Waiting for Riot".into(), t.to_string())

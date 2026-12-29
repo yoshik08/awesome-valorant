@@ -240,7 +240,14 @@ fn trim_rounds(raw: &Value) -> Vec<RoundRecord> {
             let t = num(if k["roundTime"].is_null() { &k["timeSinceRoundStartMillis"] } else { &k["roundTime"] });
             if seen.insert(format!("{killer}>{victim}@{}", crate::rounds::round(t / 100.0))) {
                 let f = &k["finishingDamage"];
-                kills.push(RoundKill { t, killer, victim, assists: list(&k["assistants"]).iter().filter_map(|a| a.as_str().map(str::to_owned)).collect(), how: text(&f["damageType"]), weapon: text(&f["damageItem"]) });
+                kills.push(RoundKill {
+                    t,
+                    killer,
+                    victim,
+                    assists: list(&k["assistants"]).iter().filter_map(|a| a.as_str().map(str::to_owned)).collect(),
+                    how: text(&f["damageType"]),
+                    weapon: text(&f["damageItem"]),
+                });
             }
         };
         let mut players = Vec::new();
@@ -319,7 +326,10 @@ impl Details {
         };
         let players = list(&raw["players"]);
         let per_player = |key: &dyn Fn(&Value) -> Value| -> Vec<(String, Value)> { players.iter().filter_map(|p| Some((text(&p["subject"])?, key(p)))).filter(|x| x.1.is_object()).collect() };
-        let casts: BTreeMap<_, _> = per_player(&|p| p["stats"]["abilityCasts"].clone()).into_iter().map(|(id, c)| (id, Casts { grenade: num(&c["grenadeCasts"]), a1: num(&c["ability1Casts"]), a2: num(&c["ability2Casts"]), ult: num(&c["ultimateCasts"]) })).collect();
+        let casts: BTreeMap<_, _> = per_player(&|p| p["stats"]["abilityCasts"].clone())
+            .into_iter()
+            .map(|(id, c)| (id, Casts { grenade: num(&c["grenadeCasts"]), a1: num(&c["ability1Casts"]), a2: num(&c["ability2Casts"]), ult: num(&c["ultimateCasts"]) }))
+            .collect();
         let behavior: BTreeMap<_, _> = per_player(&|p| p["behaviorFactors"].clone())
             .into_iter()
             .map(|(id, b)| (id, Behavior { afk: num(&b["afkRounds"]), spawn: num(&b["stayedInSpawnRounds"]), ff_out: num(&b["friendlyFireOutgoing"]), ff_in: num(&b["friendlyFireIncoming"]) }))
@@ -332,8 +342,15 @@ impl Details {
             start_time: num(&info["gameStartMillis"]) as i64,
             length_ms: some(&info["gameLengthMillis"]),
             players: players.iter().filter(|p| p["subject"].is_string()).map(player).collect(),
-            teams: list(&raw["teams"]).iter().filter(|t| !t["teamId"].is_null()).map(|t| Team { team_id: t["teamId"].as_str().unwrap_or_default().into(), won: t["won"] == true, rounds_won: num(&t["roundsWon"]) as i64 }).collect(),
-            round_results: results.iter().map(|r| RoundResult { round_num: num(&r["roundNum"]) as i64, winning_team: r["winningTeam"].as_str().map(str::to_owned), bomb_planter: r["bombPlanter"].as_str().map(str::to_owned) }).collect(),
+            teams: list(&raw["teams"])
+                .iter()
+                .filter(|t| !t["teamId"].is_null())
+                .map(|t| Team { team_id: t["teamId"].as_str().unwrap_or_default().into(), won: t["won"] == true, rounds_won: num(&t["roundsWon"]) as i64 })
+                .collect(),
+            round_results: results
+                .iter()
+                .map(|r| RoundResult { round_num: num(&r["roundNum"]) as i64, winning_team: r["winningTeam"].as_str().map(str::to_owned), bomb_planter: r["bombPlanter"].as_str().map(str::to_owned) })
+                .collect(),
             party_data: Some(players.iter().any(|p| text(&p["partyId"]).is_some())),
             rounds: has.then(|| trim_rounds(raw)),
             extras: if has { Extras { casts: (!casts.is_empty()).then_some(casts), behavior: (!behavior.is_empty()).then_some(behavior) } } else { Extras::default() },

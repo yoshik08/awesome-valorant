@@ -31,7 +31,12 @@ pub type Show<T> = Box<dyn Fn(T) + Send + Sync>;
 
 /// Runs a job on the services' threads and brings everything it shows back to the screen: `Ok` for each thing shown,
 /// `Err` once at the end, with the reason when it failed.
-pub fn run<E: 'static, T: Send + 'static, F>(b: Arc<Backend>, cx: &mut Context<E>, job: impl FnOnce(Arc<Backend>, Show<T>) -> F, got: impl Fn(&mut E, Result<T, Option<String>>, &mut Context<E>) + 'static) -> Task<()>
+pub fn run<E: 'static, T: Send + 'static, F>(
+    b: Arc<Backend>,
+    cx: &mut Context<E>,
+    job: impl FnOnce(Arc<Backend>, Show<T>) -> F,
+    got: impl Fn(&mut E, Result<T, Option<String>>, &mut Context<E>) + 'static,
+) -> Task<()>
 where
     F: Future<Output = Result<(), String>> + Send + 'static,
 {

@@ -46,10 +46,22 @@ pub fn trs_tone(t: f64) -> Rgba {
     }
 }
 pub fn swing_tone(x: f64) -> Rgba {
-    if x >= 0.02 { WIN } else if x <= -0.02 { LOSS } else { MUTED }
+    if x >= 0.02 {
+        WIN
+    } else if x <= -0.02 {
+        LOSS
+    } else {
+        MUTED
+    }
 }
 pub fn rating_tone(r: f64) -> Rgba {
-    if r >= 1.15 { WIN } else if r >= 0.95 { INK } else { LOSS }
+    if r >= 1.15 {
+        WIN
+    } else if r >= 0.95 {
+        INK
+    } else {
+        LOSS
+    }
 }
 pub fn percent(x: f64) -> String {
     format!("{}%", round(x * 100.0))
@@ -58,7 +70,9 @@ pub fn percent(x: f64) -> String {
 pub const WHAT: &str = "Round impact: every kill, death, plant and defuse is priced by how much it changed the round’s win chance (alive players, spike, buys), and shared among the players who caused it. +5% per round means a twentieth of a round won, every round. The round model starts from published data on 145 million rounds and is refitted on your recent matches. ≈ Tracker Score is an estimate from the four inputs tracker.gg says it uses (win, KAST, ACS, damage delta); its real formula is private.";
 
 pub fn reasons<'a>(l: impl IntoIterator<Item = &'a Reason>, good: bool) -> Div {
-    div().flex().flex_col().gap(px(4.0)).children(l.into_iter().map(|r| div().flex().gap(px(8.0)).t_sm().text_color(alpha(INK, 0.9)).child(dot(6.0, if good { WIN } else { LOSS }).mt(px(6.0))).child(div().min_w_0().child(r.text.clone()))))
+    div().flex().flex_col().gap(px(4.0)).children(
+        l.into_iter().map(|r| div().flex().gap(px(8.0)).t_sm().text_color(alpha(INK, 0.9)).child(dot(6.0, if good { WIN } else { LOSS }).mt(px(6.0))).child(div().min_w_0().child(r.text.clone()))),
+    )
 }
 
 /// A Riot ID that copies itself.
@@ -88,7 +102,10 @@ pub fn match_line(m: &CareerRow, shell: &WeakEntity<Shell>, window: &mut Window,
     let c = outcome(m.result());
     let number = |w: f32, t: String, c: Rgba| div().w(px(w)).flex_none().text_right().t_sm().tabular().text_color(c).child(t);
     let rr = m.rr.as_ref();
-    let after = rr.filter(|r| r.tier_after > 0).map(|r| format!(" · {}{} after", tier_name(r.tier_after as f64, false), if r.tier_after >= 3 { format!(" {} RR", r.rr_after) } else { String::new() })).unwrap_or_default();
+    let after = rr
+        .filter(|r| r.tier_after > 0)
+        .map(|r| format!(" · {}{} after", tier_name(r.tier_after as f64, false), if r.tier_after >= 3 { format!(" {} RR", r.rr_after) } else { String::new() }))
+        .unwrap_or_default();
     let change = rr.map(|r| {
         let at = |t: i64, rr: i64| if t > 0 { format!("{} {rr} RR", tier_name(t as f64, false)) } else { "Unranked".into() };
         let bonus = r.perf_bonus.filter(|b| *b > 0).map(|b| format!(" · +{b} RR performance bonus")).unwrap_or_default();
@@ -109,13 +126,12 @@ pub fn match_line(m: &CareerRow, shell: &WeakEntity<Shell>, window: &mut Window,
         .hover(|s| s.bg(white(0.03)))
         .child(div().w(px(6.0)).h(px(32.0)).flex_none().rounded(px(1.0)).bg(c))
         .child(face(m.agent.as_ref().and_then(|a| a.1.as_ref()), 36.0, 8.0, window, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().truncate().t_head(16.0).text_color(INK).child(m.map.clone()))
-                .child(div().truncate().t_xs().text_color(MUTED).child(format!("{}{} · {}{after}", m.agent.as_ref().map(|a| format!("{} · ", a.0)).unwrap_or_default(), m.tag(), when::moment(m.start)))),
-        )
+        .child(div().flex_1().min_w_0().child(div().truncate().t_head(16.0).text_color(INK).child(m.map.clone())).child(div().truncate().t_xs().text_color(MUTED).child(format!(
+            "{}{} · {}{after}",
+            m.agent.as_ref().map(|a| format!("{} · ", a.0)).unwrap_or_default(),
+            m.tag(),
+            when::moment(m.start)
+        ))))
         .child(number(84.0, l.map_or("–".into(), |l| format!("{}/{}/{}", l.kills, l.deaths, l.assists)), if l.is_some() { INK } else { FAINT }))
         .child(number(72.0, l.filter(|l| l.acs > 0).map_or("–".into(), |l| format!("{} ACS", l.acs)), MUTED))
         .child(number(64.0, l.and_then(|l| l.hs_pct).map_or("–".into(), |h| format!("{h}% HS")), MUTED))
@@ -124,13 +140,29 @@ pub fn match_line(m: &CareerRow, shell: &WeakEntity<Shell>, window: &mut Window,
                 .id(ElementId::Name(format!("rr-{}", m.id).into()))
                 .when_some(change, |d, t| d.tooltip(tooltip(t))),
         )
-        .child(div().w(px(52.0)).flex_none().text_right().t_num(15.0).text_color(if l.is_none() { FAINT } else { match m.result() { Some(Outcome::Won) => WIN, Some(Outcome::Lost) => LOSS, _ => MUTED } }).child(l.map_or("–".into(), |l| l.score.clone())))
         .child(
-            number(52.0, trs.map_or("–".into(), |t| format!("≈{t}")), trs.map_or(FAINT, trs_tone)).id(ElementId::Name(format!("trs-{}", m.id).into())).tooltip(tooltip(match (trs, l.and_then(|l| l.rating)) {
+            div()
+                .w(px(52.0))
+                .flex_none()
+                .text_right()
+                .t_num(15.0)
+                .text_color(if l.is_none() {
+                    FAINT
+                } else {
+                    match m.result() {
+                        Some(Outcome::Won) => WIN,
+                        Some(Outcome::Lost) => LOSS,
+                        _ => MUTED,
+                    }
+                })
+                .child(l.map_or("–".into(), |l| l.score.clone())),
+        )
+        .child(number(52.0, trs.map_or("–".into(), |t| format!("≈{t}")), trs.map_or(FAINT, trs_tone)).id(ElementId::Name(format!("trs-{}", m.id).into())).tooltip(tooltip(
+            match (trs, l.and_then(|l| l.rating)) {
                 (Some(t), Some(r)) => format!("≈ Tracker Score {t} (estimate) · round-impact rating {r:.2}"),
                 _ => "No round data".into(),
-            })),
-        )
+            },
+        )))
         .on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_match(id.clone(), w, cx)))
 }
 
@@ -317,10 +349,16 @@ impl Career {
             3 if self.life.v.is_none() && !self.life.busy => self.load_life(who, cx),
             4 if self.people.v.is_none() && !self.people.busy => {
                 let b = self.model.read(cx).backend.clone();
-                load::into(b, self, cx, |s| &mut s.people, |b, show| async move {
-                    show(b.career.recent_players().await);
-                    Ok(())
-                });
+                load::into(
+                    b,
+                    self,
+                    cx,
+                    |s| &mut s.people,
+                    |b, show| async move {
+                        show(b.career.recent_players().await);
+                        Ok(())
+                    },
+                );
             }
             _ => {}
         }
@@ -448,7 +486,18 @@ impl Career {
     #[cfg(feature = "shots")]
     pub fn summary(&self) -> String {
         let p = self.profile.v.as_ref();
-        format!("{} rows, {} with details, busy {}, done {:?}, rank {:?}, error {:?}, form {}, lifetime {}, people {}", p.map_or(0, |p| p.rows.len()), p.map_or(0, |p| p.rows.iter().filter(|r| r.line.is_some()).count()), self.profile.busy, p.map(|p| p.done), p.and_then(|p| p.rank.as_ref()).map(|r| &r.name), self.profile.err, self.form.v.is_some(), self.life.v.is_some(), self.people.v.as_ref().map_or(0, Vec::len))
+        format!(
+            "{} rows, {} with details, busy {}, done {:?}, rank {:?}, error {:?}, form {}, lifetime {}, people {}",
+            p.map_or(0, |p| p.rows.len()),
+            p.map_or(0, |p| p.rows.iter().filter(|r| r.line.is_some()).count()),
+            self.profile.busy,
+            p.map(|p| p.done),
+            p.and_then(|p| p.rank.as_ref()).map(|r| &r.name),
+            self.profile.err,
+            self.form.v.is_some(),
+            self.life.v.is_some(),
+            self.people.v.as_ref().map_or(0, Vec::len)
+        )
     }
 
     #[cfg(feature = "shots")]
@@ -469,10 +518,20 @@ impl Career {
         let f = form_of(&lines, false);
         let kd = lines.iter().map(|l| l.kills).sum::<i64>() as f64 / lines.iter().map(|l| l.deaths).sum::<i64>().max(1) as f64;
         let busy = self.profile.busy;
-        let fact = |k: String, v: String, sub: String, c: Rgba| div().flex_1().min_w_0().child(div().t_2xs().text_color(MUTED).child(k)).child(div().t_num(16.0).text_color(c).child(v)).child(div().t_2xs().text_color(MUTED).child(sub));
+        let fact = |k: String, v: String, sub: String, c: Rgba| {
+            div().flex_1().min_w_0().child(div().t_2xs().text_color(MUTED).child(k)).child(div().t_num(16.0).text_color(c).child(v)).child(div().t_2xs().text_color(MUTED).child(sub))
+        };
         let sub: Vec<String> = [p.level.map(|l| format!("Level {l}")), p.title.clone(), p.leaderboard.map(|l| format!("Leaderboard #{l}"))].into_iter().flatten().collect();
         let rank = |id: &'static str, r: Option<&sv_shared::live::Rank>, rr: Option<i64>, window: &mut Window, cx: &mut Context<Self>| match r {
-            Some(r) => div().flex().h(px(28.0)).items_center().gap(px(8.0)).child(rank_icon(r.icon.as_ref(), 22.0, window, cx)).child(div().t_sm().medium().text_color(INK).child(r.name.clone())).children(rr.filter(|_| r.tier >= 3).map(|n| div().t_sm().tabular().text_color(MUTED).child(format!("{n} RR")))).into_any_element(),
+            Some(r) => div()
+                .flex()
+                .h(px(28.0))
+                .items_center()
+                .gap(px(8.0))
+                .child(rank_icon(r.icon.as_ref(), 22.0, window, cx))
+                .child(div().t_sm().medium().text_color(INK).child(r.name.clone()))
+                .children(rr.filter(|_| r.tier >= 3).map(|n| div().t_sm().tabular().text_color(MUTED).child(format!("{n} RR"))))
+                .into_any_element(),
             None if busy => div().w(px(120.0)).h(px(24.0)).child(skeleton(id, 6.0)).into_any_element(),
             None => div().t_sm().text_color(FAINT).child("–").into_any_element(),
         };
@@ -536,7 +595,14 @@ impl Career {
                                     .child(div().mt(px(2.0)).h(px(16.0)).truncate().t_xs().text_color(MUTED).child(sub.join(" · ")))
                                     .child(div().mt(px(10.0)).h(px(32.0)).flex().gap(px(8.0)).children(tracker).children(chip)),
                             )
-                            .child(div().flex().flex_none().gap(px(28.0)).child(div().child(div().t_2xs().text_color(MUTED).child("Current")).child(current)).child(div().child(div().t_2xs().text_color(MUTED).child("Peak")).child(peak))),
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .gap(px(28.0))
+                                    .child(div().child(div().t_2xs().text_color(MUTED).child("Current")).child(current))
+                                    .child(div().child(div().t_2xs().text_color(MUTED).child("Peak")).child(peak)),
+                            ),
                     )
                     .child(
                         div()
@@ -546,10 +612,28 @@ impl Career {
                             .border_color(white(0.08))
                             .flex()
                             .gap(px(20.0))
-                            .child(div().w(px(230.0)).child(div().t_2xs().text_color(MUTED).child(format!("Last {}", shown.len().max(1)))).child(div().mt(px(6.0)).flex().gap(px(4.0)).children(shown.iter().map(|r| div().w(px(14.0)).h(px(16.0)).rounded(px(4.0)).bg(if r.line.is_some() { outcome(r.result()) } else { white(0.08) })))))
-                            .child(fact("Record".into(), if f.n > 0 { format!("{}–{}", f.won, f.lost) } else { "–".into() }, if f.n > 0 { format!("{}% wins", round(f.won as f64 / f.n as f64 * 100.0)) } else { String::new() }, INK))
+                            .child(
+                                div().w(px(230.0)).child(div().t_2xs().text_color(MUTED).child(format!("Last {}", shown.len().max(1)))).child(
+                                    div()
+                                        .mt(px(6.0))
+                                        .flex()
+                                        .gap(px(4.0))
+                                        .children(shown.iter().map(|r| div().w(px(14.0)).h(px(16.0)).rounded(px(4.0)).bg(if r.line.is_some() { outcome(r.result()) } else { white(0.08) }))),
+                                ),
+                            )
+                            .child(fact(
+                                "Record".into(),
+                                if f.n > 0 { format!("{}–{}", f.won, f.lost) } else { "–".into() },
+                                if f.n > 0 { format!("{}% wins", round(f.won as f64 / f.n as f64 * 100.0)) } else { String::new() },
+                                INK,
+                            ))
                             .child(fact("K/D".into(), if f.n > 0 { format!("{kd:.2}") } else { "–".into() }, if f.n > 0 { format!("last {}", f.n) } else { String::new() }, INK))
-                            .child(fact("Ranked today".into(), today, if s.won + s.lost > 0 { format!("{}W {}L", s.won, s.lost) } else { String::new() }, if s.games > 0 && s.net != 0 { if s.net > 0 { WIN } else { LOSS } } else { INK }))
+                            .child(fact(
+                                "Ranked today".into(),
+                                today,
+                                if s.won + s.lost > 0 { format!("{}W {}L", s.won, s.lost) } else { String::new() },
+                                if s.games > 0 && s.net != 0 { if s.net > 0 { WIN } else { LOSS } } else { INK },
+                            ))
                             .child(next.id("climb").when_some(climb, |d, t| d.tooltip(tooltip(t)))),
                     ),
             )
@@ -605,7 +689,11 @@ impl Career {
         let ((agent, agents), (map, maps)) = (list(false, "Any agent"), list(true, "Any map"));
         let results = RESULTS.iter().map(|(n, r)| ((*n).into(), None, f.result == *r, set(Box::new(|l| l.filter.result = *r)))).collect();
         let now = self.model.read(cx).backend.time.wall_ms();
-        let since = SINCE.iter().enumerate().map(|(i, (n, days))| ((*n).into(), None, self.look.since == i, set(Box::new(move |l| (l.since, l.filter.from) = (i, (*days > 0).then(|| when::midnight(now) - (days - 1) * 86_400_000)))))).collect();
+        let since = SINCE
+            .iter()
+            .enumerate()
+            .map(|(i, (n, days))| ((*n).into(), None, self.look.since == i, set(Box::new(move |l| (l.since, l.filter.from) = (i, (*days > 0).then(|| when::midnight(now) - (days - 1) * 86_400_000))))))
+            .collect();
         let clear = (*f != Filter::default()).then(|| {
             let go = set(Box::new(|l| (l.filter, l.since) = (Filter::default(), 0)));
             btn("clear-filters", "Clear").small().tone(Tone::Ghost).on_click(move |w, cx| go(w, cx))
@@ -633,7 +721,9 @@ impl Career {
             let me = me.clone();
             move |_: &mut Window, cx: &mut App| me.update(cx, f)
         };
-        let note = |t: String, button: Option<Btn>| div().flex().items_center().justify_between().gap(px(24.0)).px(px(20.0)).py(px(20.0)).t_sm().text_color(MUTED).child(div().min_w_0().child(t)).children(button);
+        let note = |t: String, button: Option<Btn>| {
+            div().flex().items_center().justify_between().gap(px(24.0)).px(px(20.0)).py(px(20.0)).t_sm().text_color(MUTED).child(div().min_w_0().child(t)).children(button)
+        };
         // Only the rows in sight are made; the rest is room.
         let top = self.scroll.top() - self.list.get();
         let height = f32::from(window.viewport_size().height);
@@ -651,38 +741,69 @@ impl Career {
             Some(_) => 0,
         };
         let skeletons = (0..waiting.min(15)).map(|i| {
-            div().flex().h(px(ROW)).items_center().gap(px(12.0)).px(px(20.0)).border_b_1().border_color(white(0.06)).child(div().size(px(36.0)).child(skeleton(("row-a", i), 8.0))).child(div().w(px(200.0)).h(px(14.0)).child(skeleton(("row-b", i), 6.0))).child(div().flex_1()).child(div().w(px(120.0)).h(px(14.0)).child(skeleton(("row-c", i), 6.0)))
+            div()
+                .flex()
+                .h(px(ROW))
+                .items_center()
+                .gap(px(12.0))
+                .px(px(20.0))
+                .border_b_1()
+                .border_color(white(0.06))
+                .child(div().size(px(36.0)).child(skeleton(("row-a", i), 8.0)))
+                .child(div().w(px(200.0)).h(px(14.0)).child(skeleton(("row-b", i), 6.0)))
+                .child(div().flex_1())
+                .child(div().w(px(120.0)).h(px(14.0)).child(skeleton(("row-c", i), 6.0)))
         });
         let slow = busy && self.started.elapsed() >= SLOW;
         let err = self.profile.err.clone();
         let end = p.map(|p| {
             if total == 0 && !busy && err.is_none() && p.done {
                 let all = (!queue.is_empty()).then(|| btn("all-queues", "Show all queues").small().on_click(act(|s, cx| s.set(|l| l.queue = Some(String::new()), cx))));
-                return note(if queue.is_empty() { "No recent matches.".into() } else { format!("No {} matches in {} recent history.", queue_name(&queue), if p.is_me { "your" } else { "this player’s" }) }, all);
+                return note(
+                    if queue.is_empty() { "No recent matches.".into() } else { format!("No {} matches in {} recent history.", queue_name(&queue), if p.is_me { "your" } else { "this player’s" }) },
+                    all,
+                );
             }
             if rows.is_empty() && total > 0 && !self.paging && !busy {
-                return note(format!("None of the {total} matches loaded so far fits these filters."), Some(btn("clear-2", "Clear filters").small().on_click(act(|s, cx| s.set(|l| (l.filter, l.since) = (Filter::default(), 0), cx)))));
+                return note(
+                    format!("None of the {total} matches loaded so far fits these filters."),
+                    Some(btn("clear-2", "Clear filters").small().on_click(act(|s, cx| s.set(|l| (l.filter, l.since) = (Filter::default(), 0), cx)))),
+                );
             }
             if p.missing > 0 && !busy {
                 return note(format!("{} match{} didn’t load.", p.missing, if p.missing == 1 { "" } else { "es" }), Some(btn("rest", "Load the rest").small().on_click(act(Self::load))));
             }
             if p.done && !rows.is_empty() && !busy {
-                return div().py(px(16.0)).text_center().t_xs().text_color(MUTED).child(format!("That’s every match Riot and this PC have for {}{}.", if p.is_me { "you" } else { "this player" }, if queue.is_empty() { String::new() } else { format!(" in {}", queue_name(&queue)) }));
+                return div().py(px(16.0)).text_center().t_xs().text_color(MUTED).child(format!(
+                    "That’s every match Riot and this PC have for {}{}.",
+                    if p.is_me { "you" } else { "this player" },
+                    if queue.is_empty() { String::new() } else { format!(" in {}", queue_name(&queue)) }
+                ));
             }
             if self.failures >= 4 {
-                return note("Riot is busy.".into(), Some(btn("again", "Retry older matches").small().on_click(act(|s, cx| {
-                    s.failures = 0;
-                    s.page(cx);
-                }))));
+                return note(
+                    "Riot is busy.".into(),
+                    Some(btn("again", "Retry older matches").small().on_click(act(|s, cx| {
+                        s.failures = 0;
+                        s.page(cx);
+                    }))),
+                );
             }
             if self.empty_pages >= 3 && !self.paging {
-                return note("Nothing that fits in the last pages.".into(), Some(btn("further", "Look further back").small().on_click(act(|s, cx| {
-                    s.empty_pages = 0;
-                    s.page(cx);
-                }))));
+                return note(
+                    "Nothing that fits in the last pages.".into(),
+                    Some(btn("further", "Look further back").small().on_click(act(|s, cx| {
+                        s.empty_pages = 0;
+                        s.page(cx);
+                    }))),
+                );
             }
             if self.paging {
-                return div().flex().h(px(56.0)).items_center().justify_center().t_sm().text_color(MUTED).child(if self.failures > 0 { "Riot is busy. Retrying older matches…" } else { "Loading older matches…" });
+                return div().flex().h(px(56.0)).items_center().justify_center().t_sm().text_color(MUTED).child(if self.failures > 0 {
+                    "Riot is busy. Retrying older matches…"
+                } else {
+                    "Loading older matches…"
+                });
             }
             div()
         });
@@ -700,7 +821,10 @@ impl Career {
         let full: Vec<&CareerRow> = rows.iter().rev().filter(|r| r.line.is_some()).collect();
         let mut updates = self.profile.v.as_ref().map(|p| p.updates.clone()).unwrap_or_default();
         updates.sort_by_key(|u| u.start_time);
-        let rr = updates.iter().map(|u| (u.tier_after as f64 * 100.0 + u.rr_after as f64, format!("{} · {} · {} RR", when::moment(u.start_time), tier_name(u.tier_after as f64, false), u.rr_after))).collect();
+        let rr = updates
+            .iter()
+            .map(|u| (u.tier_after as f64 * 100.0 + u.rr_after as f64, format!("{} · {} · {} RR", when::moment(u.start_time), tier_name(u.tier_after as f64, false), u.rr_after)))
+            .collect();
         let deltas = updates.iter().map(|u| (u.rr_earned, when::moment(u.start_time))).collect();
         let trend = |f: fn(&sv_shared::matches::Summary) -> Option<f64>| full.iter().filter_map(|r| Some((f(r.line.as_ref()?)?, when::moment(r.start)))).collect::<Vec<_>>();
         let boxed = |t: &'static str, body: AnyElement| panel().w(relative(0.49)).flex_grow(1.0).p(px(20.0)).child(div().mb(px(12.0)).t_xs().text_color(MUTED).child(t)).child(body);
@@ -725,7 +849,10 @@ impl Career {
             .child(boxed("RR per match", charts::delta_bars("rr-bars", deltas, "RR").into_any_element()))
             .child(boxed("Win rate by agent", agents))
             .child(boxed("Win rate by map", maps))
-            .child(boxed("K/D trend", charts::line("kd-line", "K/D", trend(|l| Some(if l.deaths > 0 { l.kills as f64 / l.deaths as f64 } else { l.kills as f64 })), |v| format!("{v:.2}")).baseline(1.0).into_any_element()))
+            .child(boxed(
+                "K/D trend",
+                charts::line("kd-line", "K/D", trend(|l| Some(if l.deaths > 0 { l.kills as f64 / l.deaths as f64 } else { l.kills as f64 })), |v| format!("{v:.2}")).baseline(1.0).into_any_element(),
+            ))
             .child(boxed("ACS trend", charts::line("acs-line", "ACS", trend(|l| Some(l.acs as f64).filter(|a| *a > 0.0)), |v| format!("{v:.0}")).into_any_element()))
     }
 
@@ -744,12 +871,20 @@ impl Career {
         let who = self.who(cx).unwrap_or_default();
         let four = |l: Vec<Div>| div().mt(px(16.0)).flex().gap(px(16.0)).children(l.into_iter().map(|d| d.flex_1()));
         let head = |t: &'static str| div().t_head(16.0).text_color(INK).child(t);
-        let half = |t: &'static str, l: &[Reason], good: bool, none: &'static str| panel().flex_1().min_w_0().p(px(20.0)).child(head(t)).child(div().mt(px(12.0)).child(if l.is_empty() { div().t_sm().text_color(MUTED).child(none) } else { reasons(l, good) }));
+        let half = |t: &'static str, l: &[Reason], good: bool, none: &'static str| {
+            panel().flex_1().min_w_0().p(px(20.0)).child(head(t)).child(div().mt(px(12.0)).child(if l.is_empty() { div().t_sm().text_color(MUTED).child(none) } else { reasons(l, good) }))
+        };
         let mates = v.mates.iter().enumerate().map(|(i, m)| {
             div()
                 .py(px(12.0))
                 .when(i > 0, |d| d.border_t_1().border_color(white(0.06)))
-                .child(div().flex().justify_between().child(div().t_sm().medium().text_color(INK).child(riot_id(("mate", i), m.name.as_ref(), "Teammate", &self.model))).child(div().t_xs().medium().text_color(rating_tone(m.rating)).child(verdict(m.rating))))
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .child(div().t_sm().medium().text_color(INK).child(riot_id(("mate", i), m.name.as_ref(), "Teammate", &self.model)))
+                        .child(div().t_xs().medium().text_color(rating_tone(m.rating)).child(verdict(m.rating))),
+                )
                 .child(div().mt(px(2.0)).t_xs().text_color(MUTED).child(format!("{} games · {} won · impact {} · rating {:.2} · ≈ Tracker {}", m.games, m.wins, fmt_swing(m.swing), m.rating, m.trs)))
                 .child(div().mt(px(8.0)).flex().flex_col().gap(px(4.0)).child(reasons(m.praise.iter().take(2), true)).child(reasons(m.blame.iter().take(2), false)))
         });
@@ -768,8 +903,26 @@ impl Career {
                     .py(px(10.0))
                     .when(i > 0, |d| d.border_t_1().border_color(white(0.06)))
                     .child(face(m.row.agent.as_ref().and_then(|a| a.1.as_ref()), 32.0, 6.0, window, cx))
-                    .child(div().flex_1().min_w_0().child(div().flex().gap(px(8.0)).t_sm().child(div().semibold().text_color(outcome(m.row.result())).child(m.row.line.as_ref().map_or(String::new(), |l| l.score.clone()))).child(div().text_color(INK).child(m.row.map.clone()))).child(div().truncate().t_xs().text_color(MUTED).child(why.unwrap_or_default())))
-                    .child(div().text_right().child(div().t_num(14.0).text_color(trs_tone(m.trs)).child(format!("≈{}", m.trs))).child(div().t_2xs().tabular().text_color(swing_tone(m.swing)).child(fmt_swing(m.swing))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(8.0))
+                                    .t_sm()
+                                    .child(div().semibold().text_color(outcome(m.row.result())).child(m.row.line.as_ref().map_or(String::new(), |l| l.score.clone())))
+                                    .child(div().text_color(INK).child(m.row.map.clone())),
+                            )
+                            .child(div().truncate().t_xs().text_color(MUTED).child(why.unwrap_or_default())),
+                    )
+                    .child(
+                        div()
+                            .text_right()
+                            .child(div().t_num(14.0).text_color(trs_tone(m.trs)).child(format!("≈{}", m.trs)))
+                            .child(div().t_2xs().tabular().text_color(swing_tone(m.swing)).child(fmt_swing(m.swing))),
+                    )
                     .on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_match(id.clone(), w, cx)))
             })
             .collect();
@@ -780,11 +933,37 @@ impl Career {
             .child(
                 panel()
                     .p(px(20.0))
-                    .child(div().flex().justify_between().child(div().child(head("Round by round")).child(div().mt(px(4.0)).t_xs().text_color(MUTED).child(format!("Last {} matches, {} rounds replayed", f.matches, f.rounds)))).child(btn("form-again", if self.form.busy { "Working…" } else { "Refresh" }).small().disabled(self.form.busy).on_click(move |_, cx| me.update(cx, |s, cx| s.load_form(who.clone(), cx)))))
-                    .child(four(vec![stat("Round impact", fmt_swing(f.swing), swing_tone(f.swing)), stat("Rating", format!("{:.2}", f.rating), rating_tone(f.rating)), stat("≈ Tracker Score", f.trs.to_string(), trs_tone(f.trs)), stat("KAST", percent(f.kast), INK)]))
-                    .child(four(vec![stat("Opening duels won", percent(f.opening_rate), INK), stat("Deaths traded", percent(f.trade_rate), INK), stat("Clutches", format!("{}/{}", f.clutches.0, f.clutches.0 + f.clutches.1), INK), stat("Util / round", f.casts_per_round.map_or("–".into(), |c| format!("{c:.1}")), INK)])),
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .child(div().child(head("Round by round")).child(div().mt(px(4.0)).t_xs().text_color(MUTED).child(format!("Last {} matches, {} rounds replayed", f.matches, f.rounds))))
+                            .child(
+                                btn("form-again", if self.form.busy { "Working…" } else { "Refresh" })
+                                    .small()
+                                    .disabled(self.form.busy)
+                                    .on_click(move |_, cx| me.update(cx, |s, cx| s.load_form(who.clone(), cx))),
+                            ),
+                    )
+                    .child(four(vec![
+                        stat("Round impact", fmt_swing(f.swing), swing_tone(f.swing)),
+                        stat("Rating", format!("{:.2}", f.rating), rating_tone(f.rating)),
+                        stat("≈ Tracker Score", f.trs.to_string(), trs_tone(f.trs)),
+                        stat("KAST", percent(f.kast), INK),
+                    ]))
+                    .child(four(vec![
+                        stat("Opening duels won", percent(f.opening_rate), INK),
+                        stat("Deaths traded", percent(f.trade_rate), INK),
+                        stat("Clutches", format!("{}/{}", f.clutches.0, f.clutches.0 + f.clutches.1), INK),
+                        stat("Util / round", f.casts_per_round.map_or("–".into(), |c| format!("{c:.1}")), INK),
+                    ])),
             )
-            .child(div().flex().items_start().gap(px(16.0)).child(half("What wins you rounds", &f.strengths, true, "Nothing stands out yet.")).child(half("What loses you rounds", &f.weaknesses, false, "No recurring problem in these matches.")))
+            .child(div().flex().items_start().gap(px(16.0)).child(half("What wins you rounds", &f.strengths, true, "Nothing stands out yet.")).child(half(
+                "What loses you rounds",
+                &f.weaknesses,
+                false,
+                "No recurring problem in these matches.",
+            )))
             .child(
                 panel()
                     .p(px(20.0))
@@ -807,15 +986,52 @@ impl Career {
         };
         let t = &v.totals;
         let rate = |r: Option<i64>| r.map_or("–".to_owned(), |r| format!("{r}%"));
-        let big = |k: &'static str, n: String, sub: String| div().flex_1().min_w_0().child(div().t_xs().text_color(FAINT).child(k)).child(div().mt(px(4.0)).t_num(21.0).text_color(INK).child(n)).child(div().mt(px(4.0)).t_2xs().text_color(FAINT).child(sub));
-        let chip = |k: &'static str, g: Option<&Group>| g.map(|g| div().rounded_full().bg(white(0.06)).px(px(12.0)).py(px(4.0)).flex().gap(px(4.0)).t_xs().text_color(MUTED).child(k).child(div().text_color(INK).child(g.name.clone())).child(format!("· {}", rate(g.win_rate))));
+        let big = |k: &'static str, n: String, sub: String| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().t_xs().text_color(FAINT).child(k))
+                .child(div().mt(px(4.0)).t_num(21.0).text_color(INK).child(n))
+                .child(div().mt(px(4.0)).t_2xs().text_color(FAINT).child(sub))
+        };
+        let chip = |k: &'static str, g: Option<&Group>| {
+            g.map(|g| {
+                div()
+                    .rounded_full()
+                    .bg(white(0.06))
+                    .px(px(12.0))
+                    .py(px(4.0))
+                    .flex()
+                    .gap(px(4.0))
+                    .t_xs()
+                    .text_color(MUTED)
+                    .child(k)
+                    .child(div().text_color(INK).child(g.name.clone()))
+                    .child(format!("· {}", rate(g.win_rate)))
+            })
+        };
         let ((ba, wa), (bm, wm)) = (extremes(&v.agents), extremes(&v.maps));
         let table = |title: &'static str, l: &[Group], icons: bool, window: &mut Window, cx: &mut Context<Self>| {
             let cell = |t: String, c: Rgba| div().w(px(52.0)).flex_none().text_right().tabular().text_color(c).child(t);
             let rows: Vec<_> = l
                 .iter()
                 .take(8)
-                .map(|g| div().flex().items_center().gap(px(8.0)).py(px(6.0)).border_t_1().border_color(white(0.06)).t_sm().children(icons.then(|| face(g.icon.as_ref(), 24.0, 6.0, window, cx))).child(div().flex_1().min_w_0().truncate().text_color(INK).child(g.name.clone())).child(cell(g.games.to_string(), MUTED)).child(cell(rate(g.win_rate), INK)).child(cell(format!("{:.2}", g.kd), MUTED)).child(cell(g.acs.to_string(), MUTED)))
+                .map(|g| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .py(px(6.0))
+                        .border_t_1()
+                        .border_color(white(0.06))
+                        .t_sm()
+                        .children(icons.then(|| face(g.icon.as_ref(), 24.0, 6.0, window, cx)))
+                        .child(div().flex_1().min_w_0().truncate().text_color(INK).child(g.name.clone()))
+                        .child(cell(g.games.to_string(), MUTED))
+                        .child(cell(rate(g.win_rate), INK))
+                        .child(cell(format!("{:.2}", g.kd), MUTED))
+                        .child(cell(g.acs.to_string(), MUTED))
+                })
                 .collect();
             panel()
                 .w(relative(0.5))
@@ -825,7 +1041,11 @@ impl Career {
                 .children(rows)
         };
         let (agents, maps) = (table("Agents", &v.agents, true, window, cx), table("Maps", &v.maps, false, window, cx));
-        let points = v.updates.iter().map(|u| (u.tier_after as f64 + u.rr_after.min(99) as f64 / 100.0, format!("{} · {}{} RR", when::date(u.start_time), if u.rr_earned > 0 { "+" } else { "" }, u.rr_earned))).collect();
+        let points = v
+            .updates
+            .iter()
+            .map(|u| (u.tier_after as f64 + u.rr_after.min(99) as f64 / 100.0, format!("{} · {}{} RR", when::date(u.start_time), if u.rr_earned > 0 { "+" } else { "" }, u.rr_earned)))
+            .collect();
         let rows: Vec<_> = v.rows.iter().map(|m| match_line(m, &self.shell, window, cx)).collect();
         let me = cx.entity();
         let who = self.who(cx).unwrap_or_default();
@@ -837,7 +1057,11 @@ impl Career {
             .child(
                 panel()
                     .p(px(20.0))
-                    .child(div().flex().items_end().justify_between().child(div().t_head(16.0).text_color(INK).child("Lifetime")).child(div().t_xs().text_color(FAINT).child(format!("Competitive record from every act · K/D, ACS, ADR and HS% from the {} most recent of {} matches", v.loaded, v.matches))))
+                    .child(
+                        div().flex().items_end().justify_between().child(div().t_head(16.0).text_color(INK).child("Lifetime")).child(
+                            div().t_xs().text_color(FAINT).child(format!("Competitive record from every act · K/D, ACS, ADR and HS% from the {} most recent of {} matches", v.loaded, v.matches)),
+                        ),
+                    )
                     .child(
                         div()
                             .mt(px(16.0))
@@ -852,10 +1076,22 @@ impl Career {
                             .child(big("First bloods", t.first_bloods.to_string(), String::new()))
                             .child(big("This act", rate(v.last10.win_rate), if v.last20.n > 0 { format!("last 10 · {} last 20", rate(v.last20.win_rate)) } else { "no matches yet".into() })),
                     )
-                    .child(div().mt(px(16.0)).flex().flex_wrap().gap(px(8.0)).children([chip("Best agent", ba), chip("Worst agent", wa), chip("Best map", bm), chip("Worst map", wm)].into_iter().flatten())),
+                    .child(
+                        div()
+                            .mt(px(16.0))
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(8.0))
+                            .children([chip("Best agent", ba), chip("Worst agent", wa), chip("Best map", bm), chip("Worst map", wm)].into_iter().flatten()),
+                    ),
             )
             .child(div().flex().items_start().gap(px(20.0)).child(agents).child(maps))
-            .child(panel().p(px(20.0)).child(div().mb(px(8.0)).t_xs().text_color(FAINT).child("Rank across acts · one point per competitive match")).child(charts::line("acts", "Rank across acts", points, |v| tier_name(v.floor(), true)).height(180.0).marks(v.acts.clone())))
+            .child(
+                panel()
+                    .p(px(20.0))
+                    .child(div().mb(px(8.0)).t_xs().text_color(FAINT).child("Rank across acts · one point per competitive match"))
+                    .child(charts::line("acts", "Rank across acts", points, |v| tier_name(v.floor(), true)).height(180.0).marks(v.acts.clone())),
+            )
             .child(panel().overflow_hidden().children(rows).when(v.loaded < v.matches, |d| {
                 d.child(
                     div()
@@ -897,14 +1133,25 @@ impl Career {
                     .border_color(white(0.06))
                     .hover(|s| s.bg(white(0.03)))
                     .child(face(look.as_ref(), 32.0, 8.0, window, cx))
-                    .child(div().flex_1().min_w_0().child(div().t_sm().text_color(INK).child(riot_id(("person-name", i), name.as_ref(), "Unknown player", &self.model))).child(div().t_xs().text_color(MUTED).child([side(e.with, e.wins_with, "teammates"), side(e.against, e.wins_against, "opponents")].into_iter().flatten().collect::<Vec<_>>().join(" · "))))
+                    .child(
+                        div().flex_1().min_w_0().child(div().t_sm().text_color(INK).child(riot_id(("person-name", i), name.as_ref(), "Unknown player", &self.model))).child(
+                            div()
+                                .t_xs()
+                                .text_color(MUTED)
+                                .child([side(e.with, e.wins_with, "teammates"), side(e.against, e.wins_against, "opponents")].into_iter().flatten().collect::<Vec<_>>().join(" · ")),
+                        ),
+                    )
                     .child(div().t_xs().text_color(FAINT).child(format!("{map}{}", when::moment(e.last_at))))
                     .child(icon("arrow-right-bold", 14.0, FAINT))
                     .on_click(move |_, _, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx)))
             })
             .collect();
         let none = rows.is_empty();
-        panel().overflow_hidden().child(div().px(px(20.0)).py(px(12.0)).t_xs().text_color(MUTED).child(format!("Players you’ve met in 2+ matches · {}", l.len()))).children(rows).when(none, |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No repeat players in your saved matches yet.")))
+        panel()
+            .overflow_hidden()
+            .child(div().px(px(20.0)).py(px(12.0)).t_xs().text_color(MUTED).child(format!("Players you’ve met in 2+ matches · {}", l.len())))
+            .children(rows)
+            .when(none, |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No repeat players in your saved matches yet.")))
     }
 }
 
@@ -947,28 +1194,41 @@ impl Render for Career {
                     .gap(px(8.0))
                     .child(icon("magnifying-glass-bold", 15.0, FAINT))
                     .child(div().flex_1().t_sm().text_color(INK).child(Input::new(&self.lookup).text_size(px(13.0)).px_0().appearance(false)))
-                    .child(div().id("look-up").px(px(10.0)).py(px(5.0)).rounded_full().t_xs().medium().text_color(MUTED).hover(|s| s.bg(white(0.1)).text_color(INK)).child(if self.finding { "Looking…" } else { "Look up" }).on_click(move |_, w, cx| find.update(cx, |s, cx| s.find(w, cx)))),
+                    .child(
+                        div()
+                            .id("look-up")
+                            .px(px(10.0))
+                            .py(px(5.0))
+                            .rounded_full()
+                            .t_xs()
+                            .medium()
+                            .text_color(MUTED)
+                            .hover(|s| s.bg(white(0.1)).text_color(INK))
+                            .child(if self.finding { "Looking…" } else { "Look up" })
+                            .on_click(move |_, w, cx| find.update(cx, |s, cx| s.find(w, cx))),
+                    ),
             );
-        let page = if self.who(cx).is_none() {
-            div().child(top).child(panel().px(px(24.0)).py(px(40.0)).text_center().child(div().t_head(16.0).text_color(INK).child("Your matches show here")).child(div().mt(px(4.0)).t_sm().text_color(MUTED).child("Start the Riot Client, or sign in under Settings › Accounts. After that, your last matches open even when you’re offline.")))
-        } else {
-            let now = self.model.read(cx).backend.time.wall_ms();
-            let saved = self.profile.v.as_ref().map(|p| p.saved_at).filter(|t| *t > 0 && (self.profile.busy || self.profile.err.is_some()));
-            let head = self.header(window, cx);
-            let tab = self.look.tab;
-            let filters = (tab < 2).then(|| self.filters(window, cx));
-            let body = match tab {
-                1 => self.analysis(window, cx),
-                2 => self.rounds(window, cx),
-                3 => self.lifetime(window, cx),
-                4 => self.people(window, cx),
-                _ => self.matches(window, cx),
-            };
-            let me = cx.entity();
-            let err = self.profile.err.clone().filter(|_| self.profile.v.as_ref().is_some_and(|p| !p.rows.is_empty()));
-            div()
-                .child(top)
-                .child(
+        let page =
+            if self.who(cx).is_none() {
+                div().child(top).child(panel().px(px(24.0)).py(px(40.0)).text_center().child(div().t_head(16.0).text_color(INK).child("Your matches show here")).child(
+                    div().mt(px(4.0)).t_sm().text_color(MUTED).child("Start the Riot Client, or sign in under Settings › Accounts. After that, your last matches open even when you’re offline."),
+                ))
+            } else {
+                let now = self.model.read(cx).backend.time.wall_ms();
+                let saved = self.profile.v.as_ref().map(|p| p.saved_at).filter(|t| *t > 0 && (self.profile.busy || self.profile.err.is_some()));
+                let head = self.header(window, cx);
+                let tab = self.look.tab;
+                let filters = (tab < 2).then(|| self.filters(window, cx));
+                let body = match tab {
+                    1 => self.analysis(window, cx),
+                    2 => self.rounds(window, cx),
+                    3 => self.lifetime(window, cx),
+                    4 => self.people(window, cx),
+                    _ => self.matches(window, cx),
+                };
+                let me = cx.entity();
+                let err = self.profile.err.clone().filter(|_| self.profile.v.as_ref().is_some_and(|p| !p.rows.is_empty()));
+                div().child(top).child(
                     div()
                         .flex()
                         .flex_col()
@@ -980,18 +1240,25 @@ impl Render for Career {
                         .children(filters)
                         .child(body),
                 )
-        };
+            };
         let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
         div()
             .relative()
             .size_full()
-            .child(div().id("career").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                if s.scroll.wheel(e) {
-                    cx.stop_propagation();
-                    s.maybe_more(cx);
-                    cx.notify();
-                }
-            })).pr(px(GUTTER)).child(div().max_w(px(1180.0)).mx_auto().px(px(side)).pt(px(16.0)).pb(px(28.0)).child(page))))
+            .child(
+                div().id("career").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
+                    div()
+                        .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                            if s.scroll.wheel(e) {
+                                cx.stop_propagation();
+                                s.maybe_more(cx);
+                                cx.notify();
+                            }
+                        }))
+                        .pr(px(GUTTER))
+                        .child(div().max_w(px(1180.0)).mx_auto().px(px(side)).pt(px(16.0)).pb(px(28.0)).child(page)),
+                ),
+            )
             .children(bar)
     }
 }

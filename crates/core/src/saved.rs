@@ -154,7 +154,14 @@ mod tests {
 
     fn store(puuid: &str, daily: usize) -> ShopView {
         let item = |i: usize| ShopItem { offer_id: i.to_string(), name: format!("Skin {i}"), ..Default::default() };
-        ShopView { status: ShopStatus::Done, puuid: Some(puuid.into()), daily: (0..daily).map(item).collect(), wallet: Some(Wallet { vp: 5, rad: 0, kc: 0 }), fetched_at: Some(1), ..Default::default() }
+        ShopView {
+            status: ShopStatus::Done,
+            puuid: Some(puuid.into()),
+            daily: (0..daily).map(item).collect(),
+            wallet: Some(Wallet { vp: 5, rad: 0, kc: 0 }),
+            fetched_at: Some(1),
+            ..Default::default()
+        }
     }
 
     fn at(d: &TempDir) -> SavedStores {

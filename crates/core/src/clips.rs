@@ -300,7 +300,17 @@ async fn upstream(cdn: &dyn Cdn, href: &str, range: Option<String>) -> Result<An
 
 impl Clips {
     pub fn new(o: ClipOptions, rt: Handle) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self { me: me.clone(), o, rt, downloads: Mutex::default(), previews: Mutex::default(), listed: Mutex::default(), port: OnceLock::new(), secret: random_hex(16), next: AtomicU64::new(1) })
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            o,
+            rt,
+            downloads: Mutex::default(),
+            previews: Mutex::default(),
+            listed: Mutex::default(),
+            port: OnceLock::new(),
+            secret: random_hex(16),
+            next: AtomicU64::new(1),
+        })
     }
 
     pub fn file(&self, href: &str) -> PathBuf {
@@ -369,14 +379,34 @@ impl Clips {
 
     /// The pointer is on another skin now: previews nobody lingered on stop at once instead of after the handoff.
     fn drop_skimmed(&self, href: &str) {
-        let skimmed: Vec<_> = lock(&self.downloads).values().filter(|d| d.href != href && { let w = d.watchers(); w.readers == 0 && !w.wanted }).cloned().collect();
+        let skimmed: Vec<_> = lock(&self.downloads)
+            .values()
+            .filter(|d| {
+                d.href != href && {
+                    let w = d.watchers();
+                    w.readers == 0 && !w.wanted
+                }
+            })
+            .cloned()
+            .collect();
         skimmed.iter().for_each(|d| self.stop_one(d));
-        lock(&self.previews).retain(|p| p.href == href || { _ = p.stop.send(true); false });
+        lock(&self.previews).retain(|p| {
+            p.href == href || {
+                _ = p.stop.send(true);
+                false
+            }
+        });
     }
 
     /// Too many clips finishing unseen: the ones left longest ago stop.
     fn sweep(&self) {
-        let mut idle: Vec<_> = lock(&self.downloads).values().filter_map(|d| { let w = d.watchers(); (w.readers == 0).then_some(w.left?).map(|t| (t, d.clone())) }).collect();
+        let mut idle: Vec<_> = lock(&self.downloads)
+            .values()
+            .filter_map(|d| {
+                let w = d.watchers();
+                (w.readers == 0).then_some(w.left?).map(|t| (t, d.clone()))
+            })
+            .collect();
         idle.sort_by_key(|i| i.0);
         let extra = idle.len().saturating_sub(DETACHED_MAX);
         idle.iter().take(extra).for_each(|(_, d)| self.stop_one(d));
@@ -389,7 +419,13 @@ impl Clips {
     }
 
     fn begin(self: &Arc<Self>, href: &str) -> Arc<Download> {
-        let d = Arc::new(Download { href: href.into(), file: self.file(href), total: OnceLock::new(), progress: watch::Sender::new(Progress { stage: Stage::Starting, received: 0 }), watchers: Mutex::default() });
+        let d = Arc::new(Download {
+            href: href.into(),
+            file: self.file(href),
+            total: OnceLock::new(),
+            progress: watch::Sender::new(Progress { stage: Stage::Starting, received: 0 }),
+            watchers: Mutex::default(),
+        });
         let (s, job) = (self.clone(), d.clone());
         self.rt.spawn(async move {
             let mut stopped = job.progress.subscribe();
@@ -799,7 +835,16 @@ mod tests {
 
     fn store(d: &TempDir, cdn: &Arc<Fake>, change: impl FnOnce(&mut ClipOptions)) -> Arc<Clips> {
         let ms = Duration::from_millis;
-        let mut o = ClipOptions { dir: d.path().join("videos"), cdn: cdn.clone(), saving: Box::new(|| true), background: Box::new(|| true), max_bytes: Box::new(|| 1 << 30), index: None, linger: ms(60), handoff: ms(60) };
+        let mut o = ClipOptions {
+            dir: d.path().join("videos"),
+            cdn: cdn.clone(),
+            saving: Box::new(|| true),
+            background: Box::new(|| true),
+            max_bytes: Box::new(|| 1 << 30),
+            index: None,
+            linger: ms(60),
+            handoff: ms(60),
+        };
         change(&mut o);
         Clips::new(o, Handle::current())
     }

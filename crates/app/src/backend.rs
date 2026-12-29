@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
-use sv_core::archive::{StoreArchive, Watchlist};
 use sv_core::accounts::{AccountEvent, Accounts, AccountsOptions, SignIn};
+use sv_core::archive::{StoreArchive, Watchlist};
 use sv_core::career::CareerService;
 use sv_core::catalog::CatalogService;
 use sv_core::clips::{ClipOptions, Clips};
@@ -24,19 +24,19 @@ use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
 use sv_core::lineups::LineupService;
 use sv_core::live::LiveService;
-use sv_core::replays::ReplayService;
 use sv_core::loadout::LoadoutService;
 use sv_core::mastery::MasteryService;
-use sv_core::progression::ProgressionService;
 use sv_core::players::Players;
+use sv_core::progression::ProgressionService;
+use sv_core::replays::ReplayService;
 use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
-use sv_core::social::SocialService;
 use sv_core::saved::{LastAccount, SavedStores, SavedViews};
-use sv_core::spending::{PageJar, SpendingOptions, SpendingService};
 use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
+use sv_core::social::SocialService;
+use sv_core::spending::{PageJar, SpendingOptions, SpendingService};
 use sv_core::time::{SystemTimes, Time};
-use sv_core::vault::{Reason, Vault};
 use sv_core::val_web_sync::{ValWebHost, ValWebOptions, ValWebStatus, ValWebSync};
+use sv_core::vault::{Reason, Vault};
 use sv_shared::archive::{ArchivedBundle, ShopDay, next_fetch};
 use sv_shared::cache::{Area, budget, cache_settings};
 use sv_shared::catalog_build::shared_name_prefix;
@@ -260,7 +260,15 @@ pub struct Backend {
 
 impl Backend {
     fn start(config: Config) -> (Arc<Self>, Arc<ImageStore>, UnboundedReceiver<Event>) {
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(6).thread_stack_size(1024 * 1024).thread_keep_alive(Duration::from_secs(5)).thread_name("services").enable_all().build().expect("threads");
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(6)
+            .thread_stack_size(1024 * 1024)
+            .thread_keep_alive(Duration::from_secs(5))
+            .thread_name("services")
+            .enable_all()
+            .build()
+            .expect("threads");
         let _in = rt.enter();
         let d = &config.data;
         let net = Arc::new(Net::new().expect("Windows' certificate store"));
@@ -305,7 +313,14 @@ impl Backend {
         });
         let shop: Arc<Mutex<ShopView>> = Arc::default();
         let host = Arc::new(Host { accounts: accounts.clone(), settings: settings.clone(), shop: shop.clone(), images: images.clone(), events: events.clone() });
-        let sync = ValWebSync::load(ValWebOptions { file: d.join("val-web.json"), base: config.val_base.clone().unwrap_or(nowhere), page: sv_core::val_web_sync::REAL_PAGE.into(), http: http.clone(), time: time.clone(), host });
+        let sync = ValWebSync::load(ValWebOptions {
+            file: d.join("val-web.json"),
+            base: config.val_base.clone().unwrap_or(nowhere),
+            page: sv_core::val_web_sync::REAL_PAGE.into(),
+            http: http.clone(),
+            time: time.clone(),
+            host,
+        });
         _ = val.set(sync.clone());
         let modes = settings.clone();
         let session = Arc::new(Session::new(SessionOptions {
@@ -348,25 +363,77 @@ impl Backend {
         let own = Box::new(move || saved_accounts.list().into_iter().filter_map(|a| a.puuid).collect());
         let replays = Arc::new(ReplayService::new(session.clone(), players.clone(), catalogs.clone(), index.clone(), d.join("replays"), config.demos.clone(), own));
         let (jars, folder, to_spending, own) = (accounts.clone(), d.clone(), events.clone(), accounts.clone());
-        let spending = SpendingService::new(session.clone(), http.clone(), time.clone(), catalogs.clone(), SpendingOptions {
-            data: d.clone(),
-            // Riot's own page waits for the owner's word; mock runs have a stand-in.
-            support: config.mock.as_ref().and(config.val_base.clone()),
-            page: Box::new(move |job| {
-                let (cookies, folder) = match &job.jar {
-                    PageJar::Account(id) => (jars.sso_cookies(id), folder.join(format!("riot-page-{}", sv_core::time::random_hex(4)))),
-                    PageJar::Support => (Vec::new(), folder.join("riot-support")),
-                };
-                let said = crate::riot_page::open(crate::riot_page::Ask { url: job.url, script: job.script, folder, keep: job.jar == PageJar::Support, cookies, visible: job.visible, off_screen: crate::is_off_screen() });
-                async move { said.await.unwrap_or_else(|_| sv_core::spending::PageResult::failed("http")) }.boxed()
-            }),
-            sign_in: Box::new(move |p| own.sign_in_by_puuid(p).map(|s| s.id)),
-            changed: Box::new(move || _ = to_spending.unbounded_send(Event::Spending)),
-        });
+        let spending = SpendingService::new(
+            session.clone(),
+            http.clone(),
+            time.clone(),
+            catalogs.clone(),
+            SpendingOptions {
+                data: d.clone(),
+                // Riot's own page waits for the owner's word; mock runs have a stand-in.
+                support: config.mock.as_ref().and(config.val_base.clone()),
+                page: Box::new(move |job| {
+                    let (cookies, folder) = match &job.jar {
+                        PageJar::Account(id) => (jars.sso_cookies(id), folder.join(format!("riot-page-{}", sv_core::time::random_hex(4)))),
+                        PageJar::Support => (Vec::new(), folder.join("riot-support")),
+                    };
+                    let said = crate::riot_page::open(crate::riot_page::Ask {
+                        url: job.url,
+                        script: job.script,
+                        folder,
+                        keep: job.jar == PageJar::Support,
+                        cookies,
+                        visible: job.visible,
+                        off_screen: crate::is_off_screen(),
+                    });
+                    async move { said.await.unwrap_or_else(|_| sv_core::spending::PageResult::failed("http")) }.boxed()
+                }),
+                sign_in: Box::new(move |p| own.sign_in_by_puuid(p).map(|s| s.id)),
+                changed: Box::new(move || _ = to_spending.unbounded_send(Event::Spending)),
+            },
+        );
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), vault, live, loadout, progression, mastery, social, replays, lineups, players, career, live_changed });
+        let b = Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            rt,
+            config,
+            accounts,
+            session,
+            val: sync,
+            settings,
+            time,
+            clips,
+            index,
+            stores,
+            views,
+            last,
+            told: Mutex::default(),
+            http,
+            bundles: Mutex::default(),
+            shop,
+            events,
+            recheck,
+            catalog: Mutex::default(),
+            catalogs,
+            archive,
+            watch,
+            spending,
+            others_at: Default::default(),
+            syncs: Mutex::default(),
+            vault,
+            live,
+            loadout,
+            progression,
+            mastery,
+            social,
+            replays,
+            lineups,
+            players,
+            career,
+            live_changed,
+        });
         if recovered > 0 {
             b.toast(Level::Ok, format!("Restored {recovered} missing item{} from your vault", if recovered == 1 { "" } else { "s" }));
         }
@@ -445,7 +512,9 @@ impl Backend {
         let now = self.time.wall_ms();
         let fresh = self.archive.ingest(sf, puuid, label, now, &bundle, &skin_of);
         if !fresh.is_empty() {
-            let named = |b: &ArchivedBundle| b.name.clone().or_else(|| view.bundles.iter().flatten().find(|v| v.id.eq_ignore_ascii_case(&b.id)).map(|v| v.name.clone())).unwrap_or(sv_shared::archive::UNNAMED.into());
+            let named = |b: &ArchivedBundle| {
+                b.name.clone().or_else(|| view.bundles.iter().flatten().find(|v| v.id.eq_ignore_ascii_case(&b.id)).map(|v| v.name.clone())).unwrap_or(sv_shared::archive::UNNAMED.into())
+            };
             self.say(Event::Tell("New bundle in the store".into(), fresh.iter().map(named).collect::<Vec<_>>().join(", ")));
         }
         let hits = self.watch.check(puuid, view, now);
@@ -493,7 +562,8 @@ impl Backend {
                 b.others_at.store(now, Relaxed);
                 for a in b.accounts.list() {
                     let Some(who) = a.puuid.as_ref().and_then(|p| b.accounts.sign_in_by_puuid(p)) else { continue };
-                    let still = || b.session.snapshot().puuid.as_ref() != Some(&who.puuid) && b.accounts.sign_in_by_puuid(&who.puuid).is_some_and(|w| w.status != sv_shared::types::AccountStatus::Expired);
+                    let still =
+                        || b.session.snapshot().puuid.as_ref() != Some(&who.puuid) && b.accounts.sign_in_by_puuid(&who.puuid).is_some_and(|w| w.status != sv_shared::types::AccountStatus::Expired);
                     if !still() {
                         continue;
                     }
@@ -658,7 +728,10 @@ impl Backend {
                         Err(e) => {
                             log::warn!("catalog: {e}");
                             if none {
-                                b.say(Event::Catalog(Arc::new(Catalog { status: CatalogStatus::Error, error: Some(format!("{e}. Awesome Valorant tries again in a minute.")), ..Default::default() }), Arc::default()));
+                                b.say(Event::Catalog(
+                                    Arc::new(Catalog { status: CatalogStatus::Error, error: Some(format!("{e}. Awesome Valorant tries again in a minute.")), ..Default::default() }),
+                                    Arc::default(),
+                                ));
                             }
                         }
                     }
@@ -887,7 +960,12 @@ impl Backend {
             self.say(Event::Shop(Box::new(view.clone())));
             self.val.on_shop(view.clone(), puuid);
             if let Some(sf) = &raw {
-                let label = self.session.snapshot().label.or_else(|| self.players.name(puuid).map(|(n, t)| format!("{n}#{t}"))).or_else(|| self.last.lock().unwrap().as_ref().filter(|l| l.puuid == puuid)?.label.clone());
+                let label = self
+                    .session
+                    .snapshot()
+                    .label
+                    .or_else(|| self.players.name(puuid).map(|(n, t)| format!("{n}#{t}")))
+                    .or_else(|| self.last.lock().unwrap().as_ref().filter(|l| l.puuid == puuid)?.label.clone());
                 self.archive_store(sf, puuid, &label.unwrap_or_default(), &view, false);
             }
             // Less VP than a moment ago: something was bought.

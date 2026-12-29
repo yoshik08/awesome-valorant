@@ -6,7 +6,7 @@ use crate::motion::{ease_out, entered};
 use crate::pictures::Frame;
 use crate::theme::white;
 use crate::theme::*;
-use crate::ui::{btn, click, icon, Click, Tone};
+use crate::ui::{Click, Tone, btn, click, icon};
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui_kit::prelude::FluentBuilder;
@@ -62,7 +62,22 @@ impl VideoPlayer {
         // Data saver: a video starts only when you press play.
         let waits = AppModel::global(cx).0.read(cx).backend.settings.bool("dataSaver", false);
         let status = Status { state: if waits { VideoState::Paused } else { VideoState::Loading }, ..Status::default() };
-        let mut s = Self { source, player: None, _wake: Task::ready(()), status, frame: None, last: None, first_frame: None, sound, moved: Instant::now(), drag: None, track: Rc::default(), room, focus: cx.focus_handle(), _hide: Task::ready(()) };
+        let mut s = Self {
+            source,
+            player: None,
+            _wake: Task::ready(()),
+            status,
+            frame: None,
+            last: None,
+            first_frame: None,
+            sound,
+            moved: Instant::now(),
+            drag: None,
+            track: Rc::default(),
+            room,
+            focus: cx.focus_handle(),
+            _hide: Task::ready(()),
+        };
         if !waits {
             s.open(false, cx);
         }
@@ -255,26 +270,31 @@ impl Render for VideoPlayer {
                 }
                 s.poke(cx);
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, cx| {
-                if s.drag.take().is_some() {
-                    cx.notify();
-                }
-            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|s, _, _, cx| {
+                    if s.drag.take().is_some() {
+                        cx.notify();
+                    }
+                }),
+            )
             .child(div().absolute().size_full().bg(STAGE).opacity(shown))
             .children(picture.map(|image| {
-                div().id("picture").absolute().size_full().opacity(shown).on_click(cx.listener(|s, _, _, cx| s.toggle(cx))).child(
-                    canvas(
-                        |_, _, _| {},
-                        move |b: Bounds<Pixels>, (), window, _| image.paint(b, window),
-                    )
-                    .size_full(),
-                )
+                div()
+                    .id("picture")
+                    .absolute()
+                    .size_full()
+                    .opacity(shown)
+                    .on_click(cx.listener(|s, _, _, cx| s.toggle(cx)))
+                    .child(canvas(|_, _, _| {}, move |b: Bounds<Pixels>, (), window, _| image.paint(b, window)).size_full())
             }))
             .when(waiting, |d| {
                 d.child(
-                    div().absolute().size_full().flex().items_center().justify_center().child(
-                        icon("circle-notch-bold", 32.0, white(0.8)).with_animation("wait", Animation::new(Duration::from_millis(800)).repeat(), |i, t| i.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))),
-                    ),
+                    div().absolute().size_full().flex().items_center().justify_center().child(icon("circle-notch-bold", 32.0, white(0.8)).with_animation(
+                        "wait",
+                        Animation::new(Duration::from_millis(800)).repeat(),
+                        |i, t| i.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU))),
+                    )),
                 )
             })
             .when(failed, |d| {
@@ -296,7 +316,16 @@ impl Render for VideoPlayer {
             .when(s.state == VideoState::Ended, |d| {
                 d.child(
                     div().absolute().size_full().flex().items_center().justify_center().child(
-                        div().id("replay").flex().size(px(56.0)).items_center().justify_center().rounded_full().bg(white(0.9)).child(icon("arrow-clockwise-bold", 22.0, BLACK)).on_click(cx.listener(|s, _, _, cx| s.toggle(cx))),
+                        div()
+                            .id("replay")
+                            .flex()
+                            .size(px(56.0))
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .bg(white(0.9))
+                            .child(icon("arrow-clockwise-bold", 22.0, BLACK))
+                            .on_click(cx.listener(|s, _, _, cx| s.toggle(cx))),
                     ),
                 )
             })

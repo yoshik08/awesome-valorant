@@ -128,7 +128,9 @@ pub enum DisplayMode {
 
 /// From Valorant's own GameUserSettings.ini. The current value wins; the last confirmed one is the fallback.
 pub fn display_mode(ini: &str) -> Option<DisplayMode> {
-    let key = |k: &str| ini.lines().filter_map(|l| l.split_once('=')).find(|(n, v)| n.trim().eq_ignore_ascii_case(k) && !v.trim().is_empty() && v.trim().bytes().all(|b| b.is_ascii_digit())).map(|(_, v)| v.trim());
+    let key = |k: &str| {
+        ini.lines().filter_map(|l| l.split_once('=')).find(|(n, v)| n.trim().eq_ignore_ascii_case(k) && !v.trim().is_empty() && v.trim().bytes().all(|b| b.is_ascii_digit())).map(|(_, v)| v.trim())
+    };
     match key("FullscreenMode").or_else(|| key("LastConfirmedFullscreenMode"))? {
         "0" => Some(DisplayMode::Fullscreen),
         "1" => Some(DisplayMode::Borderless),

@@ -186,7 +186,15 @@ impl LineupService {
         let (agent, map, now) = (key(agent_name), key(map_name), self.time.wall_ms());
         let name = format!("{agent}-{map}");
         let (layouts, saved) = tokio::join!(self.layouts(), self.saved::<Vec<Tip>>(&name));
-        let made = |tips: Vec<Tip>, at: i64, stale: bool| Library { tips, fetched_at: Some(at), stale, layout: layouts.get(&map).cloned(), source: format!("https://blitz.gg/valorant/lineups/{agent}/{map}"), agent: agent.clone(), map: map.clone() };
+        let made = |tips: Vec<Tip>, at: i64, stale: bool| Library {
+            tips,
+            fetched_at: Some(at),
+            stale,
+            layout: layouts.get(&map).cloned(),
+            source: format!("https://blitz.gg/valorant/lineups/{agent}/{map}"),
+            agent: agent.clone(),
+            map: map.clone(),
+        };
         if let Some(s) = saved.as_ref().filter(|s| !again && now - s.at < DAY) {
             return Ok(made(s.list.clone(), s.at, false));
         }

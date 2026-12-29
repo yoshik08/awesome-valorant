@@ -148,7 +148,20 @@ pub struct SpendingOptions {
 impl SpendingService {
     pub fn new(session: Arc<Session>, http: Arc<dyn Http>, time: Arc<dyn Time>, catalogs: Arc<CatalogService>, o: SpendingOptions) -> Arc<Self> {
         let support = o.support.map(|s| if s == SUPPORT { (s, SUPPORT_API.to_owned()) } else { (s.clone(), s) });
-        Arc::new(Self { session, http, time, catalogs, file: o.data.join("spending.json"), fx_file: o.data.join("fx.json"), support, page: o.page, sign_in: o.sign_in, changed: o.changed, state: Mutex::default(), fetching: AtomicBool::new(false) })
+        Arc::new(Self {
+            session,
+            http,
+            time,
+            catalogs,
+            file: o.data.join("spending.json"),
+            fx_file: o.data.join("fx.json"),
+            support,
+            page: o.page,
+            sign_in: o.sign_in,
+            changed: o.changed,
+            state: Mutex::default(),
+            fetching: AtomicBool::new(false),
+        })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -198,7 +211,8 @@ impl SpendingService {
             return s.fx.clone();
         }
         let got = self.http.send(Request::get(FX_URL).timeout(Duration::from_secs(10))).await.ok().filter(|r| r.status == 200).map(|r| r.json());
-        let rates: BTreeMap<String, f64> = got.as_ref().and_then(|j| j["rates"].as_object()).into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))).chain([("USD".to_owned(), 1.0)]).collect();
+        let rates: BTreeMap<String, f64> =
+            got.as_ref().and_then(|j| j["rates"].as_object()).into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))).chain([("USD".to_owned(), 1.0)]).collect();
         let (at, fx) = if rates.contains_key("INR") {
             let fx = Rates { date: got.as_ref().and_then(|j| j["date"].as_str()).unwrap_or_default().into(), rates, fallback: None };
             _ = files::write_json(&self.fx_file, &SavedRates { at: now, fx: fx.clone() });

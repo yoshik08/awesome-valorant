@@ -66,7 +66,8 @@ pub fn parse_updates(j: &Value) -> Vec<Update> {
         .collect()
 }
 
-const GROUPS: [(&str, &str); 8] = [("Iron", "Iron"), ("Bronze", "Bronze"), ("Silver", "Silver"), ("Gold", "Gold"), ("Platinum", "Plat"), ("Diamond", "Diamond"), ("Ascendant", "Asc"), ("Immortal", "Imm")];
+const GROUPS: [(&str, &str); 8] =
+    [("Iron", "Iron"), ("Bronze", "Bronze"), ("Silver", "Silver"), ("Gold", "Gold"), ("Platinum", "Plat"), ("Diamond", "Diamond"), ("Ascendant", "Asc"), ("Immortal", "Imm")];
 
 /// "Diamond 3", or "Plat 2" when short.
 pub fn tier_name(t: f64, short: bool) -> String {
@@ -207,7 +208,11 @@ pub struct Filter {
 impl Filter {
     /// A match still waiting for its details never passes an agent or result filter: neither is known yet.
     pub fn passes(&self, r: &CareerRow, queue: &str) -> bool {
-        (queue.is_empty() || r.queue == queue) && self.agent.as_ref().is_none_or(|a| r.agent_id() == a) && self.map.as_ref().is_none_or(|m| r.map_id == *m) && self.result.is_none_or(|o| r.result() == Some(o)) && self.from.is_none_or(|t| r.start >= t)
+        (queue.is_empty() || r.queue == queue)
+            && self.agent.as_ref().is_none_or(|a| r.agent_id() == a)
+            && self.map.as_ref().is_none_or(|m| r.map_id == *m)
+            && self.result.is_none_or(|o| r.result() == Some(o))
+            && self.from.is_none_or(|t| r.start >= t)
     }
 }
 
@@ -559,7 +564,19 @@ mod tests {
         Update { match_id: id.into(), start_time: t, rr_earned: earned, tier_after: 20, season_id: "s".into(), ..Default::default() }
     }
     fn row(id: &str, t: i64, result: Outcome) -> CareerRow {
-        let l = Summary { match_id: id.into(), start_time: t, result, queue_id: Some("competitive".into()), map_id: Some("m".into()), character_id: Some("a".into()), kills: 10, deaths: 5, acs: 200, rounds: 20, ..Default::default() };
+        let l = Summary {
+            match_id: id.into(),
+            start_time: t,
+            result,
+            queue_id: Some("competitive".into()),
+            map_id: Some("m".into()),
+            character_id: Some("a".into()),
+            kills: 10,
+            deaths: 5,
+            acs: 200,
+            rounds: 20,
+            ..Default::default()
+        };
         CareerRow::new(Some(&l), None, &Names::default()).unwrap()
     }
 
@@ -602,7 +619,15 @@ mod tests {
     fn filters_and_groups() {
         let rows = [row("1", 1, Outcome::Won), row("2", 2, Outcome::Lost), CareerRow::new(None, Some(&up("3", 3, 1)), &Names::default()).unwrap()];
         let n = |f: Filter, q: &str| rows.iter().filter(|r| f.passes(r, q)).count();
-        assert_eq!([n(Filter::default(), "competitive"), n(Filter::default(), "unrated"), n(Filter { agent: Some("a".into()), ..Default::default() }, ""), n(Filter { result: Some(Outcome::Won), from: Some(2), ..Default::default() }, "")], [3, 0, 2, 0]);
+        assert_eq!(
+            [
+                n(Filter::default(), "competitive"),
+                n(Filter::default(), "unrated"),
+                n(Filter { agent: Some("a".into()), ..Default::default() }, ""),
+                n(Filter { result: Some(Outcome::Won), from: Some(2), ..Default::default() }, "")
+            ],
+            [3, 0, 2, 0]
+        );
         let g = &groups(&rows, false, false)[0];
         assert_eq!((g.games, g.wins, g.win_rate, g.kd, g.acs), (2, 1, Some(50), 2.0, 200));
         assert_eq!(career_queue(None), "competitive");

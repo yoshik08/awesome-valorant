@@ -239,10 +239,12 @@ impl Players {
     pub async fn wait_names(&self, who: &[String], at_most: Duration) {
         self.want_names(who.iter().map(String::as_str));
         let until = tokio::time::Instant::now() + at_most;
-        while tokio::time::Instant::now() < until && !{
-            let s = self.state();
-            who.iter().all(|p| p.is_empty() || s.names.contains_key(p) || s.no_name.contains(p))
-        } {
+        while tokio::time::Instant::now() < until
+            && !{
+                let s = self.state();
+                who.iter().all(|p| p.is_empty() || s.names.contains_key(p) || s.no_name.contains(p))
+            }
+        {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }

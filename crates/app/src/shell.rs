@@ -11,11 +11,11 @@ use crate::mastery::MasteryScreen;
 use crate::match_sheet::MatchSheet;
 use crate::missions::Missions;
 use crate::mmr::MmrScreen;
+use crate::motion::{ease_out, entered, glide};
 use crate::palette::{Palette, To};
 use crate::party::PartyScreen;
-use crate::pill::Pill;
-use crate::motion::{ease_out, entered, glide};
 use crate::pictures;
+use crate::pill::Pill;
 use crate::replays::Replays;
 use crate::settings::Settings;
 use crate::sheet::Sheet;
@@ -151,8 +151,42 @@ impl Shell {
         let settings = cx.new(|cx| Settings::new(model.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
-        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, loadout, missions, mastery, party, hub, lineups, replays, match_sheet: None, over: None, over_back: None, palette: None, palette_back: None, pill, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
+        let subs = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
+            cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx)),
+        ];
+        Self {
+            model,
+            view: View::Store,
+            since: Instant::now(),
+            live,
+            career,
+            mmr,
+            loadout,
+            missions,
+            mastery,
+            party,
+            hub,
+            lineups,
+            replays,
+            match_sheet: None,
+            over: None,
+            over_back: None,
+            palette: None,
+            palette_back: None,
+            pill,
+            trail: Vec::new(),
+            player: None,
+            store,
+            collection,
+            settings,
+            sheet: None,
+            focus,
+            window: window.window_handle(),
+            returned_to: None,
+            _subs: subs,
+        }
     }
 
     /// A screen picked in the sidebar: Career is yours there.
@@ -449,7 +483,17 @@ impl Shell {
                     .child(div().rounded(px(8.0)).bg(white(0.08)).px(px(6.0)).py(px(1.0)).t_2xs().text_color(FAINT).child("Ctrl K"))
                     .on_click(cx.listener(|s, _, window, cx| s.toggle_palette(window, cx))),
             )
-            .child(div().relative().flex().flex_col().flex_1().gap(px(10.0)).when(at.is_some(), |d| d.child(div().absolute().left_0().top(px(hy)).w_full().h(px(row)).rounded(px(22.0)).bg(white(0.1)))).children(groups).child(div().mt_auto().child(settings)))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .gap(px(10.0))
+                    .when(at.is_some(), |d| d.child(div().absolute().left_0().top(px(hy)).w_full().h(px(row)).rounded(px(22.0)).bg(white(0.1))))
+                    .children(groups)
+                    .child(div().mt_auto().child(settings)),
+            )
             .child(div().mt(px(12.0)).child(self.pill.clone()))
     }
 
@@ -519,10 +563,12 @@ impl Shell {
     /// Riot asked a saved account for a new login.
     fn sign_in_needed(&self, label: String, cx: &mut Context<Self>) -> Div {
         let (later, again) = (self.model.clone(), cx.entity());
-        let drop_it = |m: &Entity<Model>, cx: &mut App| m.update(cx, |m, cx| {
-            m.expired = None;
-            cx.notify();
-        });
+        let drop_it = |m: &Entity<Model>, cx: &mut App| {
+            m.update(cx, |m, cx| {
+                m.expired = None;
+                cx.notify();
+            })
+        };
         div().absolute().size_full().occlude().flex().items_center().justify_center().bg(alpha(BLACK, 0.7)).child(
             div()
                 .w(px(440.0))
@@ -533,18 +579,14 @@ impl Shell {
                 .p(px(28.0))
                 .child(div().t_head(18.0).text_color(INK).child("Sign-in needed"))
                 .child(div().mt(px(8.0)).t_sm().text_color(MUTED).child(format!("Riot asked {label} to log in again. The account, its history and your settings are kept; only the login is needed.")))
-                .child(
-                    div()
-                        .mt(px(24.0))
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.0))
-                        .child(btn("expired-later", "Later").tone(Tone::Ghost).on_click(move |_, cx| drop_it(&later, cx)))
-                        .child(btn("expired-again", "Sign in again").tone(Tone::Primary).on_click(move |_, cx| again.update(cx, |s, cx| {
+                .child(div().mt(px(24.0)).flex().justify_end().gap(px(8.0)).child(btn("expired-later", "Later").tone(Tone::Ghost).on_click(move |_, cx| drop_it(&later, cx))).child(
+                    btn("expired-again", "Sign in again").tone(Tone::Primary).on_click(move |_, cx| {
+                        again.update(cx, |s, cx| {
                             drop_it(&s.model.clone(), cx);
                             s.show_settings(crate::settings::ACCOUNTS, cx);
-                        }))),
-                ),
+                        })
+                    }),
+                )),
         )
     }
 }
@@ -581,11 +623,14 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             // The mouse's own Back button.
-            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(|s, _, _, cx| {
-                if s.sheet.is_none() && s.over.is_none() && s.match_sheet.is_none() && s.palette.is_none() {
-                    s.back(cx);
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|s, _, _, cx| {
+                    if s.sheet.is_none() && s.over.is_none() && s.match_sheet.is_none() && s.palette.is_none() {
+                        s.back(cx);
+                    }
+                }),
+            )
             .relative()
             .flex()
             .size_full()

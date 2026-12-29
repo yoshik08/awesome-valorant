@@ -88,10 +88,16 @@ impl Spending {
         }
         self.at = now;
         let b = m.backend.clone();
-        load::into(b, self, cx, |s| &mut s.view, |b, show| async move {
-            show(b.spending.view().await);
-            Ok(())
-        });
+        load::into(
+            b,
+            self,
+            cx,
+            |s| &mut s.view,
+            |b, show| async move {
+                show(b.spending.view().await);
+                Ok(())
+            },
+        );
     }
 
     /// `quiet`: opening the tab; what went wrong stays on its line instead of popping up.
@@ -160,7 +166,10 @@ impl Spending {
 
     #[cfg(feature = "shots")]
     pub fn summary(&self) -> String {
-        self.view.v.as_ref().map_or("nothing yet".into(), |v| format!("{} purchases, passes {:?}, rates of {}, error {:?}, fetching {}", v.purchases.len(), v.battle_passes, v.fx.date, v.error, v.fetching))
+        self.view
+            .v
+            .as_ref()
+            .map_or("nothing yet".into(), |v| format!("{} purchases, passes {:?}, rates of {}, error {:?}, fetching {}", v.purchases.len(), v.battle_passes, v.fx.date, v.error, v.fetching))
     }
     #[cfg(feature = "shots")]
     pub fn try_paste(&self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -231,8 +240,28 @@ impl Spending {
                     .gap(px(4.0))
                     .opacity(0.0)
                     .group_hover("purchase", |s| s.opacity(1.0))
-                    .child(div().id(id("refund")).rounded_full().px(px(8.0)).py(px(4.0)).t_2xs().text_color(MUTED).hover(|s| s.bg(white(0.08)).text_color(INK)).child(if refunded { "Not refunded" } else { "Refunded" }).on_click(move |_, _, cx| one.update(cx, |s, cx| s.act(s.model.read(cx).backend.spending.set_refunded(&key, !refunded), cx))))
-                    .child(div().id(id("delete")).rounded_full().p(px(6.0)).hover(|s| s.bg(alpha(LOSS, 0.15))).tooltip(tooltip("Delete")).child(icon("trash-regular", 13.0, FAINT)).on_click(move |_, _, cx| two.update(cx, |s, cx| s.act(s.model.read(cx).backend.spending.remove(&gone), cx)))),
+                    .child(
+                        div()
+                            .id(id("refund"))
+                            .rounded_full()
+                            .px(px(8.0))
+                            .py(px(4.0))
+                            .t_2xs()
+                            .text_color(MUTED)
+                            .hover(|s| s.bg(white(0.08)).text_color(INK))
+                            .child(if refunded { "Not refunded" } else { "Refunded" })
+                            .on_click(move |_, _, cx| one.update(cx, |s, cx| s.act(s.model.read(cx).backend.spending.set_refunded(&key, !refunded), cx))),
+                    )
+                    .child(
+                        div()
+                            .id(id("delete"))
+                            .rounded_full()
+                            .p(px(6.0))
+                            .hover(|s| s.bg(alpha(LOSS, 0.15)))
+                            .tooltip(tooltip("Delete"))
+                            .child(icon("trash-regular", 13.0, FAINT))
+                            .on_click(move |_, _, cx| two.update(cx, |s, cx| s.act(s.model.read(cx).backend.spending.remove(&gone), cx))),
+                    ),
             )
     }
 
@@ -241,22 +270,28 @@ impl Spending {
         let label = |t: &'static str| div().t_xs().medium().text_color(MUTED).child(t);
         let pick = |i: usize| {
             let me = me.clone();
-            click(move |_, cx| me.update(cx, |s, cx| {
-                (s.currency, s.menu) = (i, None);
-                cx.notify();
-            }))
+            click(move |_, cx| {
+                me.update(cx, |s, cx| {
+                    (s.currency, s.menu) = (i, None);
+                    cx.notify();
+                })
+            })
         };
         let options = CURRENCIES.iter().enumerate().map(|(i, c)| (SharedString::from(*c), None, i == self.currency, pick(i))).collect();
         let (open, shut) = (me.clone(), me.clone());
         let currency = Select { id: "currency", label: CURRENCIES[self.currency].into(), width: 120.0, open: self.menu, options }.show(
-            move |_, cx| open.update(cx, |s, cx| {
-                s.menu = if s.menu.is_some() { None } else { Some(Instant::now()) };
-                cx.notify();
-            }),
-            move |_, cx| shut.update(cx, |s, cx| {
-                s.menu = None;
-                cx.notify();
-            }),
+            move |_, cx| {
+                open.update(cx, |s, cx| {
+                    s.menu = if s.menu.is_some() { None } else { Some(Instant::now()) };
+                    cx.notify();
+                })
+            },
+            move |_, cx| {
+                shut.update(cx, |s, cx| {
+                    s.menu = None;
+                    cx.notify();
+                })
+            },
             window,
             cx,
         );
@@ -338,7 +373,16 @@ impl Spending {
 }
 
 fn number_box(label: &'static str, value: String, sub: String, color: Rgba) -> Div {
-    panel().flex_1().min_w_0().flex().flex_col().gap(px(4.0)).p(px(20.0)).child(div().t_xs().medium().text_color(MUTED).child(label)).child(div().t_num(30.0).text_color(color).child(value)).child(div().t_xs().text_color(FAINT).child(sub))
+    panel()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .p(px(20.0))
+        .child(div().t_xs().medium().text_color(MUTED).child(label))
+        .child(div().t_num(30.0).text_color(color).child(value))
+        .child(div().t_xs().text_color(FAINT).child(sub))
 }
 
 impl Render for Spending {
@@ -377,11 +421,20 @@ impl Render for Spending {
             spent += &format!(" · {} priced from VP", s.priced_from_vp);
         }
         let second = if some {
-            let known = if s.vp_unknown > 0 { format!("{} older payment{} no VP on record", s.vp_unknown, if s.vp_unknown == 1 { " has" } else { "s have" }) } else { "Every payment matched to its VP".into() };
+            let known = if s.vp_unknown > 0 {
+                format!("{} older payment{} no VP on record", s.vp_unknown, if s.vp_unknown == 1 { " has" } else { "s have" })
+            } else {
+                "Every payment matched to its VP".into()
+            };
             number_box("VP bought", fmt_num(s.vp), format!("{known}{}", wallet.map_or(String::new(), |w| format!(" · {} VP unspent", fmt_num(w)))), INK)
         } else {
             let sub = match collection {
-                Some((vp, none)) if vp > 0 => format!("{} VP of skins{} · {PACK}{}", fmt_num(vp), if unspent > 0 { format!(" + {} VP unspent", fmt_num(unspent)) } else { String::new() }, if none > 0 { format!(" · {none} owned skins have no price") } else { String::new() }),
+                Some((vp, none)) if vp > 0 => format!(
+                    "{} VP of skins{} · {PACK}{}",
+                    fmt_num(vp),
+                    if unspent > 0 { format!(" + {} VP unspent", fmt_num(unspent)) } else { String::new() },
+                    if none > 0 { format!(" · {none} owned skins have no price") } else { String::new() }
+                ),
                 _ => "Needs the Riot Client to read what you own".into(),
             };
             number_box("Estimated spend from your collection", from_skins.map_or("—".into(), |m| money(m, CURRENCY)), sub, INK)
@@ -389,12 +442,30 @@ impl Render for Spending {
         let boxes = div()
             .flex()
             .gap(px(16.0))
-            .child(number_box("Spent on VP", if some { money(s.spent, CURRENCY) } else { "—".into() }, if some { spent } else if v.fetching { "Reading Riot’s list…".into() } else { "No purchases yet".into() }, INK))
+            .child(number_box(
+                "Spent on VP",
+                if some { money(s.spent, CURRENCY) } else { "—".into() },
+                if some {
+                    spent
+                } else if v.fetching {
+                    "Reading Riot’s list…".into()
+                } else {
+                    "No purchases yet".into()
+                },
+                INK,
+            ))
             .child(second)
             .child(number_box(
                 "Estimated account value",
                 worth.map_or("—".into(), |w| money(w.1, CURRENCY)),
-                worth.map_or(String::new(), |w| format!("({}{}) ÷ 3 · from your {}", money(w.0, CURRENCY), if some && passes > 0 { format!(" after {passes} Battle Pass{}", if passes == 1 { "" } else { "es" }) } else { String::new() }, if some { "purchases" } else { "collection" })),
+                worth.map_or(String::new(), |w| {
+                    format!(
+                        "({}{}) ÷ 3 · from your {}",
+                        money(w.0, CURRENCY),
+                        if some && passes > 0 { format!(" after {passes} Battle Pass{}", if passes == 1 { "" } else { "es" }) } else { String::new() },
+                        if some { "purchases" } else { "collection" }
+                    )
+                }),
                 WIN,
             ));
 
@@ -421,13 +492,36 @@ impl Render for Spending {
             .px(px(20.0))
             .py(px(16.0))
             .child(icon("receipt-regular", 18.0, MUTED))
-            .child(div().flex_1().min_w_0().child(div().t_sm().text_color(INK).child("Riot purchase history")).child(div().t_xs().text_color(if v.error.is_some() && !v.fetching { LOSS } else { FAINT }).child(line)))
-            .when(v.needs_sign_in && !v.fetching, |d| d.child(btn("riot-page", "Sign in on Riot’s page").small().icon("arrow-square-out-bold", 12.0).tone(Tone::Primary).on_click(act(|s, _, cx| s.fetch(false, true, cx)))))
-            .child(btn("riot-read", if v.fetched_at.is_some() { "Refresh" } else { "Read from Riot" }).small().icon("arrows-clockwise-bold", 13.0).tone(if v.needs_sign_in { Tone::Default } else { Tone::Primary }).disabled(v.fetching || !v.signed_in).on_click(act(|s, _, cx| s.fetch(false, false, cx))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().t_sm().text_color(INK).child("Riot purchase history"))
+                    .child(div().t_xs().text_color(if v.error.is_some() && !v.fetching { LOSS } else { FAINT }).child(line)),
+            )
+            .when(v.needs_sign_in && !v.fetching, |d| {
+                d.child(btn("riot-page", "Sign in on Riot’s page").small().icon("arrow-square-out-bold", 12.0).tone(Tone::Primary).on_click(act(|s, _, cx| s.fetch(false, true, cx))))
+            })
+            .child(
+                btn("riot-read", if v.fetched_at.is_some() { "Refresh" } else { "Read from Riot" })
+                    .small()
+                    .icon("arrows-clockwise-bold", 13.0)
+                    .tone(if v.needs_sign_in { Tone::Default } else { Tone::Primary })
+                    .disabled(v.fetching || !v.signed_in)
+                    .on_click(act(|s, _, cx| s.fetch(false, false, cx))),
+            )
             .child(btn("paste", "Paste text").small().icon("clipboard-text-regular", 14.0).tone(Tone::Ghost).on_click(act(|s, w, cx| s.paste(w, cx))));
 
         let rows: Vec<_> = v.purchases.iter().map(|p| self.row(p, &v, cx)).collect();
-        let mut head = div().flex().items_center().gap(px(12.0)).border_b_1().border_color(white(0.06)).px(px(20.0)).py(px(12.0)).child(div().mr_auto().t_xs().medium().text_color(MUTED).child(format!("Purchases · {}", rows.len())));
+        let mut head = div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .border_b_1()
+            .border_color(white(0.06))
+            .px(px(20.0))
+            .py(px(12.0))
+            .child(div().mr_auto().t_xs().medium().text_color(MUTED).child(format!("Purchases · {}", rows.len())));
         if !rows.is_empty() {
             let word = |id: &'static str, t: &'static str, c: Rgba| div().id(id).t_xs().text_color(c).hover(|s| s.text_color(INK)).child(t);
             let (list, view) = (v.purchases.clone(), v.clone());
@@ -442,7 +536,9 @@ impl Render for Spending {
                         cx.notify();
                     })
                 };
-                head.child(div().t_xs().text_color(MUTED).child("Remove every purchase?")).child(word("clear-yes", "Remove all", LOSS).on_click(end(true))).child(word("clear-no", "Keep", MUTED).on_click(end(false)))
+                head.child(div().t_xs().text_color(MUTED).child("Remove every purchase?"))
+                    .child(word("clear-yes", "Remove all", LOSS).on_click(end(true)))
+                    .child(word("clear-no", "Keep", MUTED).on_click(end(false)))
             } else {
                 head.child(word("clear-all", "Clear all", FAINT).on_click(cx.listener(|s, _, _, cx| {
                     s.clearing = true;
@@ -450,7 +546,15 @@ impl Render for Spending {
                 })))
             };
         }
-        let none = rows.is_empty().then(|| div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child(if v.fetching { "Reading your payments from Riot…" } else if v.fetched_at.is_some() { "Riot has no VALORANT payments on this account." } else { "No purchases yet. Read them from Riot, or add one on the right." }));
+        let none = rows.is_empty().then(|| {
+            div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child(if v.fetching {
+                "Reading your payments from Riot…"
+            } else if v.fetched_at.is_some() {
+                "Riot has no VALORANT payments on this account."
+            } else {
+                "No purchases yet. Read them from Riot, or add one on the right."
+            })
+        });
         let side = self.side(&v, &s.by_year, window, cx);
         let rates = if v.fx.fallback == Some(true) { " (built-in rates: live ones couldn’t load)".to_owned() } else { format!(" from {}", v.fx.date) };
         div()
@@ -493,52 +597,80 @@ impl Render for Paste {
         let shell = self.shell.clone();
         let cancel = btn("cancel", "Cancel").tone(Tone::Ghost).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.close_over(cx)));
         let me = cx.entity();
-        let body = match &self.found {
-            None => {
-                let pick = me.clone();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .p(px(24.0))
-                    .child(modal::title("Paste your purchase history", "For purchases Riot’s list doesn’t have (another account, a receipt email). Each one needs a date and a VP amount; the price and currency are read when they’re there.", self.shell.clone()))
-                    .child(div().flex().items_center().gap(px(8.0)).t_xs().text_color(MUTED).child("Dates").child(segmented("day-order", ["M/D/Y", "D/M/Y"], usize::from(self.day_first), move |i, _, cx| pick.update(cx, |s, cx| {
-                        s.day_first = i == 1;
-                        cx.notify();
-                    })).small()))
-                    .child(div().rounded(px(20.0)).bg(white(0.06)).p(px(12.0)).child(Textarea::new(&self.text).h(px(200.0)).text_size(px(12.0)).appearance(false)))
-                    .child(div().flex().justify_end().gap(px(8.0)).child(cancel).child(btn("read-text", "Read purchases").tone(Tone::Primary).on_click(move |_, cx| me.update(cx, |s, cx| {
-                        s.found = Some(SpendingService::read_text(&s.text.read(cx).value(), s.day_first));
-                        cx.notify();
-                    }))))
-            }
-            Some(rows) => {
-                let n = rows.len();
-                let list = rows.iter().map(|r| {
+        let body =
+            match &self.found {
+                None => {
+                    let pick = me.clone();
                     div()
                         .flex()
-                        .items_center()
-                        .gap(px(16.0))
-                        .border_b_1()
-                        .border_color(white(0.06))
-                        .py(px(10.0))
-                        .t_sm()
-                        .when(r.is_refunded(), |d| d.opacity(0.5))
-                        .child(div().flex_1().text_color(MUTED).child(format!("{}{}", when::date(r.at), if r.is_refunded() { " · refunded" } else { "" })))
-                        .child(div().tabular().text_color(INK).child(format!("{} VP", fmt_num(r.vp))))
-                        .child(div().w(px(112.0)).text_right().tabular().text_color(MUTED).child(r.amount.zip(r.currency.as_deref()).map_or("—".into(), |(a, c)| money(a, c))))
-                });
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .p(px(24.0))
-                    .child(modal::title(if n > 0 { format!("Found {n} purchase{}", plural(n)) } else { "No purchases found".into() }, "Check them before adding. Ones already in your list are skipped.", self.shell.clone()))
-                    .child(div().children(list))
-                    .when(n == 0, |d| d.child(div().py(px(12.0)).t_sm().text_color(MUTED).child("Nothing that looks like a VP purchase (a date and a VP amount). Try the other date order, or check that the text has the dates and VP in it.")))
-                    .child(div().flex().justify_end().gap(px(8.0)).child(cancel).child(btn("add-found", if n > 0 { format!("Add {n}") } else { "Add".into() }).tone(Tone::Primary).disabled(n == 0).on_click(move |_, cx| me.update(cx, |s, cx| s.commit(cx)))))
-            }
-        };
+                        .flex_col()
+                        .gap(px(12.0))
+                        .p(px(24.0))
+                        .child(modal::title(
+                            "Paste your purchase history",
+                            "For purchases Riot’s list doesn’t have (another account, a receipt email). Each one needs a date and a VP amount; the price and currency are read when they’re there.",
+                            self.shell.clone(),
+                        ))
+                        .child(
+                            div().flex().items_center().gap(px(8.0)).t_xs().text_color(MUTED).child("Dates").child(
+                                segmented("day-order", ["M/D/Y", "D/M/Y"], usize::from(self.day_first), move |i, _, cx| {
+                                    pick.update(cx, |s, cx| {
+                                        s.day_first = i == 1;
+                                        cx.notify();
+                                    })
+                                })
+                                .small(),
+                            ),
+                        )
+                        .child(div().rounded(px(20.0)).bg(white(0.06)).p(px(12.0)).child(Textarea::new(&self.text).h(px(200.0)).text_size(px(12.0)).appearance(false)))
+                        .child(div().flex().justify_end().gap(px(8.0)).child(cancel).child(btn("read-text", "Read purchases").tone(Tone::Primary).on_click(move |_, cx| {
+                            me.update(cx, |s, cx| {
+                                s.found = Some(SpendingService::read_text(&s.text.read(cx).value(), s.day_first));
+                                cx.notify();
+                            })
+                        })))
+                }
+                Some(rows) => {
+                    let n = rows.len();
+                    let list = rows.iter().map(|r| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(16.0))
+                            .border_b_1()
+                            .border_color(white(0.06))
+                            .py(px(10.0))
+                            .t_sm()
+                            .when(r.is_refunded(), |d| d.opacity(0.5))
+                            .child(div().flex_1().text_color(MUTED).child(format!("{}{}", when::date(r.at), if r.is_refunded() { " · refunded" } else { "" })))
+                            .child(div().tabular().text_color(INK).child(format!("{} VP", fmt_num(r.vp))))
+                            .child(div().w(px(112.0)).text_right().tabular().text_color(MUTED).child(r.amount.zip(r.currency.as_deref()).map_or("—".into(), |(a, c)| money(a, c))))
+                    });
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.0))
+                        .p(px(24.0))
+                        .child(modal::title(
+                            if n > 0 { format!("Found {n} purchase{}", plural(n)) } else { "No purchases found".into() },
+                            "Check them before adding. Ones already in your list are skipped.",
+                            self.shell.clone(),
+                        ))
+                        .child(div().children(list))
+                        .when(n == 0, |d| {
+                            d.child(
+                                div()
+                                    .py(px(12.0))
+                                    .t_sm()
+                                    .text_color(MUTED)
+                                    .child("Nothing that looks like a VP purchase (a date and a VP amount). Try the other date order, or check that the text has the dates and VP in it."),
+                            )
+                        })
+                        .child(div().flex().justify_end().gap(px(8.0)).child(cancel).child(
+                            btn("add-found", if n > 0 { format!("Add {n}") } else { "Add".into() }).tone(Tone::Primary).disabled(n == 0).on_click(move |_, cx| me.update(cx, |s, cx| s.commit(cx))),
+                        ))
+                }
+            };
         Frame { id: "paste-sheet", focus: self.focus.clone(), since: self.since, width: 640.0, shell: self.shell.clone() }.show(body, |_, _, _| {}, window, cx)
     }
 }

@@ -204,7 +204,8 @@ impl CareerService {
             let path = format!("/mmr/v1/leaderboards/affinity/{region}/queue/competitive/season/{act}?startIndex=0&size=10&query={find}");
             let same = |a: &serde_json::Value, b: &str| a.as_str().is_some_and(|x| x.to_lowercase() == b.to_lowercase());
             if let Ok(j) = self.players.read(path, priority::LIST).await
-                && let Some(p) = j["Players"].as_array().into_iter().flatten().find(|x| same(&x["gameName"], name) && same(&x["tagLine"], tag)).and_then(|x| x["puuid"].as_str()).filter(|p| !p.is_empty())
+                && let Some(p) =
+                    j["Players"].as_array().into_iter().flatten().find(|x| same(&x["gameName"], name) && same(&x["tagLine"], tag)).and_then(|x| x["puuid"].as_str()).filter(|p| !p.is_empty())
             {
                 return Ok(p.into());
             }
@@ -713,7 +714,17 @@ fn replay(all: &[Arc<Details>], me: &str, content: &sv_shared::live::Names) -> (
         .filter(|m| m.2.len() >= 2)
         .filter_map(|(puuid, name, lines, wins)| {
             let f = summarize_form(&lines)?;
-            Some(Mate { puuid, name, games: lines.len(), wins, rating: f.rating, swing: f.swing, trs: f.trs, praise: f.strengths.into_iter().take(3).collect(), blame: f.weaknesses.into_iter().take(3).collect() })
+            Some(Mate {
+                puuid,
+                name,
+                games: lines.len(),
+                wins,
+                rating: f.rating,
+                swing: f.swing,
+                trs: f.trs,
+                praise: f.strengths.into_iter().take(3).collect(),
+                blame: f.weaknesses.into_iter().take(3).collect(),
+            })
         })
         .collect();
     mates.sort_by(|a, b| b.swing.total_cmp(&a.swing));

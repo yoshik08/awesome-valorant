@@ -117,9 +117,7 @@ fn show(cx: &mut App) {
     }
     let headless = std::mem::take(&mut m.headless);
     let job = cx.spawn(async move |cx| {
-        if headless
-            && let Err(e) = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(GraphicalEnvironment::detect()))).await
-        {
+        if headless && let Err(e) = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(GraphicalEnvironment::detect()))).await {
             log::error!("graphics didn’t come back: {e}");
         }
         cx.update(open);

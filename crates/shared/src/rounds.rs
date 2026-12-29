@@ -294,7 +294,21 @@ fn analyze_round(r: &RoundRecord, idx: usize, attackers: &str, ros: &Roster, mod
     let mut alive = vec![true; n];
     let defenders = ros.team.iter().find(|t| !t.is_empty() && **t != attackers).copied().unwrap_or_default();
     let mut pr: Vec<PlayerRound> = (0..n)
-        .map(|p| PlayerRound { p, team: ros.team[p].into(), attacking: ros.team[p] == attackers, swing: 0.0, kills: 0, deaths: 0, assists: 0, damage: 0.0, taken: 0.0, survived: true, kast: false, loadout: 0.0, tags: Vec::new() })
+        .map(|p| PlayerRound {
+            p,
+            team: ros.team[p].into(),
+            attacking: ros.team[p] == attackers,
+            swing: 0.0,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            damage: 0.0,
+            taken: 0.0,
+            survived: true,
+            kast: false,
+            loadout: 0.0,
+            tags: Vec::new(),
+        })
         .collect();
     for rp in r.players.iter().rev() {
         if let Some(p) = ros.of(&rp.p) {
@@ -350,7 +364,8 @@ fn analyze_round(r: &RoundRecord, idx: usize, attackers: &str, ros: &Roster, mod
                 let after = win_prob(&now, model);
                 let d = after - before;
                 let gain = for_team(killer, d);
-                let hurt: Vec<(&str, f64)> = r.players.iter().filter_map(|rp| Some((rp.p.as_str(), *rp.to.get(&k.victim).filter(|v| **v != 0.0)?))).filter(|(p, _)| ros.team_of(ros.of(p)) != Some(ros.team[victim])).collect();
+                let hurt: Vec<(&str, f64)> =
+                    r.players.iter().filter_map(|rp| Some((rp.p.as_str(), *rp.to.get(&k.victim).filter(|v| **v != 0.0)?))).filter(|(p, _)| ros.team_of(ros.of(p)) != Some(ros.team[victim])).collect();
                 let total: f64 = hurt.iter().map(|h| h.1).sum();
                 if total > 0.0 && gain > 0.0 {
                     let own = hurt.iter().find(|h| h.0 == k.killer).map_or(0.0, |h| h.1);

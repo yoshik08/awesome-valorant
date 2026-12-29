@@ -202,7 +202,11 @@ pub fn state(cx: &mut App) -> String {
         None => "nothing plays".into(),
         Some((id, clip)) => {
             let c = clip.read(cx);
-            format!("{id} plays {}, {}", c.clips.get(c.at).and_then(|u| u.rsplit('/').next()).unwrap_or("nothing"), c.first_frame.map_or("no frame yet".into(), |t| format!("first frame after {} ms", (t - c.opened).as_millis())))
+            format!(
+                "{id} plays {}, {}",
+                c.clips.get(c.at).and_then(|u| u.rsplit('/').next()).unwrap_or("nothing"),
+                c.first_frame.map_or("no frame yet".into(), |t| format!("first frame after {} ms", (t - c.opened).as_millis()))
+            )
         }
     }
 }
@@ -299,6 +303,10 @@ impl Render for Clip {
         if (come > 0.0 && come < 1.0) || (self.closing.is_some() && gone < 1.0) {
             window.request_animation_frame();
         }
-        div().absolute().size_full().opacity(ease_out(come) * (1.0 - gone)).children(self.frame.clone().map(|f| canvas(|_, _, _| {}, move |b: Bounds<Pixels>, (), window, _| f.cover(b, px(22.0), window)).size_full()))
+        div()
+            .absolute()
+            .size_full()
+            .opacity(ease_out(come) * (1.0 - gone))
+            .children(self.frame.clone().map(|f| canvas(|_, _, _| {}, move |b: Bounds<Pixels>, (), window, _| f.cover(b, px(22.0), window)).size_full()))
     }
 }

@@ -251,7 +251,9 @@ pub fn merge_day(prev: Option<ShopDay>, seen: ShopDay, now: i64) -> ShopDay {
             return b;
         }
         let same = |l: &str| b.iter().find(|y| y.level_id == l);
-        a.into_iter().map(|x| DayItem { skin_id: x.skin_id.clone().or_else(|| same(&x.level_id)?.skin_id.clone()), vp: if x.vp != 0 { x.vp } else { same(&x.level_id).map_or(0, |y| y.vp) }, ..x }).collect()
+        a.into_iter()
+            .map(|x| DayItem { skin_id: x.skin_id.clone().or_else(|| same(&x.level_id)?.skin_id.clone()), vp: if x.vp != 0 { x.vp } else { same(&x.level_id).map_or(0, |y| y.vp) }, ..x })
+            .collect()
     };
     ShopDay {
         label: p.label.or(seen.label),
@@ -425,7 +427,13 @@ pub fn stats(days: &[&ShopDay], watch: &HashSet<String>) -> Stats {
     s.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| b.last.cmp(&a.last)));
     // The first of equal days, which `max_by_key` would not give.
     let best = days.iter().rev().max_by_key(|d| d.total()).map(|d| (d.date.clone(), d.total()));
-    Stats { captured: days.len(), most_repeated: s.into_iter().next().filter(|s| s.count > 1), best, watch_days: days.iter().filter(|d| d.has_any(watch)).count(), night_markets: night_events(days).len() }
+    Stats {
+        captured: days.len(),
+        most_repeated: s.into_iter().next().filter(|s| s.count > 1),
+        best,
+        watch_days: days.iter().filter(|d| d.has_any(watch)).count(),
+        night_markets: night_events(days).len(),
+    }
 }
 
 // ---------- the calendar ----------

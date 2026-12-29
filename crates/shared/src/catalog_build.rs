@@ -10,7 +10,22 @@ use std::collections::{BTreeMap, HashMap};
 pub const SCHEMA: i64 = 4;
 
 /// What a rebuild asks for, under `https://valorant-api.com/v1/`.
-pub const LISTS: [&str; 14] = ["weapons", "contenttiers", "themes", "buddies", "sprays", "playercards", "playertitles", "agents?isPlayableCharacter=true", "maps", "missions", "contracts", "seasons", "competitivetiers", "version"];
+pub const LISTS: [&str; 14] = [
+    "weapons",
+    "contenttiers",
+    "themes",
+    "buddies",
+    "sprays",
+    "playercards",
+    "playertitles",
+    "agents?isPlayableCharacter=true",
+    "maps",
+    "missions",
+    "contracts",
+    "seasons",
+    "competitivetiers",
+    "version",
+];
 const AGENTS: &str = LISTS[7];
 
 fn text(v: &Value) -> Option<String> {
@@ -126,7 +141,13 @@ fn skin(s: &Value, weapon_id: &str) -> CatalogSkin {
         wallpaper: text(&s["wallpaper"]),
         levels: list(&s["levels"])
             .iter()
-            .map(|l| CatalogLevel { id: lc(&l["uuid"]), name: name(&l["displayName"]), item: text(&l["levelItem"]).map(|_| last(&l["levelItem"])), icon: text(&l["displayIcon"]), video: text(&l["streamedVideo"]) })
+            .map(|l| CatalogLevel {
+                id: lc(&l["uuid"]),
+                name: name(&l["displayName"]),
+                item: text(&l["levelItem"]).map(|_| last(&l["levelItem"])),
+                icon: text(&l["displayIcon"]),
+                video: text(&l["streamedVideo"]),
+            })
             .collect(),
         chromas: list(&s["chromas"])
             .iter()
@@ -204,9 +225,22 @@ fn browse_weapon(w: &Value) -> Value {
     } else {
         let damage: Vec<Value> = list(&s["damageRanges"])
             .iter()
-            .map(|d| object([("range", Some(format!("{}-{}m", d["rangeStartMeters"], d["rangeEndMeters"]).into())), ("head", d.get("headDamage").cloned()), ("body", d.get("bodyDamage").cloned()), ("leg", d.get("legDamage").cloned())]))
+            .map(|d| {
+                object([
+                    ("range", Some(format!("{}-{}m", d["rangeStartMeters"], d["rangeEndMeters"]).into())),
+                    ("head", d.get("headDamage").cloned()),
+                    ("body", d.get("bodyDamage").cloned()),
+                    ("leg", d.get("legDamage").cloned()),
+                ])
+            })
             .collect();
-        object([("fireRate", s.get("fireRate").cloned()), ("magazine", s.get("magazineSize").cloned()), ("reload", s.get("reloadTimeSeconds").cloned()), ("equip", s.get("equipTimeSeconds").cloned()), ("damage", Some(damage.into()))])
+        object([
+            ("fireRate", s.get("fireRate").cloned()),
+            ("magazine", s.get("magazineSize").cloned()),
+            ("reload", s.get("reloadTimeSeconds").cloned()),
+            ("equip", s.get("equipTimeSeconds").cloned()),
+            ("damage", Some(damage.into())),
+        ])
     };
     object([
         ("id", Some(lc(&w["uuid"]).into())),
@@ -219,7 +253,10 @@ fn browse_weapon(w: &Value) -> Value {
 }
 
 fn browse_agent(a: &Value) -> Value {
-    let abilities: Vec<Value> = list(&a["abilities"]).iter().map(|b| object([("slot", b.get("slot").cloned()), ("name", b.get("displayName").cloned()), ("description", b.get("description").cloned()), ("icon", opt(text(&b["displayIcon"])))])).collect();
+    let abilities: Vec<Value> = list(&a["abilities"])
+        .iter()
+        .map(|b| object([("slot", b.get("slot").cloned()), ("name", b.get("displayName").cloned()), ("description", b.get("description").cloned()), ("icon", opt(text(&b["displayIcon"])))]))
+        .collect();
     object([
         ("id", Some(lc(&a["uuid"]).into())),
         ("name", a.get("displayName").cloned()),

@@ -22,8 +22,14 @@ use sv_shared::types::{CatalogExtra, CatalogStatus, ExtraKind};
 
 const KINDS: [Option<ExtraKind>; 5] = [None, Some(ExtraKind::Buddy), Some(ExtraKind::Spray), Some(ExtraKind::Card), Some(ExtraKind::Title)];
 const TITLES: [&str; 5] = ["Weapon skins", "Buddies", "Sprays", "Player cards", "Titles"];
-const SORTS: [(SkinSort, &str); 6] =
-    [(SkinSort::Owned, "Owned first"), (SkinSort::Tier, "Tier"), (SkinSort::Name, "Name"), (SkinSort::Newest, "Newest seen"), (SkinSort::PriceDesc, "Price: high to low"), (SkinSort::PriceAsc, "Price: low to high")];
+const SORTS: [(SkinSort, &str); 6] = [
+    (SkinSort::Owned, "Owned first"),
+    (SkinSort::Tier, "Tier"),
+    (SkinSort::Name, "Name"),
+    (SkinSort::Newest, "Newest seen"),
+    (SkinSort::PriceDesc, "Price: high to low"),
+    (SkinSort::PriceAsc, "Price: low to high"),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Menu {
@@ -160,7 +166,8 @@ impl Collection {
     fn menu_button(&self, m: Menu, id: &'static str, label: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
         let me = cx.entity();
         let open = self.menu.is_some_and(|o| o.0 == m);
-        menu_button(id, label, open, move |_, cx| me.update(cx, |s, cx| if open { s.close_menu(cx) } else { s.open_menu(m, cx) })).when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
+        menu_button(id, label, open, move |_, cx| me.update(cx, |s, cx| if open { s.close_menu(cx) } else { s.open_menu(m, cx) }))
+            .when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
     }
 
     fn option(&self, id: impl Into<ElementId>, label: SharedString, hint: Option<SharedString>, on: bool, cx: &mut Context<Self>, set: impl Fn(&mut SkinFilter) + 'static) -> AnyElement {
@@ -232,7 +239,18 @@ impl Collection {
                 .py(px(8.0))
                 .t_sm()
                 .hover(|s| s.bg(white(0.07)))
-                .child(div().flex().size(px(18.0)).flex_none().items_center().justify_center().rounded(px(6.0)).border_1().border_color(if on { WHITE } else { white(0.25) }).when(on, |d| d.bg(WHITE).child(icon("check-bold", 11.0, BLACK))))
+                .child(
+                    div()
+                        .flex()
+                        .size(px(18.0))
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.0))
+                        .border_1()
+                        .border_color(if on { WHITE } else { white(0.25) })
+                        .when(on, |d| d.bg(WHITE).child(icon("check-bold", 11.0, BLACK))),
+                )
                 .children(color.map(|c| dot(10.0, c)))
                 .child(div().flex_1().truncate().text_color(INK).child(name))
                 .children(self.lists.tiers.get(&id).map(|n| div().t_xs().tabular().text_color(FAINT).child(fmt_num(*n as i64))))
@@ -276,7 +294,19 @@ impl Collection {
                     },
                     String::new(),
                 );
-                d.child(div().id("reset").mt(px(4.0)).rounded(px(22.0)).px(px(10.0)).py(px(8.0)).t_sm().text_color(MUTED).hover(|s| s.bg(white(0.07)).text_color(INK)).child("Reset filters").on_click(move |_, w, cx| reset(w, cx)))
+                d.child(
+                    div()
+                        .id("reset")
+                        .mt(px(4.0))
+                        .rounded(px(22.0))
+                        .px(px(10.0))
+                        .py(px(8.0))
+                        .t_sm()
+                        .text_color(MUTED)
+                        .hover(|s| s.bg(white(0.07)).text_color(INK))
+                        .child("Reset filters")
+                        .on_click(move |_, w, cx| reset(w, cx)),
+                )
             });
         let me = cx.entity();
         Some(menu(300.0, 560f32.min(f32::from(window.viewport_size().height) * 0.8), at, window, cx, move |_, cx| me.update(cx, |s, cx| s.close_menu(cx)), body).into_any_element())
@@ -347,15 +377,23 @@ impl Collection {
         let count = |c: Option<&sv_shared::collection::Counter>| c.filter(|_| known).map(|c| SharedString::from(format!("{}/{}", c.owned, c.total)));
         let weapons: Vec<_> = m.catalog.weapons.iter().map(|w| (w.id.clone(), SharedString::from(w.name.clone()), count(self.lists.counts.by_weapon.get(&w.id)))).collect();
         let themes: Vec<_> = self.lists.themes.iter().map(|(id, n)| (id.clone(), n.clone(), count(self.lists.counts.by_theme.get(id)))).collect();
-        let named = |list: &[(String, SharedString, Option<SharedString>)], id: &Option<String>, all: &'static str| id.as_ref().and_then(|id| list.iter().find(|x| x.0 == *id)).map_or(all.into(), |x| x.1.clone());
+        let named = |list: &[(String, SharedString, Option<SharedString>)], id: &Option<String>, all: &'static str| {
+            id.as_ref().and_then(|id| list.iter().find(|x| x.0 == *id)).map_or(all.into(), |x| x.1.clone())
+        };
         let (weapon, theme) = (named(&weapons, &self.filter.weapon_id, "All weapons"), named(&themes, &self.filter.theme_id, "All collections"));
         let sort = SORTS.iter().find(|s| s.0 == self.filter.sort).map_or("Owned first", |s| s.1);
 
         let backend = m.backend.clone();
         // Rows are only made for the menu that is open.
         let rows = match self.menu.map(|m| m.0) {
-            Some(Menu::Weapon) => std::iter::once((None, SharedString::from("All weapons"), None)).chain(weapons.into_iter().map(|(i, n, h)| (Some(i), n, h))).map(|(id, n, h)| self.option(SharedString::from(id.clone().unwrap_or_default()), n, h, self.filter.weapon_id == id, cx, move |f| f.weapon_id = id.clone())).collect(),
-            Some(Menu::Theme) => std::iter::once((None, SharedString::from("All collections"), None)).chain(themes.into_iter().map(|(i, n, h)| (Some(i), n, h))).map(|(id, n, h)| self.option(SharedString::from(id.clone().unwrap_or_default()), n, h, self.filter.theme_id == id, cx, move |f| f.theme_id = id.clone())).collect(),
+            Some(Menu::Weapon) => std::iter::once((None, SharedString::from("All weapons"), None))
+                .chain(weapons.into_iter().map(|(i, n, h)| (Some(i), n, h)))
+                .map(|(id, n, h)| self.option(SharedString::from(id.clone().unwrap_or_default()), n, h, self.filter.weapon_id == id, cx, move |f| f.weapon_id = id.clone()))
+                .collect(),
+            Some(Menu::Theme) => std::iter::once((None, SharedString::from("All collections"), None))
+                .chain(themes.into_iter().map(|(i, n, h)| (Some(i), n, h)))
+                .map(|(id, n, h)| self.option(SharedString::from(id.clone().unwrap_or_default()), n, h, self.filter.theme_id == id, cx, move |f| f.theme_id = id.clone()))
+                .collect(),
             Some(Menu::Sort) => SORTS.iter().map(|(s, n)| self.option(*n, (*n).into(), None, self.filter.sort == *s, cx, move |f| f.sort = *s)).collect(),
             _ => Vec::new(),
         };
@@ -439,10 +477,26 @@ impl Collection {
             .border_color(white(0.06))
             .hover(|s| s.border_color(white(0.16)))
             .child(match k {
-                ExtraKind::Title => div().flex().flex_1().items_center().justify_center().p(px(16.0)).child(div().w_full().text_center().line_clamp(2).t_head(20.0).text_color(INK).child(i.text.clone().unwrap_or_default())),
+                ExtraKind::Title => div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .p(px(16.0))
+                    .child(div().w_full().text_center().line_clamp(2).t_head(20.0).text_color(INK).child(i.text.clone().unwrap_or_default())),
                 _ => div().relative().m(px(16.0)).w(px(w)).h(px(h)).children(picture),
             })
-            .child(div().flex().items_center().gap(px(8.0)).px(px(16.0)).pb(px(14.0)).child(div().flex_1().min_w_0().truncate().t_sm().medium().text_color(INK).child(i.name)).when(i.anim.is_some(), |d| d.child(icon("sparkle-fill", 13.0, FAINT))).when(mine, |d| d.child(owned_mark(20.0))))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(16.0))
+                    .pb(px(14.0))
+                    .child(div().flex_1().min_w_0().truncate().t_sm().medium().text_color(INK).child(i.name))
+                    .when(i.anim.is_some(), |d| d.child(icon("sparkle-fill", 13.0, FAINT)))
+                    .when(mine, |d| d.child(owned_mark(20.0))),
+            )
             .into_any_element()
     }
 }
@@ -483,15 +537,39 @@ impl Render for Collection {
                                 .flex()
                                 .flex_col()
                                 .items_end()
-                                .child(div().flex().items_end().gap(px(6.0)).child(div().t_num((f32::from(win.width) * 0.011 + 13.0).clamp(26.0, 34.0)).text_color(INK).child(fmt_num(n.round() as i64))).child(div().mb(px(3.0)).t_num(16.0).text_color(FAINT).child(format!("of {}", fmt_num(l.total as i64)))))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_end()
+                                        .gap(px(6.0))
+                                        .child(div().t_num((f32::from(win.width) * 0.011 + 13.0).clamp(26.0, 34.0)).text_color(INK).child(fmt_num(n.round() as i64)))
+                                        .child(div().mb(px(3.0)).t_num(16.0).text_color(FAINT).child(format!("of {}", fmt_num(l.total as i64)))),
+                                )
                                 .child(div().mt(px(6.0)).t_xs().tabular().text_color(MUTED).child(if l.owned_vp > 0 { format!("owned · {} VP", fmt_num(l.owned_vp)) } else { "owned".into() })),
                         )
                     }),
             )
             .child(
-                div().mt(px(24.0)).flex().items_center().gap(px(12.0)).child(segmented("kinds", ["Skins", "Buddies", "Sprays", "Cards", "Titles"], self.tab, move |i, _, cx| me.update(cx, |s, cx| s.show(i, cx)))).child(
-                    div().flex().h(px(36.0)).w(px(224.0)).items_center().rounded_full().bg(white(0.08)).pl(px(14.0)).pr(px(8.0)).gap(px(8.0)).child(icon("magnifying-glass-bold", 15.0, FAINT)).child(div().flex_1().t_sm().text_color(INK).child(Input::new(&self.search).text_size(px(13.0)).px_0().appearance(false).cleanable(true))),
-                ),
+                div()
+                    .mt(px(24.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(segmented("kinds", ["Skins", "Buddies", "Sprays", "Cards", "Titles"], self.tab, move |i, _, cx| me.update(cx, |s, cx| s.show(i, cx))))
+                    .child(
+                        div()
+                            .flex()
+                            .h(px(36.0))
+                            .w(px(224.0))
+                            .items_center()
+                            .rounded_full()
+                            .bg(white(0.08))
+                            .pl(px(14.0))
+                            .pr(px(8.0))
+                            .gap(px(8.0))
+                            .child(icon("magnifying-glass-bold", 15.0, FAINT))
+                            .child(div().flex_1().t_sm().text_color(INK).child(Input::new(&self.search).text_size(px(13.0)).px_0().appearance(false).cleanable(true))),
+                    ),
             )
             .child(self.toolbar(window, cx));
 
@@ -558,13 +636,20 @@ impl Render for Collection {
                 .mt(px(16.0))
                 .flex_1()
                 .min_h_0()
-                .child(div().id("grid").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().min_h_full().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                    if s.scroll.wheel(e) {
-                        crate::preview::scrolled(cx.entity_id(), cx);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                })).child(body)))
+                .child(
+                    div().id("grid").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
+                        div()
+                            .min_h_full()
+                            .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                                if s.scroll.wheel(e) {
+                                    crate::preview::scrolled(cx.entity_id(), cx);
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }
+                            }))
+                            .child(body),
+                    ),
+                )
                 .children(bar),
         )
     }
