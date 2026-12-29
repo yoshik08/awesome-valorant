@@ -102,7 +102,7 @@ fn dash(n: Option<i64>) -> String {
 }
 
 fn link(id: &'static str, text: &'static str, url: &'static str) -> Stateful<Div> {
-    div().id(id).text_color(INK).underline().child(text).on_click(move |_, _, cx| cx.open_url(url))
+    div().id(id).text_color(INK).underline().child(text).on_click(move |_, _, cx| crate::out::web(url, cx))
 }
 
 impl MasteryScreen {

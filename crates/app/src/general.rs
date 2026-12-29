@@ -60,7 +60,7 @@ impl Settings {
     }
 
     /// One of a few values, from a list under its button.
-    pub(crate) fn choice(&self, key: &'static str, now: &Value, all: Vec<(Value, String)>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn choice(&self, key: &'static str, now: &Value, all: Vec<(Value, String)>, cx: &mut Context<Self>) -> Div {
         let label = all.iter().find(|a| a.0 == *now).map_or_else(|| now.to_string(), |a| a.1.clone());
         let options = all
             .into_iter()
@@ -84,8 +84,6 @@ impl Settings {
                     cx.notify();
                 })
             },
-            window,
-            cx,
         )
     }
 
@@ -101,7 +99,11 @@ impl Settings {
             "notifications",
             s.bool("notifications", true),
             "Windows notifications",
-            "A skin on your watchlist is in your store, a new bundle is out, a friend you watch comes online, or a session expires.",
+            if crate::tray::is_hushed() {
+                "Windows has notifications switched off for every app, so they only show in here. Its own settings, under System › Notifications, bring them back."
+            } else {
+                "A skin on your watchlist is in your store, a new bundle is out, a friend you watch comes online, or an update is ready."
+            },
             window,
             cx,
         );
@@ -114,7 +116,7 @@ impl Settings {
         let b = self.model.read(cx).backend.clone();
         let mine = crate::news::VERSION;
         if !b.updater.is_on() {
-            let page = btn("open-releases", "New version on GitHub").small().tone(Tone::Ghost).on_click(|_, cx| cx.open_url(RELEASES));
+            let page = btn("open-releases", "New version on GitHub").small().tone(Tone::Ghost).on_click(|_, cx| crate::out::web(RELEASES, cx));
             return div()
                 .child(heading("Updates"))
                 .child(rows([split(words("Portable build", "This build can’t update itself."), page).into_any_element(), split(words("Version", mine), div()).into_any_element()]));
@@ -148,19 +150,19 @@ impl Settings {
         div().child(heading("Updates")).child(rows([auto, split(words("Version", format!("{mine} · {state}{when}")), buttons).into_any_element()]))
     }
 
-    pub(crate) fn live_group(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn live_group(&self, cx: &mut Context<Self>) -> Div {
         let s = self.model.read(cx).backend.settings.clone();
         let every = json!(s.number("pollMs").map_or(5000, |n| (n as i64).clamp(2000, 30_000)));
         let mut each = vec![3000, 5000, 8000, 12_000];
         // One typed into the file by hand stays selectable.
         each.extend(every.as_i64().filter(|v| !each.contains(v)));
         each.sort_unstable();
-        let poll = self.choice("pollMs", &every, each.into_iter().map(|v| (json!(v), format!("Every {} seconds", v as f64 / 1000.0))).collect(), window, cx);
+        let poll = self.choice("pollMs", &every, each.into_iter().map(|v| (json!(v), format!("Every {} seconds", v as f64 / 1000.0))).collect(), cx);
         let queue = json!(s.text("historyQueue").filter(|q| !q.is_empty()).unwrap_or("competitive".into()));
-        let queue = self.choice("historyQueue", &queue, QUEUES.map(|(v, n)| (json!(v), n.to_owned())).into(), window, cx);
+        let queue = self.choice("historyQueue", &queue, QUEUES.map(|(v, n)| (json!(v), n.to_owned())).into(), cx);
         let platform = json!(s.text("platformType").unwrap_or("PC".into()));
         let platforms = [("PC", "PC"), ("xbox", "Xbox (untested)"), ("playstation", "PlayStation (untested)")].map(|(v, n)| (json!(v), n.to_owned()));
-        let platform = self.choice("platformType", &platform, platforms.into(), window, cx);
+        let platform = self.choice("platformType", &platform, platforms.into(), cx);
         div().child(heading("Live and history")).child(rows([
             split(words("Live poll rate", "How often the menus and running matches are checked. Queue and agent select are checked every second."), poll).into_any_element(),
             split(words("History queue", "What Career and other players’ match history open on."), queue).into_any_element(),

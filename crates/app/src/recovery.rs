@@ -97,7 +97,7 @@ impl Recovery {
 
     fn import(&mut self, cx: &mut Context<Self>) {
         self.ask = None;
-        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Restore".into()) });
+        let picked = crate::out::choose(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Restore".into()) }, cx);
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(l))) = picked.await else { return };
             let Some(file) = l.into_iter().next() else { return };
@@ -125,7 +125,7 @@ impl Recovery {
         let b = self.model.read(cx).backend.clone();
         let day = sv_shared::dates::utc_date(b.time.wall_ms());
         let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default().join("Documents");
-        let place = cx.prompt_for_new_path(&home, Some(&format!("AwesomeValorant-{day}.sxyval")));
+        let place = crate::out::save_as(&home, &format!("AwesomeValorant-{day}.sxyval"), cx);
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(file))) = place.await else { return };
             _ = this.update(cx, |s, cx| s.export_to(file, cx));
@@ -304,7 +304,7 @@ impl Render for Recovery {
                             .flex_none()
                             .gap(px(8.0))
                             .child(btn("vault-now", "Snapshot now").small().disabled(self.busy).on_click(move |_, cx| snap.update(cx, |s, cx| s.snapshot(cx))))
-                            .child(btn("vault-folder", "Open folder").small().tone(Tone::Ghost).icon("folder-open-regular", 14.0).on_click(move |_, cx| cx.reveal_path(&folder))),
+                            .child(btn("vault-folder", "Open folder").small().tone(Tone::Ghost).icon("folder-open-regular", 14.0).on_click(move |_, cx| crate::out::folder(&folder, cx))),
                     ),
             )
             .child(div().mt(px(20.0)).flex().gap(px(24.0)).children(facts.map(|(k, v)| big_stat(k, v))))
@@ -373,7 +373,7 @@ pub fn tip(model: &Entity<Model>, left: f32) -> Div {
                 m.vault_tip = false;
                 let b = m.backend.clone();
                 if open {
-                    cx.reveal_path(b.vault.root());
+                    crate::out::folder(b.vault.root(), cx);
                 }
                 m.backend.rt.spawn_blocking(move || b.vault.reminder_seen(never));
                 cx.notify();

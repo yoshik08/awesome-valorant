@@ -69,7 +69,7 @@ impl LiveScreen {
     fn copy(&self, text: String, said: String) -> Click {
         let model = self.model.clone();
         click(move |_, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            crate::out::copy(text.clone(), cx);
             model.update(cx, |m, cx| m.toast(Level::Ok, said.clone().into(), cx));
         })
     }
@@ -283,7 +283,8 @@ impl LiveScreen {
             mmr_chip(l.v.as_ref(), icon, r.puuid.clone(), self.shell.clone(), window, cx)
         });
         let (shell, who) = (self.shell.clone(), r.puuid.clone());
-        let tracker = r.name.as_ref().and_then(|(n, t)| tracker_url(n, t)).map(|u| btn(id("tracker"), "tracker.gg").small().icon("arrow-square-out-bold", 12.0).on_click(move |_, cx| cx.open_url(&u)));
+        let tracker =
+            r.name.as_ref().and_then(|(n, t)| tracker_url(n, t)).map(|u| btn(id("tracker"), "tracker.gg").small().icon("arrow-square-out-bold", 12.0).on_click(move |_, cx| crate::out::web(&u, cx)));
         div()
             .mt(px(12.0))
             .flex()

@@ -124,16 +124,21 @@ pub struct Rolling {
     id: ElementId,
     across: bool,
     max_height: Option<Pixels>,
+    /// Its place, when somebody else keeps it.
+    kept: Option<(ScrollHandle, Pull)>,
     body: AnyElement,
 }
 
 pub fn rolling(id: impl Into<ElementId>, body: impl IntoElement) -> Rolling {
-    Rolling { id: id.into(), across: false, max_height: None, body: body.into_any_element() }
+    Rolling { id: id.into(), across: false, max_height: None, kept: None, body: body.into_any_element() }
 }
 
 impl Rolling {
     pub fn max_height(self, h: Pixels) -> Self {
         Self { max_height: Some(h), ..self }
+    }
+    pub fn kept(self, by: (ScrollHandle, Pull)) -> Self {
+        Self { kept: Some(by), ..self }
     }
     /// Sideways. The wheel stays with the page, as in a browser; Shift and the wheel move it.
     pub fn across(self) -> Self {
@@ -143,7 +148,8 @@ impl Rolling {
 
 impl RenderOnce for Rolling {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (handle, pull) = window.use_keyed_state((self.id.clone(), "rail"), cx, |_, _| (ScrollHandle::new(), Pull::default())).read(cx).clone();
+        let own = window.use_keyed_state((self.id.clone(), "rail"), cx, |_, _| (ScrollHandle::new(), Pull::default())).read(cx).clone();
+        let (handle, pull) = self.kept.unwrap_or(own);
         let area = div().id(self.id).track_scroll(&handle);
         let area = if self.across {
             // Only a body that may not shrink is measured wider than its box.

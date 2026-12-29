@@ -558,22 +558,20 @@ impl Settings {
                 sizes.dedup();
                 let rows = sizes.into_iter().map(|m| {
                     let me = me.clone();
-                    menu_row(("limit", m), fmt_bytes(m * 1_048_576), None, m == now, move |_, cx| me.update(cx, |s, cx| s.set_limit(m, cx)))
+                    Row { label: fmt_bytes(m * 1_048_576).into(), hint: None, on: m == now, pick: click(move |_, cx| me.update(cx, |s, cx| s.set_limit(m, cx))) }
                 });
                 let away = me.clone();
-                menu(
+                menu_of(
                     130.0,
                     330.0,
                     at,
-                    window,
-                    cx,
                     move |_, cx| {
                         away.update(cx, |s, cx| {
                             s.limits = None;
                             cx.notify();
                         })
                     },
-                    div().children(rows),
+                    rows.collect(),
                 )
             });
             div().flex().flex_col().flex_none().child(button).children(list)
@@ -667,7 +665,7 @@ impl Settings {
             .child(heading("Skin videos"))
             .child(rows(videos))
             .child(foot("Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time."));
-        let live = self.live_group(window, cx);
+        let live = self.live_group(cx);
         let (app, updates) = (self.app_group(window, cx), self.updates_group(window, cx));
         let (look, connection, mock) = (self.look_group(cx), self.connection_group(cx), self.mock_group(cx));
         let column = || div().flex_1().min_w_0().flex().flex_col().gap(px(36.0));
@@ -697,8 +695,8 @@ impl Settings {
             move |v: serde_json::Value, cx: &mut App| me.update(cx, |s, cx| s.set(key, v, cx))
         };
         let menu = |list: &[(&str, &str)]| list.iter().map(|(v, n)| (json!(v), (*n).to_owned())).collect::<Vec<_>>();
-        let place = self.choice("overlayPosition", &json!(PLACES[at(&PLACES, "overlayPosition", 0)].0), menu(&PLACES), window, cx);
-        let size = self.choice("overlayScale", &json!(SIZES[at(&SIZES, "overlayScale", 1)].0), menu(&SIZES), window, cx);
+        let place = self.choice("overlayPosition", &json!(PLACES[at(&PLACES, "overlayPosition", 0)].0), menu(&PLACES), cx);
+        let size = self.choice("overlayScale", &json!(SIZES[at(&SIZES, "overlayScale", 1)].0), menu(&SIZES), cx);
         let mut switch = |key: &'static str, label: &'static str, hint: &'static str, cx: &mut Context<Self>| {
             let set = set(key);
             toggle(key, s.bool(key, true), label, hint, window, cx, move |v, _, cx| set(json!(v), cx))
@@ -735,7 +733,7 @@ impl Settings {
             let known = s.text("overlayDisplay").filter(|d| monitors.iter().any(|m| m.device == *d));
             let mut all = vec![(json!(null), "Primary display".to_owned())];
             all.extend(monitors.iter().enumerate().map(|(i, m)| (json!(m.device), format!("Display {} · {}×{}", i + 1, m.bounds.2 - m.bounds.0, m.bounds.3 - m.bounds.1))));
-            let pick = self.choice("overlayDisplay", &json!(known), all, window, cx);
+            let pick = self.choice("overlayDisplay", &json!(known), all, cx);
             split(words("Display", ""), pick).into_any_element()
         });
         let sample = me.clone();

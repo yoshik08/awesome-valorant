@@ -213,7 +213,7 @@ impl PartyScreen {
         move |_, cx| me.update(cx, |s, cx| s.act(a.clone(), cx))
     }
 
-    fn queue(&self, p: &Party, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn queue(&self, p: &Party, cx: &mut Context<Self>) -> Div {
         let queueing = p.is_queueing();
         let can = p.is_owner && !queueing && !self.busy;
         let now = p.queue_id.clone().unwrap_or_default();
@@ -237,8 +237,6 @@ impl PartyScreen {
                     cx.notify();
                 })
             },
-            window,
-            cx,
         );
         let ready = p.members.iter().find(|m| m.is_me).is_some_and(|m| m.is_ready);
         let state = if queueing { format!("In queue · {}", queue_tag(p.queue_id.as_deref())) } else { p.state.clone().unwrap_or("—".into()) };
@@ -431,7 +429,7 @@ impl Render for PartyScreen {
             Some(Some(p)) => {
                 let (side, gap) = side_column(window);
                 let left = width - side - gap;
-                let (queue, members, side) = (self.queue(&p, window, cx), self.members(&p, window, cx), self.side(&p, side, cx));
+                let (queue, members, side) = (self.queue(&p, cx), self.members(&p, window, cx), self.side(&p, side, cx));
                 body.child(div().flex().items_start().gap(px(gap)).child(div().w(px(left)).flex().flex_col().gap(px(20.0)).child(queue).child(members).child(Self::servers(&p, left))).child(side))
             }
         };

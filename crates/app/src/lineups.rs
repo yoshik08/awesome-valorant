@@ -259,7 +259,7 @@ impl Lineups {
 
     fn add_picture(&mut self, cx: &mut Context<Self>) {
         let b = self.model.read(cx).backend.clone();
-        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Add".into()) });
+        let picked = crate::out::choose(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Add".into()) }, cx);
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else { return };
             for p in paths {
@@ -366,7 +366,7 @@ impl Lineups {
         options: Vec<(Option<String>, String)>,
         now: Option<&String>,
         pick: fn(&mut Self, Option<String>, &mut Context<Self>),
-        window: &mut Window,
+
         cx: &mut Context<Self>,
     ) -> Div {
         let open = self.menu.filter(|m| m.0 == which).map(|m| m.1);
@@ -405,8 +405,6 @@ impl Lineups {
                     cx.notify();
                 })
             },
-            window,
-            cx,
         )
     }
 
@@ -473,13 +471,12 @@ impl Lineups {
                 s.map = s.maps.iter().position(|m| Some(&m.0) == id.as_ref()).unwrap_or(0);
                 s.read(false, cx);
             },
-            window,
             cx,
         );
         let ability = (abilities.len() > 1).then(|| {
             let options = std::iter::once((None, "All abilities".to_owned())).chain(abilities.iter().map(|a| (Some(a.clone()), ability_name(Some(a))))).collect();
             let shown = self.ability.as_deref().map_or("All abilities".into(), |a| ability_name(Some(a)));
-            self.select("lineup-ability", Menu::Ability, 0.0, shown, options, self.ability.as_ref(), |s, a, _| s.ability = a, window, cx)
+            self.select("lineup-ability", Menu::Ability, 0.0, shown, options, self.ability.as_ref(), |s, a, _| s.ability = a, cx)
         });
         let (pick, again) = (me.clone(), me);
         let wall = self.model.read(cx).backend.time.wall_ms();
@@ -561,7 +558,7 @@ impl Lineups {
                     .hover(|s| s.text_color(INK).underline())
                     .child("Blitz.gg")
                     .child(icon("arrow-square-out-bold", 11.0, MUTED))
-                    .on_click(move |_, _, cx| cx.open_url(&source)),
+                    .on_click(move |_, _, cx| crate::out::web(&source, cx)),
             )
             .child(", fetched when you open an agent and map and kept for a day.");
         if shown.is_empty() {
@@ -759,7 +756,6 @@ impl Lineups {
             Self::any("All agents", &self.agents),
             self.show_agent.as_ref(),
             |s, id, _| s.show_agent = id,
-            window,
             cx,
         );
         let map = self.select(
@@ -770,7 +766,6 @@ impl Lineups {
             Self::any("All maps", &self.maps),
             self.show_map.as_ref(),
             |s, id, _| s.show_map = id,
-            window,
             cx,
         );
         let mut list = Vec::new();
@@ -786,7 +781,7 @@ impl Lineups {
                     .text_color(MUTED)
                     .hover(|s| s.text_color(INK))
                     .child(u.clone())
-                    .on_click(move |_, _, cx| cx.open_url(&to))
+                    .on_click(move |_, _, cx| crate::out::web(&to, cx))
             });
             let me = cx.entity();
             list.push(
@@ -829,22 +824,12 @@ impl Lineups {
             Self::any("Any agent", &self.agents),
             d.agent_id.as_ref(),
             |s, id, _| s.draft.agent_id = id,
-            window,
             cx,
         );
-        let for_map = self.select(
-            "draft-map",
-            Menu::OnMap,
-            cell,
-            Self::name_of(&self.maps, d.map_id.as_ref(), "Map"),
-            Self::any("Any map", &self.maps),
-            d.map_id.as_ref(),
-            |s, id, _| s.draft.map_id = id,
-            window,
-            cx,
-        );
+        let for_map =
+            self.select("draft-map", Menu::OnMap, cell, Self::name_of(&self.maps, d.map_id.as_ref(), "Map"), Self::any("Any map", &self.maps), d.map_id.as_ref(), |s, id, _| s.draft.map_id = id, cx);
         let sites = std::iter::once((None, "Any site".to_owned())).chain(SITES.map(|s| (Some(s.to_owned()), s.to_owned()))).collect();
-        let site = self.select("draft-site", Menu::Site, cell, d.site.clone().unwrap_or("Site".into()), sites, d.site.as_ref(), |s, id, _| s.draft.site = id, window, cx);
+        let site = self.select("draft-site", Menu::Site, cell, d.site.clone().unwrap_or("Site".into()), sites, d.site.as_ref(), |s, id, _| s.draft.site = id, cx);
         let images = self.pictures(&d.images, 60.0, window, cx);
         let (link, picture, save) = (cx.entity(), cx.entity(), cx.entity());
         let ready = is_link(self.link.read(cx).value().trim());

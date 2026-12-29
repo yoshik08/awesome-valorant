@@ -468,7 +468,7 @@ impl Replays {
                 .text_color(MUTED)
                 .child(icon("info-regular", 18.0, MUTED))
                 .child(div().flex_1().min_w_0().child("Valorant’s own replay files (.vrf) only play inside the game: Riot scrambles the player data in them. Awesome Valorant redraws any match on the minimap from Riot’s match data (where every player stood at each kill, plant and defuse) and, when the file is on this PC, adds every ult and spike explosion from it to the millisecond."))
-                .child(btn("replay-folder", "Replays folder").small().icon("folder-open-regular", 14.0).tone(Tone::Ghost).disabled(!found).on_click(move |_, cx| cx.reveal_path(&folder)))
+                .child(btn("replay-folder", "Replays folder").small().icon("folder-open-regular", 14.0).tone(Tone::Ghost).disabled(!found).on_click(move |_, cx| crate::out::folder(&folder, cx)))
                 .child(btn("replay-refresh", "").icon("arrow-clockwise-bold", 14.0).tip("Refresh").small().tone(Tone::Ghost).disabled(self.list.busy).on_click(move |_, cx| me.update(cx, |s, cx| s.read(cx)))),
         );
         let Some(l) = self.list.v.clone() else { return body.child(div().h(px(256.0)).child(skeleton("replays", 20.0))) };
@@ -808,7 +808,7 @@ impl Replays {
             )
     }
 
-    fn transport(&self, o: &Open, r: &ReplayRound, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn transport(&self, o: &Open, r: &ReplayRound, cx: &mut Context<Self>) -> Div {
         let part = |t: i64| relative((t as f32 / r.length.max(1) as f32).clamp(0.0, 1.0));
         let marks: Vec<_> = o
             .marks
@@ -918,8 +918,6 @@ impl Replays {
                     cx.notify();
                 })
             },
-            window,
-            cx,
         );
         let last = self.round + 1 >= o.v.replay.rounds.len();
         let follow = match &self.focus {
@@ -1220,7 +1218,7 @@ impl Replays {
         let words = [Some(queue_tag(o.v.replay.queue_id.as_deref())), (o.v.replay.start_time > 0).then(|| when::moment(o.v.replay.start_time))].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         let file = o.v.has_file.then(|| {
             let path = self.model.read(cx).backend.replays.demos.join(format!("{}.vrf", self.id.as_deref().unwrap_or_default()));
-            btn("show-file", "Show file").small().icon("folder-open-regular", 14.0).tone(Tone::Ghost).on_click(move |_, cx| cx.reveal_path(&path))
+            btn("show-file", "Show file").small().icon("folder-open-regular", 14.0).tone(Tone::Ghost).on_click(move |_, cx| crate::out::folder(&path, cx))
         });
         let strip: Vec<_> = rounds
             .iter()
@@ -1298,7 +1296,7 @@ impl Replays {
             d.child(note("", "Riot sent no positions for this match (deathmatch and some modes don’t record them), so the map stays empty. The kills and events still work."))
         })
         .child(div().flex().items_start().justify_between().gap(px(16.0)).child(left).child(self.map(o, r, size, window, cx)).children(right))
-        .child(self.transport(o, r, window, cx))
+        .child(self.transport(o, r, cx))
         .children(casts)
         .child(round)
     }

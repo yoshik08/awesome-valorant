@@ -162,7 +162,7 @@ impl Spending {
     fn export(&self, list: &[Purchase], v: &SpendingView, cx: &mut Context<Self>) {
         let b = self.model.read(cx).backend.clone();
         let docs = std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join("Documents")).unwrap_or_default();
-        let picked = cx.prompt_for_new_path(&docs, Some("valorant-purchases.csv"));
+        let picked = crate::out::save_as(&docs, "valorant-purchases.csv", cx);
         let text = format!("\u{feff}{}", spending::csv(list, &v.fx));
         cx.spawn(async move |_, _| {
             let Ok(Ok(Some(path))) = picked.await else { return };
@@ -310,8 +310,6 @@ impl Spending {
                     cx.notify();
                 })
             },
-            window,
-            cx,
         );
         let (add, dated) = (me.clone(), me.clone());
         let form = panel()

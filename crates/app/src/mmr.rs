@@ -213,7 +213,7 @@ impl MmrScreen {
     fn export(&self, csv: bool, cx: &mut Context<Self>) {
         let b = self.model.read(cx).backend.clone();
         let docs = std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join("Documents")).unwrap_or_default();
-        let picked = cx.prompt_for_new_path(&docs, Some(if csv { "valorant-history.csv" } else { "valorant-history.json" }));
+        let picked = crate::out::save_as(&docs, if csv { "valorant-history.csv" } else { "valorant-history.json" }, cx);
         cx.spawn(async move |_, _| {
             let Ok(Ok(Some(path))) = picked.await else { return };
             let c = b.career.clone();

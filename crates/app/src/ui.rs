@@ -347,50 +347,165 @@ pub fn price_tag(q: Option<&PriceQuote>, size: f32) -> Div {
     }
 }
 
-/// A menu that opens under its button.
-pub fn menu(width: f32, max_height: f32, opened: Instant, window: &Window, cx: &App, dismiss: impl Fn(&mut Window, &mut App) + 'static, body: impl IntoElement) -> impl IntoElement {
-    let t = entered(opened, 180, ease_out, window, cx);
-    // The empty box is what sits below the button: a floating menu by itself starts where its row does.
-    div().size_0().child(
-        deferred(
-            anchored().snap_to_window_with_margin(px(8.0)).child(
-                div().pt(px(8.0 - 4.0 * (1.0 - t))).opacity(t).child(
-                    div()
-                        .id("menu")
-                        .occlude()
-                        .w(px(width))
-                        .overflow_hidden()
-                        .rounded(px(28.0))
-                        .bg(MENU)
-                        .border_1()
-                        .border_color(white(0.1))
-                        .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.9)), offset: point(px(0.0), px(24.0)), blur_radius: px(60.0), spread_radius: px(-12.0), inset: false }])
-                        .on_mouse_down_out(move |_, w, cx| dismiss(w, cx))
-                        .child(crate::rail::rolling("menu-list", div().p(px(6.0)).child(body)).max_height(px(max_height - 2.0))),
-                ),
-            ),
-        )
-        .with_priority(2),
-    )
+/// One choice in a menu.
+pub struct Row {
+    pub label: SharedString,
+    pub hint: Option<SharedString>,
+    /// Chosen now.
+    pub on: bool,
+    pub pick: Click,
 }
 
-pub fn menu_row(id: impl Into<ElementId>, label: impl Into<SharedString>, hint: Option<SharedString>, checked: bool, on: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+enum Inside {
+    Any(AnyElement),
+    Rows(Vec<Row>),
+}
+
+/// What opens under a button. It has the keyboard while it is there: Escape closes it, and in a list of choices the
+/// arrows, Home, End and Enter pick one.
+#[derive(IntoElement)]
+pub struct Menu {
+    width: f32,
+    max_height: f32,
+    opened: Instant,
+    dismiss: Click,
+    inside: Inside,
+}
+
+pub fn menu(width: f32, max_height: f32, opened: Instant, dismiss: impl Fn(&mut Window, &mut App) + 'static, body: impl IntoElement) -> Menu {
+    Menu { width, max_height, opened, dismiss: click(dismiss), inside: Inside::Any(body.into_any_element()) }
+}
+
+pub fn menu_of(width: f32, max_height: f32, opened: Instant, dismiss: impl Fn(&mut Window, &mut App) + 'static, rows: Vec<Row>) -> Menu {
+    Menu { width, max_height, opened, dismiss: click(dismiss), inside: Inside::Rows(rows) }
+}
+
+/// Who had the keyboard before a menu took it. It goes back there once the menu is gone (`Shell`).
+#[derive(Default)]
+pub struct BeforeMenu(pub Option<FocusHandle>);
+impl Global for BeforeMenu {}
+
+const ROW: f32 = 34.0;
+
+struct Keys {
+    focus: FocusHandle,
+    opened: Option<Instant>,
+    /// The row the arrows are on.
+    at: usize,
+    scroll: (ScrollHandle, crate::rail::Pull),
+}
+
+/// Where a key leads in a list of `n`.
+fn moves(key: &str, at: usize, n: usize) -> Option<usize> {
+    Some(match key {
+        "down" => (at + 1).min(n - 1),
+        "up" => at.saturating_sub(1),
+        "home" => 0,
+        "end" => n - 1,
+        _ => return None,
+    })
+}
+
+impl RenderOnce for Menu {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state("menu-keys", cx, |_, cx| Keys { focus: cx.focus_handle(), opened: None, at: 0, scroll: Default::default() });
+        let room = self.max_height - 2.0;
+        // Keeps this row in sight.
+        let reach = move |s: &ScrollHandle, i: usize| {
+            let (top, y) = (-f32::from(s.offset().y), 6.0 + i as f32 * ROW);
+            let to = top.min(y - 6.0).max(y + ROW + 6.0 - room);
+            s.set_offset(point(px(0.0), px(-to.max(0.0))));
+        };
+        if state.read(cx).opened != Some(self.opened) {
+            let before = window.focused(cx);
+            cx.default_global::<BeforeMenu>().0 = before;
+            let start = if let Inside::Rows(r) = &self.inside { r.iter().position(|r| r.on).unwrap_or(0) } else { 0 };
+            let focus = state.update(cx, |s, _| {
+                (s.opened, s.at, s.scroll) = (Some(self.opened), start, Default::default());
+                reach(&s.scroll.0, start);
+                s.focus.clone()
+            });
+            focus.focus(window, cx);
+        }
+        let (focus, at, scroll) = {
+            let s = state.read(cx);
+            (s.focus.clone(), s.at, s.scroll.clone())
+        };
+        let picks: Vec<Click> = if let Inside::Rows(r) = &self.inside { r.iter().map(|r| r.pick.clone()).collect() } else { Vec::new() };
+        let away = self.dismiss.clone();
+        let keys = move |e: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+            let key = e.keystroke.key.as_str();
+            if key == "escape" {
+                cx.stop_propagation();
+                return away(window, cx);
+            }
+            if picks.is_empty() || e.keystroke.modifiers.modified() {
+                return;
+            }
+            let at = state.read(cx).at.min(picks.len() - 1);
+            if let Some(to) = moves(key, at, picks.len()) {
+                cx.stop_propagation();
+                state.update(cx, |s, cx| {
+                    s.at = to;
+                    reach(&s.scroll.0, to);
+                    cx.notify();
+                });
+            } else if matches!(key, "enter" | "space") {
+                cx.stop_propagation();
+                picks[at](window, cx);
+            }
+        };
+        let body = match self.inside {
+            Inside::Any(b) => b,
+            Inside::Rows(rows) => div().children(rows.into_iter().enumerate().map(|(i, r)| menu_row(i, r, i == at))).into_any_element(),
+        };
+        let t = entered(self.opened, 180, ease_out, window, cx);
+        let dismiss = self.dismiss;
+        // The empty box is what sits below the button: a floating menu by itself starts where its row does.
+        div().size_0().child(
+            deferred(
+                anchored().snap_to_window_with_margin(px(8.0)).child(
+                    div().pt(px(8.0 - 4.0 * (1.0 - t))).opacity(t).child(
+                        div()
+                            .id("menu")
+                            .track_focus(&focus)
+                            .on_key_down(keys)
+                            .occlude()
+                            .w(px(self.width))
+                            .overflow_hidden()
+                            .rounded(px(28.0))
+                            .bg(MENU)
+                            .border_1()
+                            .border_color(white(0.1))
+                            .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.9)), offset: point(px(0.0), px(24.0)), blur_radius: px(60.0), spread_radius: px(-12.0), inset: false }])
+                            .on_mouse_down_out(move |_, w, cx| dismiss(w, cx))
+                            .child(crate::rail::rolling("menu-list", div().p(px(6.0)).child(body)).max_height(px(room)).kept(scroll)),
+                    ),
+                ),
+            )
+            .with_priority(2),
+        )
+    }
+}
+
+fn menu_row(i: usize, r: Row, under: bool) -> impl IntoElement {
     div()
-        .id(id.into())
+        .id(("choice", i))
         .flex()
         .w_full()
+        .h(px(ROW))
         .items_center()
         .gap(px(8.0))
         .rounded(px(22.0))
         .px(px(12.0))
-        .py(px(8.0))
         .t_sm()
         .text_color(INK)
+        .when(under, |d| d.bg(white(0.1)))
         .hover(|s| s.bg(white(0.1)))
-        .child(div().flex_1().min_w_0().truncate().child(label.into()))
-        .children(hint.map(|h| div().t_xs().tabular().text_color(FAINT).child(h)))
-        .when(checked, |d| d.child(icon("check-bold", 14.0, INK)))
-        .on_click(move |_, w, cx| on(w, cx))
+        .child(div().flex_1().min_w_0().truncate().child(r.label))
+        .children(r.hint.map(|h| div().t_xs().tabular().text_color(FAINT).child(h)))
+        .when(r.on, |d| d.child(icon("check-bold", 14.0, INK)))
+        .on_click(move |_, w, cx| (r.pick)(w, cx))
 }
 
 /// The button a menu hangs from.
@@ -426,17 +541,17 @@ pub struct Select {
 }
 
 impl Select {
-    pub fn show(self, toggle: impl Fn(&mut Window, &mut App) + 'static, close: impl Fn(&mut Window, &mut App) + 'static, window: &Window, cx: &App) -> Div {
-        self.show_as(0.0, 36.0, toggle, close, window, cx)
+    pub fn show(self, toggle: impl Fn(&mut Window, &mut App) + 'static, close: impl Fn(&mut Window, &mut App) + 'static) -> Div {
+        self.show_as(0.0, 36.0, toggle, close)
     }
     /// With a button at least `wide` and this high.
-    pub fn show_as(self, wide: f32, height: f32, toggle: impl Fn(&mut Window, &mut App) + 'static, close: impl Fn(&mut Window, &mut App) + 'static, window: &Window, cx: &App) -> Div {
+    pub fn show_as(self, wide: f32, height: f32, toggle: impl Fn(&mut Window, &mut App) + 'static, close: impl Fn(&mut Window, &mut App) + 'static) -> Div {
         let open = self.open.is_some();
         // The click that closes it must not reach the list's own "clicked elsewhere".
         let button = menu_button(self.id, self.label, open, toggle).min_w(px(wide)).h(px(height)).when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()));
         let list = self.open.map(|at| {
-            let rows = self.options.into_iter().enumerate().map(|(i, (label, hint, on, pick))| menu_row((self.id, i), label, hint, on, move |w, cx| pick(w, cx)));
-            menu(self.width, 330.0, at, window, cx, close, div().children(rows))
+            let rows = self.options.into_iter().map(|(label, hint, on, pick)| Row { label, hint, on, pick }).collect();
+            menu_of(self.width, 330.0, at, close, rows)
         });
         div().flex().flex_col().flex_none().child(button).children(list)
     }
@@ -537,4 +652,15 @@ pub fn ago(t: i64, now: i64) -> String {
 /// Shown from the last time, until Riot answers.
 pub fn saved_note(at: i64, now: i64) -> Div {
     div().t_xs().text_color(WARN).child(format!("Saved copy, {}", sv_shared::format::cache_label(Some(at), now).to_lowercase()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moves;
+
+    #[test]
+    fn the_arrows_stop_at_both_ends_of_a_list() {
+        assert_eq!([("down", 0), ("down", 2), ("up", 0), ("end", 0), ("home", 2)].map(|(k, at)| moves(k, at, 3)), [Some(1), Some(2), Some(0), Some(2), Some(0)]);
+        assert_eq!(moves("a", 1, 3), None);
+    }
 }

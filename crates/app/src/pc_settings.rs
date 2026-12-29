@@ -196,8 +196,6 @@ impl PcSettings {
                         cx.notify();
                     })
                 },
-                window,
-                cx,
             );
             div().flex().items_center().justify_between().py(px(14.0)).child(div().t_base().text_color(INK).child("Monitor")).child(list).into_any_element()
         });

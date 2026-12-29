@@ -167,8 +167,6 @@ impl RenderOnce for DateField {
                 CELL * 7.0 + 30.0,
                 400.0,
                 at,
-                window,
-                cx,
                 move |_, cx| {
                     shut.update(cx, |s, cx| {
                         s.0 = None;

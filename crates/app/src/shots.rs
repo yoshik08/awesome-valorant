@@ -211,6 +211,18 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                     });
                     return;
                 }
+                // scan <name> [pages]: presses every control it finds on this screen, see scan.rs.
+                if verb == "scan" {
+                    let (name, pages) = arg.split_once(' ').unwrap_or((arg, "1"));
+                    crate::scan::run(&shell, name, pages.parse().unwrap_or(1), cx).await;
+                    continue;
+                }
+                // monkey <presses> <seed>: anywhere, anything, as fast as a hand could.
+                if verb == "monkey" {
+                    let (n, seed) = arg.split_once(' ').unwrap_or((arg, "1"));
+                    monkey(&shell, n.parse().unwrap_or(500), seed.parse().unwrap_or(1), cx).await;
+                    continue;
+                }
                 if verb == "scroll" {
                     scroll(&shell, arg.parse().unwrap_or(20), cx).await;
                     continue;
@@ -394,6 +406,7 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),
         "heap" => say(format!("heap {arg}{}", crate::heap::report())),
+        "tell" => crate::tray::tell("Awesome Valorant", arg),
         "release-video" => sv_media::release_device(),
         "close" => shell.update(cx, |s, cx| s.close_skin(cx)),
         "video" => {
@@ -614,4 +627,67 @@ async fn scroll(shell: &Entity<Shell>, notches: usize, cx: &mut AsyncWindowConte
         ms.iter().filter(|m| **m > 16.7).count(),
         busy / wall * 100.0
     ));
+}
+
+/// Presses, wheels and types wherever it lands. It proves nothing about what a button does, only that nothing falls over.
+async fn monkey(shell: &Entity<Shell>, presses: u32, seed: u64, cx: &mut AsyncWindowContext) {
+    const KEYS: [&str; 26] = [
+        "escape",
+        "enter",
+        "space",
+        "tab",
+        "up",
+        "down",
+        "left",
+        "right",
+        "ctrl-1",
+        "ctrl-2",
+        "ctrl-3",
+        "ctrl-5",
+        "ctrl-6",
+        "ctrl-7",
+        "ctrl-8",
+        "ctrl-9",
+        "ctrl-0",
+        "ctrl-k",
+        "alt-left",
+        "pageup",
+        "pagedown",
+        "backspace",
+        "a",
+        "7",
+        "#",
+        "f",
+    ];
+    let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut dice = move |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % n
+    };
+    let mut seen = std::collections::BTreeMap::<String, u32>::new();
+    for i in 0..presses {
+        let (what, a, b) = (dice(20), dice(10_000) as f32 / 10_000.0, dice(10_000) as f32 / 10_000.0);
+        let key = KEYS[dice(KEYS.len() as u64) as usize];
+        let up = dice(2) == 0;
+        let went = cx.update(|w, cx| {
+            let size = w.viewport_size();
+            let at = point(size.width * a, size.height * b);
+            match what {
+                0..=13 => step(shell, "click", &format!("{} {}", f32::from(at.x), f32::from(at.y)), Instant::now(), w, cx),
+                14..=16 => {
+                    w.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: at, delta: ScrollDelta::Lines(point(0.0, if up { 3.0 } else { -3.0 })), ..Default::default() }), cx);
+                }
+                _ => step(shell, "key", key, Instant::now(), w, cx),
+            }
+            format!("{:?}", shell.read(cx).view)
+        });
+        match went {
+            Ok(v) => *seen.entry(v).or_default() += 1,
+            Err(e) => return say(format!("monkey {seed}: the window went after {i} presses: {e}")),
+        }
+        cx.background_executor().timer(Duration::from_millis(30 + dice(120))).await;
+    }
+    say(format!("monkey {seed}: {presses} presses, {:.0} MB private; {}", memory().0, seen.iter().map(|(v, n)| format!("{v} {n}")).collect::<Vec<_>>().join(", ")));
 }

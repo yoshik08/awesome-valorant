@@ -9,7 +9,8 @@ use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARA
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_LARGE_ICON, NIIF_RESPECT_QUIET_TIME, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_LARGE_ICON, NIIF_RESPECT_QUIET_TIME, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_BALLOONUSERCLICK, NIN_SELECT,
+    NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -20,6 +21,12 @@ const SHOW: u32 = WM_APP + 2;
 const REMOVE: u32 = WM_APP + 3;
 const TELL: u32 = WM_APP + 4;
 const LOOK: u32 = WM_APP + 5;
+/// The icon chosen with Enter or the space bar.
+const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
+/// Tries again to put the icon there: right after a login Explorer is often too busy to take it.
+const AGAIN: usize = 1;
+const AGAIN_MS: u32 = 3000;
+const TRIES: u32 = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
@@ -53,6 +60,10 @@ struct State {
     icon: Option<HICON>,
     /// Explorer says this when it starts again: every icon has to come back.
     explorer: u32,
+    /// How often adding the icon failed in a row.
+    failed: u32,
+    /// When it was last chosen: Enter says so twice.
+    chosen: u32,
 }
 
 thread_local!(static STATE: RefCell<Option<State>> = const { RefCell::new(None) });
@@ -146,10 +157,11 @@ fn run(name: &HSTRING, icon: bool, say: UnboundedSender<Ask>, made: &std::sync::
         let class = WNDCLASSW { lpfnWndProc: Some(on_message), hInstance: module.into(), lpszClassName: CLASS, ..Default::default() };
         RegisterClassW(&class);
         let look = Look::default();
-        let state = State { say, icon: icon.then(|| draw_icon(&look, SM_CXSMICON)).flatten(), look, explorer: RegisterWindowMessageW(w!("TaskbarCreated")) };
+        let state = State { say, icon: icon.then(|| draw_icon(&look, SM_CXSMICON)).flatten(), look, explorer: RegisterWindowMessageW(w!("TaskbarCreated")), failed: 0, chosen: 0 };
         STATE.set(Some(state));
         // An ordinary window that is never shown: message-only ones don't hear from Explorer.
         let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, name, WS_POPUP, 0, 0, 0, 0, None, None, Some(module.into()), None) else { return };
+        dark_menus();
         put(h);
         _ = made.send(h.0 as isize);
         let mut m = MSG::default();
@@ -167,16 +179,84 @@ fn fill(to: &mut [u16], text: &str) {
 }
 
 fn data(h: HWND, icon: HICON) -> NOTIFYICONDATAW {
-    let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: h, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: ICON, hIcon: icon, ..Default::default() };
+    let mut d = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: h,
+        uID: 1,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP,
+        uCallbackMessage: ICON,
+        hIcon: icon,
+        ..Default::default()
+    };
     STATE.with_borrow(|s| fill(&mut d.szTip, s.as_ref().map_or("Awesome Valorant", |s| &s.look.tip)));
     d
 }
 
+/// Adds the icon. A call that ran out of time may have worked all the same, so an icon that can be changed is there.
 fn put(h: HWND) {
-    if let Some(icon) = STATE.with_borrow(|s| s.as_ref()?.icon)
-        && !unsafe { Shell_NotifyIconW(NIM_ADD, &data(h, icon)) }.as_bool()
-    {
-        log::warn!("no tray icon for now");
+    let Some(icon) = STATE.with_borrow(|s| s.as_ref()?.icon) else { return };
+    let mut d = data(h, icon);
+    let there = unsafe { Shell_NotifyIconW(NIM_ADD, &d).as_bool() || Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() };
+    let failed = STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return 0 };
+        s.failed = if there { 0 } else { s.failed + 1 };
+        s.failed
+    });
+    unsafe {
+        if there {
+            // After every time it is added. Clicks, Enter and the menu key then come with their place on the screen.
+            d.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+            _ = Shell_NotifyIconW(NIM_SETVERSION, &d);
+            _ = KillTimer(Some(h), AGAIN);
+        } else if failed <= TRIES {
+            SetTimer(Some(h), AGAIN, AGAIN_MS, None);
+        } else {
+            log::warn!("Windows doesn’t take the tray icon");
+            _ = KillTimer(Some(h), AGAIN);
+        }
+    }
+}
+
+/// "26300"
+fn build() -> u32 {
+    windows_registry(w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), w!("CurrentBuildNumber")).and_then(|b| b.parse().ok()).unwrap_or(0)
+}
+
+fn windows_registry(key: PCWSTR, name: PCWSTR) -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    let mut text = [0u16; 32];
+    let mut size = size_of_val(&text) as u32;
+    unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)) }.ok().ok()?;
+    Some(String::from_utf16_lossy(text.split(|c| *c == 0).next()?))
+}
+
+/// Notifications are switched off for every app, in Windows' own settings.
+pub fn is_hushed() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let (mut on, mut size) = (1u32, 4u32);
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications");
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("ToastEnabled"), RRF_RT_REG_DWORD, None, Some((&raw mut on).cast()), Some(&mut size)) }.is_ok() && on == 0
+}
+
+/// Windows' menus follow its light or dark mode only when asked. The call has no name and is in no document, but the
+/// same place since Windows 10 1903 (build 18362); before that the menu is simply white.
+fn dark_menus() {
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    use windows::core::PCSTR;
+    const FORCE_DARK: i32 = 2;
+    if build() < 18_362 {
+        return;
+    }
+    unsafe {
+        let Ok(ux) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return };
+        let at = |n: usize| GetProcAddress(ux, PCSTR(n as *const u8));
+        if let (Some(mode), Some(flush)) = (at(135), at(136)) {
+            // SAFETY: `SetPreferredAppMode(int)` and `FlushMenuThemes()`.
+            let mode: extern "system" fn(i32) -> i32 = std::mem::transmute(mode);
+            let flush: extern "system" fn() = std::mem::transmute(flush);
+            mode(FORCE_DARK);
+            flush();
+        }
     }
 }
 
@@ -203,13 +283,25 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
                 _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
             }
         }
-        ICON if lp.0 as u32 == NIN_BALLOONUSERCLICK => say(Ask::Show),
-        ICON if lp.0 as u32 == WM_LBUTTONUP => say(Ask::Click),
-        ICON if lp.0 as u32 == WM_RBUTTONUP => {
-            if let Some(a) = ask(h) {
-                say(a);
+        // The event is in the lower half, the place in the other parameter.
+        ICON => match lp.0 as u32 & 0xffff {
+            NIN_BALLOONUSERCLICK => say(Ask::Show),
+            NIN_SELECT | NIN_KEYSELECT => {
+                let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
+                let before = STATE.with_borrow_mut(|s| s.as_mut().map(|s| std::mem::replace(&mut s.chosen, now)));
+                if before.is_none_or(|b| now.wrapping_sub(b) > 250) {
+                    say(Ask::Click);
+                }
             }
-        }
+            WM_CONTEXTMENU => {
+                let at = POINT { x: i32::from(wp.0 as u16 as i16), y: i32::from((wp.0 >> 16) as u16 as i16) };
+                if let Some(a) = ask(h, at) {
+                    say(a);
+                }
+            }
+            _ => {}
+        },
+        WM_TIMER if wp.0 == AGAIN => put(h),
         LOOK => {
             let look = *unsafe { Box::from_raw(lp.0 as *mut Look) };
             // Without an icon (checks) only the look is remembered.
@@ -233,7 +325,7 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
     LRESULT(0)
 }
 
-fn ask(h: HWND) -> Option<Ask> {
+fn ask(h: HWND, at: POINT) -> Option<Ask> {
     let overlay = STATE.with_borrow(|s| s.as_ref().is_some_and(|s| s.look.overlay));
     unsafe {
         let menu = CreatePopupMenu().ok()?;
@@ -241,8 +333,6 @@ fn ask(h: HWND) -> Option<Ask> {
         _ = AppendMenuW(menu, MF_STRING | if overlay { MF_CHECKED } else { MF_UNCHECKED }, 3, w!("Agent select overlay"));
         _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         _ = AppendMenuW(menu, MF_STRING, 2, w!("Quit"));
-        let mut at = POINT::default();
-        _ = GetCursorPos(&mut at);
         // Without this the menu stays open when you click elsewhere.
         _ = SetForegroundWindow(h);
         let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, at.x, at.y, None, h, None);

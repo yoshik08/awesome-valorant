@@ -71,7 +71,7 @@ impl Diagnostics {
 
     fn copy(&mut self, cx: &mut Context<Self>) {
         let all: Vec<&str> = self.text.iter().map(AsRef::as_ref).collect();
-        cx.write_to_clipboard(ClipboardItem::new_string(all.join("\n")));
+        crate::out::copy(all.join("\n"), cx);
         self.copied = true;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(1200)).await;

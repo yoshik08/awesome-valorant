@@ -26,6 +26,7 @@ mod modal;
 mod motion;
 mod network;
 mod news;
+mod out;
 mod overlays;
 mod palette;
 mod party;
@@ -41,6 +42,8 @@ mod rail;
 mod recovery;
 mod replays;
 mod riot_page;
+#[cfg(feature = "shots")]
+mod scan;
 mod settings;
 mod sheet;
 mod shell;
@@ -156,7 +159,10 @@ fn show(cx: &mut App) {
 
 /// The icon was clicked: a window in front is put away, anything else comes up.
 fn click(cx: &mut App) {
-    let front = cx.default_global::<Main>().window.filter(|w| cx.active_window().is_some_and(|a| a.window_id() == w.window_id()));
+    // The click itself takes the front away from the window, a moment before we hear of it.
+    let main = cx.default_global::<Main>();
+    let just_left = main.left.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(600));
+    let front = main.window.filter(|w| just_left || cx.active_window().is_some_and(|a| a.window_id() == w.window_id()));
     match front {
         Some(w) if backend::AppModel::global(cx).0.read(cx).backend.settings.bool("closeToTray", true) => {
             remember_place(cx);
@@ -164,6 +170,27 @@ fn click(cx: &mut App) {
         }
         _ => show(cx),
     }
+}
+
+/// Another window came to the front. With Boost's quiet mode on, a minimized window goes to the tray: it costs nothing
+/// there while the game runs.
+fn minimized(window: &Window, cx: &mut App) {
+    let b = backend::AppModel::global(cx).0.read(cx).backend.clone();
+    if !b.is_boost_quiet() || !b.settings.bool("closeToTray", true) {
+        return;
+    }
+    let Some(h) = native(window).map(|h| h.0 as isize) else { return };
+    let this = Window::window_handle(window);
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+        if unsafe { windows::Win32::UI::WindowsAndMessaging::IsIconic(HWND(h as *mut _)) }.as_bool() {
+            cx.update(|cx| {
+                remember_place(cx);
+                _ = this.update(cx, |_, w, _| w.remove_window());
+            });
+        }
+    })
+    .detach();
 }
 
 /// The chosen icon on the open window.
@@ -295,7 +322,7 @@ fn main() {
     }
     wait_for_the_old_one();
     let config = backend::Config::from_env();
-    let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen()) else { return };
+    let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen() || std::env::var_os("AV_TRAY").is_some()) else { return };
     sign_in::sweep(&config.data, "sign-in-page-");
     sign_in::sweep(&config.data, "riot-page-");
     let resumed = updates::resume(&config.data);

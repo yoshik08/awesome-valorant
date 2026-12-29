@@ -398,7 +398,7 @@ impl Render for MatchSheet {
                 let model = self.model.clone();
                 (n > 0).then(|| {
                     btn("board-copy", "Copy names").small().tone(Tone::Ghost).icon("copy-regular", 14.0).on_click(move |_, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        crate::out::copy(text.clone(), cx);
                         model.update(cx, |m, cx| m.toast(crate::backend::Level::Ok, format!("Copied {n} names").into(), cx));
                     })
                 })

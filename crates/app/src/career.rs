@@ -110,7 +110,7 @@ pub fn riot_id(id: impl Into<ElementId>, name: Option<&(String, String)>, missin
         .when(!tag.is_empty(), |d| d.child(div().flex_none().text_color(FAINT).child(format!("#{tag}"))))
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
-            cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
+            crate::out::copy(full.clone(), cx);
             model.update(cx, |m, cx| m.toast(Level::Ok, format!("Copied {full}").into(), cx));
         })
         .into_any_element()
@@ -684,7 +684,7 @@ impl Career {
                 .child("tracker.gg")
                 .child(icon("arrow-square-out-bold", 12.0, INK))
                 .tooltip(tooltip("Opens tracker.gg in your browser"))
-                .on_click(move |_, _, cx| cx.open_url(&u))
+                .on_click(move |_, _, cx| crate::out::web(&u, cx))
         });
         let chip = self.chip.v.as_ref().map(|v| {
             let icon = self.model.read(cx).backend.players.content().rank(v.solo.est_tier).and_then(|r| r.icon);
@@ -768,7 +768,7 @@ impl Career {
             )
     }
 
-    fn select(&self, pick: Pick, id: &'static str, label: String, wide: f32, options: Vec<(SharedString, Option<SharedString>, bool, Click)>, window: &Window, cx: &Context<Self>) -> Div {
+    fn select(&self, pick: Pick, id: &'static str, label: String, wide: f32, options: Vec<(SharedString, Option<SharedString>, bool, Click)>, cx: &Context<Self>) -> Div {
         let (me, away) = (cx.entity(), cx.entity());
         let open = self.menu.filter(|m| m.0 == pick).map(|m| m.1);
         Select { id, label: label.into(), width: 200.0, open, options }.show_as(
@@ -786,12 +786,10 @@ impl Career {
                     cx.notify();
                 })
             },
-            window,
-            cx,
         )
     }
 
-    fn filters(&self, window: &Window, cx: &Context<Self>) -> Div {
+    fn filters(&self, cx: &Context<Self>) -> Div {
         const RESULTS: [(&str, Option<Outcome>); 4] = [("Any result", None), ("Wins", Some(Outcome::Won)), ("Losses", Some(Outcome::Lost)), ("Draws", Some(Outcome::Draw))];
         let me = cx.entity();
         let set = |f: Box<dyn Fn(&mut Look2)>| {
@@ -828,10 +826,10 @@ impl Career {
             .flex_wrap()
             .items_center()
             .gap(px(8.0))
-            .child(self.select(Pick::Queue, "pick-queue", name(&q), 132.0, queue, window, cx))
-            .child(self.select(Pick::Agent, "pick-agent", agent, 112.0, agents, window, cx))
-            .child(self.select(Pick::Map, "pick-map", map, 104.0, maps, window, cx))
-            .child(self.select(Pick::Result, "pick-result", RESULTS.iter().find(|r| r.1 == f.result).map_or("", |r| r.0).into(), 118.0, results, window, cx))
+            .child(self.select(Pick::Queue, "pick-queue", name(&q), 132.0, queue, cx))
+            .child(self.select(Pick::Agent, "pick-agent", agent, 112.0, agents, cx))
+            .child(self.select(Pick::Map, "pick-map", map, 104.0, maps, cx))
+            .child(self.select(Pick::Result, "pick-result", RESULTS.iter().find(|r| r.1 == f.result).map_or("", |r| r.0).into(), 118.0, results, cx))
             .child(
                 date_field("played-since", f.from.map(|t| (ZONE.date)(t)).map(|(y, m, d)| iso(y, m, d)), move |d, _, cx| {
                     let from = d.and_then(|d| parse_date(&d, false, &ZONE));
@@ -1377,7 +1375,7 @@ impl Render for Career {
                 let saved = self.profile.v.as_ref().map(|p| p.saved_at).filter(|t| *t > 0 && (self.profile.busy || self.profile.err.is_some()));
                 let head = self.header(window, cx);
                 let tab = self.look.tab;
-                let filters = (tab < 2).then(|| self.filters(window, cx));
+                let filters = (tab < 2).then(|| self.filters(cx));
                 let body = match tab {
                     1 => self.analysis(window, cx),
                     2 => self.rounds(window, cx),

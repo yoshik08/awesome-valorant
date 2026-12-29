@@ -151,10 +151,10 @@ impl Collection {
         self.changed(cx);
     }
 
-    fn list_menu(&self, m: Menu, width: f32, window: &Window, cx: &mut Context<Self>, rows: Vec<AnyElement>) -> Option<AnyElement> {
+    fn list_menu(&self, m: Menu, width: f32, cx: &mut Context<Self>, rows: Vec<Row>) -> Option<AnyElement> {
         let (open, at) = self.menu?;
         let me = cx.entity();
-        (open == m).then(|| menu(width, 320.0, at, window, cx, move |_, cx| me.update(cx, |s, cx| s.close_menu(cx)), div().flex().flex_col().children(rows)).into_any_element())
+        (open == m).then(|| menu_of(width, 320.0, at, move |_, cx| me.update(cx, |s, cx| s.close_menu(cx)), rows).into_any_element())
     }
 
     pub fn close_menu(&mut self, cx: &mut Context<Self>) {
@@ -170,9 +170,9 @@ impl Collection {
             .when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
     }
 
-    fn option(&self, id: impl Into<ElementId>, label: SharedString, hint: Option<SharedString>, on: bool, cx: &mut Context<Self>, set: impl Fn(&mut SkinFilter) + 'static) -> AnyElement {
+    fn option(&self, label: SharedString, hint: Option<SharedString>, on: bool, cx: &mut Context<Self>, set: impl Fn(&mut SkinFilter) + 'static) -> Row {
         let me = cx.entity();
-        menu_row(id, label, hint, on, move |_, cx| me.update(cx, |s, cx| s.select(|f| set(f), cx))).into_any_element()
+        Row { label, hint, on, pick: click(move |_, cx| me.update(cx, |s, cx| s.select(|f| set(f), cx))) }
     }
 
     fn filters_menu(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -309,7 +309,7 @@ impl Collection {
                 )
             });
         let me = cx.entity();
-        Some(menu(300.0, 560f32.min(f32::from(window.viewport_size().height) * 0.8), at, window, cx, move |_, cx| me.update(cx, |s, cx| s.close_menu(cx)), body).into_any_element())
+        Some(menu(300.0, 560f32.min(f32::from(window.viewport_size().height) * 0.8), at, move |_, cx| me.update(cx, |s, cx| s.close_menu(cx)), body).into_any_element())
     }
 
     fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -388,18 +388,18 @@ impl Collection {
         let rows = match self.menu.map(|m| m.0) {
             Some(Menu::Weapon) => std::iter::once((None, SharedString::from("All weapons"), None))
                 .chain(weapons.into_iter().map(|(i, n, h)| (Some(i), n, h)))
-                .map(|(id, n, h)| self.option(SharedString::from(id.clone().unwrap_or_default()), n, h, self.filter.weapon_id == id, cx, move |f| f.weapon_id = id.clone()))
+                .map(|(id, n, h)| self.option(n, h, self.filter.weapon_id == id, cx, move |f| f.weapon_id = id.clone()))
                 .collect(),
             Some(Menu::Theme) => std::iter::once((None, SharedString::from("All collections"), None))
                 .chain(themes.into_iter().map(|(i, n, h)| (Some(i), n, h)))
-                .map(|(id, n, h)| self.option(SharedString::from(id.clone().unwrap_or_default()), n, h, self.filter.theme_id == id, cx, move |f| f.theme_id = id.clone()))
+                .map(|(id, n, h)| self.option(n, h, self.filter.theme_id == id, cx, move |f| f.theme_id = id.clone()))
                 .collect(),
-            Some(Menu::Sort) => SORTS.iter().map(|(s, n)| self.option(*n, (*n).into(), None, self.filter.sort == *s, cx, move |f| f.sort = *s)).collect(),
+            Some(Menu::Sort) => SORTS.iter().map(|(s, n)| self.option((*n).into(), None, self.filter.sort == *s, cx, move |f| f.sort = *s)).collect(),
             _ => Vec::new(),
         };
         let mut rows = Some(rows);
         let mut hang = |menu: Menu, width: f32, b: Stateful<Div>, cx: &mut Context<Self>| {
-            let list = if self.menu.is_some_and(|m| m.0 == menu) { self.list_menu(menu, width, window, cx, rows.take().unwrap_or_default()) } else { None };
+            let list = if self.menu.is_some_and(|m| m.0 == menu) { self.list_menu(menu, width, cx, rows.take().unwrap_or_default()) } else { None };
             div().flex().flex_col().flex_none().child(b).children(list)
         };
         div()

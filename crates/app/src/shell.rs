@@ -243,6 +243,14 @@ impl Shell {
                 let front = window.is_window_active();
                 cx.default_global::<crate::Main>().left = (!front).then(Instant::now);
                 crate::preview::window_active(front, cx);
+                if !front {
+                    crate::minimized(window, cx);
+                }
+            }),
+            // A menu that had the keyboard is gone: whoever had it before goes on, or the window itself.
+            cx.on_focus_lost(window, |s, window, cx| {
+                let before = cx.default_global::<BeforeMenu>().0.take();
+                before.unwrap_or_else(|| s.focus.clone()).focus(window, cx);
             }),
         ];
         Self {
@@ -329,6 +337,12 @@ impl Shell {
         }
     }
 
+    /// How much of the page is seen at once, and how far it scrolls.
+    #[cfg(feature = "shots")]
+    pub fn reach(&self, cx: &mut Context<Self>) -> (f32, f32) {
+        self.page(self.view, cx, |p| (f32::from(p.scroll().view().size.height), p.scroll().limit()))
+    }
+
     pub fn place(&self, cx: &mut Context<Self>) -> Place {
         let (tab, top) = self.page(self.view, cx, |p| (p.on_tab(), p.scroll().top()));
         Place { view: self.view, tab, who: self.player.clone().filter(|_| matches!(self.view, View::Career | View::Mmr)), top }
@@ -344,7 +358,7 @@ impl Shell {
                 self.store.update(cx, |s, cx| s.show(tab, cx));
             }
             View::Collection => self.collection.update(cx, |c, cx| c.show(p.tab, cx)),
-            View::Career if p.tab > 0 => self.career.update(cx, |c, cx| c.tab(p.tab, cx)),
+            View::Career => self.career.update(cx, |c, cx| c.tab(p.tab, cx)),
             View::Hub => self.hub.update(cx, |h, cx| h.pick(p.tab, cx)),
             View::Lineups => self.lineups.update(cx, |l, cx| l.pick(p.tab, cx)),
             View::Settings => self.settings.update(cx, |s, cx| s.show(p.tab, cx)),

@@ -588,8 +588,6 @@ impl Hub {
                     cx.notify();
                 })
             },
-            window,
-            cx,
         );
         let turn = |by: i64| {
             move |s: &mut Self, cx: &mut Context<Self>| {

@@ -187,6 +187,10 @@ impl SettingsFile {
     pub fn value(&self, key: &str) -> Option<Value> {
         self.values.lock().unwrap().get(key).cloned()
     }
+    #[cfg(feature = "shots")]
+    pub fn all(&self) -> Map<String, Value> {
+        self.values.lock().unwrap().clone()
+    }
     pub fn cache_limit_mb(&self) -> u64 {
         self.values.lock().unwrap().get("cacheLimitMb").and_then(Value::as_f64).map_or(512, |n| n as u64)
     }
@@ -777,6 +781,11 @@ impl Backend {
         self.watch.toggle(puuid, skin);
         let b = self.clone();
         self.rt.spawn(async move { b.save_kept().await });
+    }
+
+    /// Boost keeps this app out of the way while the game runs.
+    pub fn is_boost_quiet(&self) -> bool {
+        self.quiet.load(Relaxed)
     }
 
     pub fn is_lite(&self) -> bool {
@@ -1644,7 +1653,8 @@ impl Model {
                     log::info!("notification: {title}: {text}");
                     crate::tray::tell(&title, &text);
                 }
-                return;
+                // In the app too: Windows may be told to keep quiet.
+                return self.toast(Level::Info, format!("{title}: {text}").into(), cx);
             }
             Event::Catalog(c, at) => {
                 self.catalog = c;

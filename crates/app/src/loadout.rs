@@ -404,17 +404,7 @@ impl LoadoutScreen {
             }))
     }
 
-    fn select(
-        &self,
-        id: &'static str,
-        which: Menu,
-        shown: String,
-        options: Vec<(String, String)>,
-        now: &str,
-        pick: fn(&mut Self, &Menu, &str, &mut Context<Self>),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn select(&self, id: &'static str, which: Menu, shown: String, options: Vec<(String, String)>, now: &str, pick: fn(&mut Self, &Menu, &str, &mut Context<Self>), cx: &mut Context<Self>) -> Div {
         let me = cx.entity();
         let open = self.menu.as_ref().filter(|m| m.0 == which).map(|m| m.1);
         let options = if open.is_none() {
@@ -453,8 +443,6 @@ impl LoadoutScreen {
                     cx.notify();
                 })
             },
-            window,
-            cx,
         )
     }
 
@@ -492,7 +480,7 @@ impl LoadoutScreen {
             let now = c.sprays.iter().find(|x| x.id == p.spray_id);
             let icon = now.and_then(|x| x.icon.clone()).and_then(|u| art(&[u], 56.0, 56.0, Look::Contain, 0.0, 1.0, 0.0, window, cx));
             let options = c.sprays.iter().filter(|x| mine(ExtraKind::Spray, &x.id) || x.id == p.spray_id).map(|x| (x.id.clone(), x.name.clone())).collect();
-            let pick = self.select(SPRAYS[i], Menu::Spray(i), "Change".into(), options, &p.spray_id, set, window, cx);
+            let pick = self.select(SPRAYS[i], Menu::Spray(i), "Change".into(), options, &p.spray_id, set, cx);
             wheel.push(
                 div()
                     .w(px(cell))
@@ -526,8 +514,8 @@ impl LoadoutScreen {
             })
         });
         let card_name = card.map_or("None".into(), |x| x.name.clone());
-        let cards = self.select("card", Menu::Card, card_name, cards, &card_id, set, window, cx);
-        let titles = self.select("title", Menu::Title, title, titles, &title_id, set, window, cx);
+        let cards = self.select("card", Menu::Card, card_name, cards, &card_id, set, cx);
+        let titles = self.select("title", Menu::Title, title, titles, &title_id, set, cx);
         panel()
             .p(px(24.0))
             .child(
@@ -701,7 +689,7 @@ impl LoadoutScreen {
                     s.pick_buddy(&w, Some(id).filter(|i| !i.is_empty()), cx);
                 }
             };
-            body = body.child(div().child(head("Buddy")).child(div().flex().child(self.select("buddy", Menu::Buddy, shown, options, &now, pick, window, cx))));
+            body = body.child(div().child(head("Buddy")).child(div().flex().child(self.select("buddy", Menu::Buddy, shown, options, &now, pick, cx))));
         }
         panel()
             .overflow_hidden()
