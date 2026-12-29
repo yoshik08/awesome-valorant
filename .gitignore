@@ -1,0 +1,5 @@
+/target
+/.ref
+/scratch
+/captures-private
+*.log

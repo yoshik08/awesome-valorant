@@ -1,0 +1,15 @@
+//! Pure logic from SexyVal 3.0.1's `shared/`, one module per TypeScript file so the two can be read side by side.
+//!
+//! Nothing here reads a clock, a file or the network: times come in as arguments, which is also what makes the
+//! recorded TypeScript answers comparable.
+
+pub mod authorize;
+pub mod collection;
+pub mod connection;
+pub mod dates;
+pub mod format;
+pub mod pricing;
+pub mod reauth_policy;
+pub mod skin_art;
+pub mod types;
+pub mod val_web;
