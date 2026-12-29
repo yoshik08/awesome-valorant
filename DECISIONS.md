@@ -4,6 +4,13 @@ Newest first. Each one says why, so it isn't argued again next session.
 
 ## 2026-12-29
 
+- **Clips are decoded by the graphics card, not the processor.** Windows' software decoder was tried: two full cores and 225 MB for one clip, against 8 % of a core and about 105 MB.
+- **Video frames go to GPUI in pieces of at most 512 pixels.** Anything larger gets a texture of its own, 60 new ones a second; pieces share one that stays.
+- **In the tray there is no window at all.** Closing it and asking GPUI to go "headless" stops its frame pump and frees the graphics session: 57 MB, 0.00 % of a core. It takes about 140 ms to come back. So everything worth keeping lives in the model, not in views.
+- **A window that isn't active draws at 30 frames a second** (GPUI's default, kept). It is kind to the game. Checks lift it, to measure what an active window does.
+- **Kerning is asked for explicitly.** DirectWrite leaves it off otherwise, and every line came out 2 % wider than in SexyVal.
+- **Riot's sign-in page runs on a thread of its own.** Starting a web view runs a message loop, which GPUI must not be inside of. Its folder is thrown away afterwards; the app keeps only the sign-in cookies, encrypted for this Windows user.
+- **The app talks to nothing but the mock until the owner says so.** Without `AV_MOCK` it never contacts Riot, and `SEXYVAL_VAL_BASE` only accepts this PC.
 - **The Rust app is called Awesome Valorant** (owner's words, 2026-12-29). Window title, wordmark, executable, app ID, tray and data folder use it. SexyVal stays the name of the Electron app and of the Android app. File names and JSON shapes inside the data folder stay SexyVal's, so history and Android backups still work.
   - Package `awesome-valorant`, app ID `com.awesomevalorant.app`, data folder `%APPDATA%\Awesome Valorant`.
   - Open, for phase 5: whether the update from SexyVal 3.0.1 renames the installed app, and how that is said to users.

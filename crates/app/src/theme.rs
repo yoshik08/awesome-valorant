@@ -52,6 +52,12 @@ static TABULAR: LazyLock<FontFeatures> = LazyLock::new(|| FontFeatures(Arc::new(
 /// Room every scrolling page keeps on its right for the scrollbar.
 pub const GUTTER: f32 = 12.0;
 
+/// How far a small label beside a large number is lifted so both stand on one line, in a row aligned to its end.
+/// (GPUI's `items_baseline` lines up the boxes' bottoms, not the letters.) From the fonts' own ascent and descent.
+pub fn beside(number: f32, size: f32, line: f32) -> Pixels {
+    px((((number * 1.2).round() / 2.0 - 0.334 * number) - (line / 2.0 - 0.355 * size)).max(0.0).round())
+}
+
 /// The type styles of `styles.css`.
 pub trait Type: Styled + Sized {
     fn face(self, family: &'static str, size: f32, line: f32) -> Self {

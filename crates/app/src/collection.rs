@@ -151,7 +151,7 @@ impl Collection {
         (open == m).then(|| menu(width, 320.0, at, window, cx, move |_, cx| me.update(cx, |s, cx| s.close_menu(cx)), div().flex().flex_col().children(rows)).into_any_element())
     }
 
-    fn close_menu(&mut self, cx: &mut Context<Self>) {
+    pub fn close_menu(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
         cx.notify();
     }
@@ -438,7 +438,7 @@ impl Collection {
             .border_color(white(0.06))
             .hover(|s| s.border_color(white(0.16)))
             .child(match k {
-                ExtraKind::Title => div().flex().flex_1().items_center().justify_center().p(px(16.0)).child(div().text_center().t_head(20.0).text_color(INK).child(i.text.clone().unwrap_or_default())),
+                ExtraKind::Title => div().flex().flex_1().items_center().justify_center().p(px(16.0)).child(div().w_full().text_center().line_clamp(2).t_head(20.0).text_color(INK).child(i.text.clone().unwrap_or_default())),
                 _ => div().relative().m(px(16.0)).w(px(w)).h(px(h)).children(picture),
             })
             .child(div().flex().items_center().gap(px(8.0)).px(px(16.0)).pb(px(14.0)).child(div().flex_1().min_w_0().truncate().t_sm().medium().text_color(INK).child(i.name)).when(i.anim.is_some(), |d| d.child(icon("sparkle-fill", 13.0, FAINT))).when(mine, |d| d.child(owned_mark(20.0))))
@@ -482,7 +482,7 @@ impl Render for Collection {
                                 .flex()
                                 .flex_col()
                                 .items_end()
-                                .child(div().flex().items_baseline().gap(px(6.0)).child(div().t_num((f32::from(win.width) * 0.011 + 13.0).clamp(26.0, 34.0)).text_color(INK).child(fmt_num(n.round() as i64))).child(div().t_num(16.0).text_color(FAINT).child(format!("of {}", fmt_num(l.total as i64)))))
+                                .child(div().flex().items_end().gap(px(6.0)).child(div().t_num((f32::from(win.width) * 0.011 + 13.0).clamp(26.0, 34.0)).text_color(INK).child(fmt_num(n.round() as i64))).child(div().mb(px(3.0)).t_num(16.0).text_color(FAINT).child(format!("of {}", fmt_num(l.total as i64)))))
                                 .child(div().mt(px(6.0)).t_xs().tabular().text_color(MUTED).child(if l.owned_vp > 0 { format!("owned · {} VP", fmt_num(l.owned_vp)) } else { "owned".into() })),
                         )
                     }),

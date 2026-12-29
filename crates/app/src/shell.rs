@@ -95,6 +95,7 @@ pub struct Shell {
     pub settings: Entity<Settings>,
     pub sheet: Option<Entity<Sheet>>,
     focus: FocusHandle,
+    window: AnyWindowHandle,
     returned_to: Option<FocusHandle>,
     _subs: Vec<Subscription>,
 }
@@ -121,7 +122,7 @@ impl Shell {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify())];
-        Self { model, view: View::Store, since: Instant::now(), store, collection, settings, sheet: None, focus, returned_to: None, _subs: subs }
+        Self { model, view: View::Store, since: Instant::now(), store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
     pub fn go(&mut self, v: View, cx: &mut Context<Self>) {
@@ -144,16 +145,16 @@ impl Shell {
     pub fn close_skin(&mut self, cx: &mut Context<Self>) {
         self.sheet = None;
         let back = self.returned_to.take().unwrap_or(self.focus.clone());
-        cx.defer(move |cx| {
-            if let Some(w) = cx.active_window() {
-                _ = w.update(cx, |_, window, cx| back.focus(window, cx));
-            }
-        });
+        let window = self.window;
+        cx.defer(move |cx| _ = window.update(cx, |_, window, cx| back.focus(window, cx)));
         cx.notify();
     }
 
     fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if k.key == "escape" && self.view == View::Collection {
+            return self.collection.update(cx, |c, cx| c.close_menu(cx));
+        }
         if !k.modifiers.control || k.modifiers.alt {
             return;
         }

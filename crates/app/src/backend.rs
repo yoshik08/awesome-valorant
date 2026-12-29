@@ -396,6 +396,8 @@ pub struct Model {
     _events: Task<()>,
 }
 
+/// Keeps the model alive for as long as the app runs, windows or not.
+#[cfg_attr(not(feature = "shots"), allow(dead_code, reason = "holding it is the point"))]
 pub struct AppModel(pub Entity<Model>);
 impl Global for AppModel {}
 

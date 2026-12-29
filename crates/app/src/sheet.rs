@@ -247,12 +247,12 @@ impl Sheet {
                 .child(
                     div()
                         .flex()
-                        .items_baseline()
+                        .items_end()
                         .gap(px(12.0))
                         .child(div().t_num(36.0).text_color(INK).child(fmt_num(p)))
-                        .child(div().t_sm().semibold().text_color(FAINT).child("VP"))
-                        .children(c.base_price.filter(|b| *b != p).map(|b| div().t_sm().tabular().line_through().text_color(FAINT).child(fmt_num(b))))
-                        .children(c.discount.map(|d| div().rounded_full().bg(WHITE).px(px(8.0)).py(px(2.0)).t_xs().font_weight(FontWeight::BOLD).text_color(BLACK).child(format!("-{d}%")))),
+                        .child(div().mb(beside(36.0, 13.0, 18.0)).t_sm().semibold().text_color(FAINT).child("VP"))
+                        .children(c.base_price.filter(|b| *b != p).map(|b| div().mb(beside(36.0, 13.0, 18.0)).t_sm().tabular().line_through().text_color(FAINT).child(fmt_num(b))))
+                        .children(c.discount.map(|d| div().mb(px(4.0)).rounded_full().bg(WHITE).px(px(8.0)).py(px(2.0)).t_xs().font_weight(FontWeight::BOLD).text_color(BLACK).child(format!("-{d}%")))),
                 )
                 .children(c.source.map(|s| div().mt(px(8.0)).t_sm().text_color(MUTED).child(format!("In your store · {s}")))),
             None => {
@@ -382,8 +382,13 @@ impl Render for Sheet {
             .flex()
             .items_center()
             .justify_center()
-            .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" {
+            .on_key_down(cx.listener(|s, e: &KeyDownEvent, window, cx| {
+                // The clip's keys work wherever the focus is in the sheet.
+                if e.keystroke.key != "escape" {
+                    if let Some(p) = &s.player {
+                        p.update(cx, |p, cx| p.on_key(e, window, cx));
+                    }
+                } else {
                     cx.stop_propagation();
                     s.close(cx);
                 }
@@ -411,6 +416,8 @@ impl Render for Sheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // GPUI's glob brings a `test` of its own.
+    use core::prelude::v1::test;
 
     #[test]
     fn names_levels_and_variants_like_the_original() {

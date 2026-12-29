@@ -97,6 +97,7 @@ impl VideoPlayer {
         cx.notify();
     }
 
+    #[cfg(feature = "shots")]
     pub fn status(&self) -> Status {
         self.status
     }
@@ -136,7 +137,7 @@ impl VideoPlayer {
         cx.notify();
     }
 
-    fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         match e.keystroke.key.as_str() {
             "space" | "k" => self.toggle(cx),
             "right" => self.seek(self.status.time + 5.0, cx),

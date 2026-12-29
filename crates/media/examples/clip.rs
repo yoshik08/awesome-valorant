@@ -74,10 +74,14 @@ fn main() {
     }
     println!("closed in {} ms, {:.0} MB", t.elapsed().as_millis(), private_mb());
     for n in 1..=opens {
+        let t = Instant::now();
         let p = Player::open(options(), || {});
         while !p.status().started {
             assert_ne!(p.status().state, VideoState::Failed);
             std::thread::sleep(Duration::from_millis(5));
+        }
+        if n <= 3 {
+            println!("open {n}: first frame after {} ms", t.elapsed().as_millis());
         }
         drop(p);
         while live_players() > 0 {

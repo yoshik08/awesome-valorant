@@ -43,6 +43,8 @@ dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
 print_stdout = "deny"
+too_many_arguments = "allow"
+type_complexity = "allow"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

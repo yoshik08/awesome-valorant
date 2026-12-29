@@ -274,7 +274,7 @@ pub fn price_tag(q: Option<&PriceQuote>, size: f32) -> Div {
     match q {
         Some(PriceQuote::Exact { .. } | PriceQuote::Approx { .. }) => {
             let color = if matches!(q, Some(PriceQuote::Approx { .. })) { MUTED } else { INK };
-            div().flex().items_baseline().gap(px(4.0)).whitespace_nowrap().child(div().t_num(size).text_color(color).child(d.primary)).children(d.secondary.map(|s| div().t_2xs().semibold().text_color(FAINT).child(s)))
+            div().flex().items_end().gap(px(4.0)).whitespace_nowrap().child(div().t_num(size).text_color(color).child(d.primary)).children(d.secondary.map(|s| div().mb(beside(size, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child(s)))
         }
         // Tiles are narrow: say the kind ("Battle Pass"); the sheet spells it out.
         _ => div().whitespace_nowrap().t_sm().medium().text_color(MUTED).child(d.short.filter(|_| size < 20.0).map_or(d.primary, Into::into)),
@@ -284,7 +284,8 @@ pub fn price_tag(q: Option<&PriceQuote>, size: f32) -> Div {
 /// A menu that opens under its button.
 pub fn menu(width: f32, max_height: f32, opened: Instant, window: &Window, cx: &App, dismiss: impl Fn(&mut Window, &mut App) + 'static, body: impl IntoElement) -> impl IntoElement {
     let t = entered(opened, 180, ease_out, window, cx);
-    deferred(
+    // The empty box is what sits below the button: a floating menu by itself starts where its row does.
+    div().size_0().child(deferred(
         anchored().snap_to_window_with_margin(px(8.0)).child(
             div().pt(px(8.0 - 4.0 * (1.0 - t))).opacity(t).child(
                 div()
@@ -304,7 +305,7 @@ pub fn menu(width: f32, max_height: f32, opened: Instant, window: &Window, cx: &
             ),
         ),
     )
-    .with_priority(2)
+    .with_priority(2))
 }
 
 pub fn menu_row(id: impl Into<ElementId>, label: impl Into<SharedString>, hint: Option<SharedString>, checked: bool, on: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {

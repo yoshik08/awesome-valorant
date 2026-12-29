@@ -65,7 +65,7 @@ impl Store {
         let [v] = glide((ElementId::from("wallet"), id), [value as f32], 700, window, cx);
         // f32 can't hold every large number exactly: the resting value is always the real one.
         let shown = if (v - value as f32).abs() < 0.5 { value } else { v as i64 };
-        div().flex().items_center().gap(px(6.0)).child(dot(6.0, color)).child(div().flex().items_baseline().gap(px(6.0)).child(div().t_num(20.0).text_color(INK).child(fmt_num(shown))).child(div().t_xs().text_color(MUTED).child(label)))
+        div().flex().items_center().gap(px(6.0)).child(dot(6.0, color)).child(div().flex().items_end().gap(px(6.0)).child(div().t_num(20.0).text_color(INK).child(fmt_num(shown))).child(div().mb(beside(20.0, 12.0, 16.0)).t_xs().text_color(MUTED).child(label)))
     }
 
     fn tile(&self, i: &ShopItem, source: SharedString, sale: bool, width: f32, height: f32, cx: &Context<Self>) -> Tile {
@@ -87,7 +87,7 @@ impl Store {
             .child(if free {
                 div().t_num(16.0).text_color(INK).child("Free")
             } else {
-                div().flex().items_baseline().gap(px(4.0)).child(div().t_num(16.0).text_color(INK).child(if i.cost > 0 { fmt_num(i.cost) } else { "—".into() })).child(div().t_2xs().semibold().text_color(FAINT).child("VP"))
+                div().flex().items_end().gap(px(4.0)).child(div().t_num(16.0).text_color(INK).child(if i.cost > 0 { fmt_num(i.cost) } else { "—".into() })).child(div().mb(beside(16.0, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child("VP"))
             })
             .children(was.map(|w| div().t_xs().tabular().line_through().text_color(FAINT).child(fmt_num(w))));
         let ctx = SkinContext { price: (i.cost > 0).then_some(i.cost), base_price: i.base_cost, discount: i.discount_percent, source: Some(source) };
@@ -143,7 +143,7 @@ impl Store {
                             .flex_col()
                             .flex_none()
                             .items_end()
-                            .child(div().flex().items_baseline().gap(px(6.0)).child(div().t_num(26.0).text_color(INK).child(fmt_num(t))).child(div().t_xs().semibold().text_color(FAINT).child("VP")))
+                            .child(div().flex().items_end().gap(px(6.0)).child(div().t_num(26.0).text_color(INK).child(fmt_num(t))).child(div().mb(beside(26.0, 12.0, 16.0)).t_xs().semibold().text_color(FAINT).child("VP")))
                             .children(b.total_base.filter(|x| *x != t).map(|x| div().t_sm().tabular().line_through().text_color(FAINT).child(fmt_num(x))))
                     })),
             )

@@ -146,6 +146,12 @@ impl Pictures {
         Self { store, rt, gate: Arc::new(Semaphore::new(AT_ONCE)), entries: HashMap::new(), bytes: 0, clock: Rc::default(), screen: 0, shared_clock: Arc::default() }
     }
 
+    /// Frames drawn so far.
+    #[cfg(feature = "shots")]
+    pub fn frames(&self) -> u64 {
+        self.clock.get()
+    }
+
     /// Everything asked for has arrived.
     #[cfg(feature = "shots")]
     pub fn is_settled(&self) -> bool {
@@ -153,6 +159,7 @@ impl Pictures {
     }
 
     /// Bytes of pixels held, for the diagnostics and measurements.
+    #[cfg(feature = "shots")]
     pub fn held(&self) -> usize {
         self.bytes
     }
@@ -204,7 +211,8 @@ pub fn screen_drawn(cx: &mut App) {
     p.shared_clock.store(p.screen, Ordering::Relaxed);
 }
 
-/// Everything goes: the window went to the tray.
+/// Everything goes: the window went to the tray. Only the checks do that so far.
+#[cfg(feature = "shots")]
 pub fn clear(cx: &mut App) {
     let p = cx.global_mut::<Pictures>();
     p.bytes = 0;
@@ -246,7 +254,7 @@ pub fn picture(url: &str, width: Pixels, height: Pixels, look: Look, window: &mu
         let got = match store.bytes(&url).await {
             Err(e) => Err(e),
             Ok(bytes) => tokio::task::spawn_blocking(move || {
-                let shadow = (look == Look::Render).then(|| Shadow { dy: 16.0 * scale, blur: 24.0 * scale, alpha: 0.55 });
+                let shadow = (look == Look::Render).then_some(Shadow { dy: 16.0 * scale, blur: 24.0 * scale, alpha: 0.55 });
                 sv_media::art(&bytes, width, height, if look == Look::Cover { Fit::Cover } else { Fit::Contain }, shadow)
             })
             .await

@@ -99,6 +99,8 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             let started = Instant::now();
+            let mut last = Instant::now();
+            say(format!("pid {}", std::process::id()));
             for line in script.lines().map(str::trim).filter(|l| !l.is_empty()) {
                 let (verb, arg) = line.split_once(' ').unwrap_or((line, ""));
                 if verb == "wait" {
@@ -108,10 +110,11 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                 // Waits for the store's or collection's pictures, then says how long that took since the process began.
                 if verb == "settled" {
                     let from = Instant::now();
+                    let drawn = cx.update(|_, cx| cx.global::<Pictures>().frames()).unwrap_or(0);
                     while from.elapsed() < Duration::from_secs(20) {
                         let ready = cx.update(|_, cx| {
                             let m = crate::backend::AppModel::global(cx).0.read(cx);
-                            m.shop.status == sv_shared::types::ShopStatus::Done && cx.global::<Pictures>().is_settled()
+                            m.shop.status == sv_shared::types::ShopStatus::Done && cx.global::<Pictures>().is_settled() && cx.global::<Pictures>().frames() > drawn + 1
                         });
                         if ready.unwrap_or(true) {
                             break;
@@ -121,6 +124,18 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                     say(format!("settled {arg}: {:.0} ms after the process began, {} ms after the step", age(), from.elapsed().as_millis()));
                     continue;
                 }
+                if verb == "first-frame" {
+                    while last.elapsed() < Duration::from_secs(15) {
+                        let shown = cx.update(|_, cx| shell.read(cx).sheet.as_ref().and_then(|s| s.read(cx).player.clone()).is_some_and(|p| p.read(cx).status().started));
+                        if shown.unwrap_or(true) {
+                            break;
+                        }
+                        cx.background_executor().timer(Duration::from_millis(2)).await;
+                    }
+                    say(format!("first frame after {} ms", last.elapsed().as_millis()));
+                    continue;
+                }
+                last = Instant::now();
                 // What stays when the window goes to the tray.
                 if verb == "tray" {
                     _ = cx.update(|w, cx| {
@@ -210,6 +225,7 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
             let open = OpenSkin { skin: k.id.clone(), ctx: SkinContext::default() };
             s.open_skin(open, window, cx);
         }),
+        "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),
         "release-video" => sv_media::release_device(),
         "close" => shell.update(cx, |s, cx| s.close_skin(cx)),

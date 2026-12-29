@@ -134,6 +134,7 @@ impl Settings {
         self.val(async move |v| v.add_device(&pin).await, cx, |s, _, _| s.pin.clear());
     }
 
+    #[cfg(feature = "shots")]
     pub fn agree(&mut self, cx: &mut Context<Self>) {
         self.consenting = true;
         self.agree = true;
@@ -323,6 +324,7 @@ impl Settings {
             .into_plain()
     }
 
+    #[cfg(feature = "shots")]
     pub fn turn_off(&mut self, cx: &mut Context<Self>) {
         self.confirm(Ask::TurnOff, cx);
     }
@@ -381,6 +383,7 @@ impl Settings {
         self.overlay = Some((overlay, gone));
     }
 
+    #[cfg(feature = "shots")]
     pub fn overlay_state(&self) -> Option<sv_overlay::State> {
         self.overlay.as_ref().map(|o| o.0.state())
     }
@@ -547,7 +550,7 @@ impl Settings {
                     _ = this.update(cx, |_: &mut Self, cx| cx.notify());
                 }));
                 let pin = d.pin.chars().map(|c| div().t_num(26.0).text_color(INK).child(c.to_string()));
-                let line = |k: &'static str, v: AnyElement| div().flex().items_baseline().child(div().w(px(72.0)).t_sm().text_color(MUTED).child(k)).child(v);
+                let line = |k: &'static str, v: AnyElement| div().flex().items_end().child(div().mb(px(2.0)).w(px(72.0)).t_sm().text_color(MUTED).child(k)).child(v);
                 div()
                     .flex()
                     .items_start()

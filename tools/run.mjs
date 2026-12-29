@@ -18,7 +18,7 @@ const opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : args.splic
 const show = flag('--show')
 const noClient = flag('--no-client')
 const data = resolve(root, opt('--data', 'scratch/run'))
-const exe = resolve(root, opt('--exe', 'target/fast/awesome-valorant.exe'))
+const exe = resolve(root, opt('--exe', 'target/release/awesome-valorant.exe'))
 const size = opt('--size')
 const shots = resolve(root, opt('--shots', 'scratch/shots'))
 mkdirSync(data, { recursive: true })
