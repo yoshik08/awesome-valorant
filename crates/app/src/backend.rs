@@ -459,6 +459,7 @@ impl Backend {
         let poke = live_changed.clone();
         let news = live_changed.clone();
         let players = Players::new(session.clone(), time.clone(), d.join("matches"), move || news.notify_one());
+        players.keep_ranks(d.join("rank-cache.json"), index.clone());
         let live = LiveService::new(players.clone(), time.clone(), move || poke.notify_one());
         let loadout = LoadoutService::new(session.clone(), d.join("loadout-presets.json"));
         let career = CareerService::new(players.clone(), d.clone(), index.clone(), time.clone());
@@ -1058,6 +1059,9 @@ impl Backend {
             if is("Store") {
                 b.stores.clear();
             }
+            if is("Players") {
+                b.players.clear_ranks();
+            }
             b.index.info(clear.as_deref())
         })
     }
@@ -1067,6 +1071,7 @@ impl Backend {
         // First: a native desktop matters more than anything saved below.
         self.pc.stop();
         self.clips.stop();
+        self.players.save_ranks();
         self.index.flush();
         self.archive.save();
         self.watch.save();

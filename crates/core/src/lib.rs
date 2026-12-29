@@ -26,6 +26,7 @@ pub mod net_route;
 pub mod pc;
 pub mod players;
 pub mod progression;
+mod rank_cache;
 pub mod replays;
 pub mod riot;
 pub mod saved;

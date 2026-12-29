@@ -201,6 +201,18 @@ pub struct Rank {
     pub icon: Option<String>,
 }
 
+/// One entry of `rank-cache.json`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Standing {
+    pub at: i64,
+    pub current_tier: i64,
+    pub rr: i64,
+    pub peak_tier: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peak_season_id: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Ranks {
     #[default]
@@ -405,6 +417,11 @@ impl Names {
 
     /// Riot's MMR answer: this act's rank, and the best of any act (its final tier, or one games were won at).
     pub fn ranks(&self, mmr: &Value, now: i64) -> Ranks {
+        self.show(&self.standing(mmr, now))
+    }
+
+    /// The same as numbers and ids, which is what is saved.
+    pub fn standing(&self, mmr: &Value, now: i64) -> Standing {
         let (act, empty) = (self.act(now).map(|a| a.0), serde_json::Map::new());
         let seasons = mmr["QueueSkills"]["competitive"]["SeasonalInfoBySeasonID"].as_object().unwrap_or(&empty);
         let id_of = |k: &str, s: &Value| s["SeasonID"].as_str().unwrap_or(k).to_lowercase();
@@ -431,8 +448,14 @@ impl Names {
         if last > peak {
             (peak, peak_act) = (last, latest["SeasonID"].as_str().map(str::to_lowercase));
         }
+        Standing { at: now, current_tier: tier, rr, peak_tier: peak, peak_season_id: peak_act }
+    }
+
+    /// A standing with the names and icons known now.
+    pub fn show(&self, s: &Standing) -> Ranks {
         let known = |t: i64| if t > 2 { self.rank(t) } else { None };
-        Ranks::Done { current: known(tier), rr, peak: known(peak), act: peak_act.filter(|_| peak > 2).and_then(|a| self.act_label(&a)) }
+        let act = s.peak_season_id.as_deref().filter(|_| s.peak_tier > 2).and_then(|a| self.act_label(a));
+        Ranks::Done { current: known(s.current_tier), rr: s.rr, peak: known(s.peak_tier), act }
     }
 }
 

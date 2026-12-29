@@ -2,14 +2,16 @@
 //! `MmrService`, `HistoryService.getDetails`): names, ranks, match lists, and finished matches, which are kept on disk
 //! for good.
 
+use crate::disk_cache::DiskCache;
 use crate::files;
+use crate::rank_cache::RankCache;
 use crate::riot::{RiotError, Session};
 use crate::time::Time;
 use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 use sv_shared::live::{Names, Ranks};
 use sv_shared::matches::{Details, Summary};
@@ -69,12 +71,13 @@ pub struct Players {
     content: Mutex<Arc<Names>>,
     s: Mutex<State>,
     changed: Box<dyn Fn() + Send + Sync>,
+    saved: OnceLock<RankCache>,
 }
 
 impl Players {
     /// `dir`: `matches`. `changed`: a name or rank arrived.
     pub fn new(session: Arc<Session>, time: Arc<dyn Time>, dir: PathBuf, changed: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self { me: me.clone(), session, time, dir, content: Mutex::default(), s: Mutex::default(), changed: Box::new(changed) })
+        Arc::new_cyclic(|me| Self { me: me.clone(), session, time, dir, content: Mutex::default(), s: Mutex::default(), changed: Box::new(changed), saved: OnceLock::new() })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -251,8 +254,32 @@ impl Players {
 
     // ---------- ranks ----------
 
+    /// Keeps ranks in `file` from one start to the next.
+    pub fn keep_ranks(&self, file: PathBuf, index: Arc<DiskCache>) {
+        _ = self.saved.set(RankCache::load(file, index));
+    }
+
+    /// Writes ranks that wait to be written. Blocking.
+    pub fn save_ranks(&self) {
+        if let Some(c) = self.saved.get() {
+            c.save();
+        }
+    }
+
+    /// The cache was cleared.
+    pub fn clear_ranks(&self) {
+        if let Some(c) = self.saved.get() {
+            c.clear();
+        }
+    }
+
+    /// Until this run has read one, the last known rank. It never counts as fresh: `want_rank` still asks.
     pub fn rank(&self, who: &str) -> Option<Ranks> {
-        self.state().ranks.get(who).map(|r| r.0.clone())
+        let now = self.state().ranks.get(who).map(|r| r.0.clone());
+        if matches!(now, Some(Ranks::Done { .. })) {
+            return now;
+        }
+        self.saved.get().and_then(|c| c.get(who)).map(|s| self.content().show(&s)).or(now)
     }
 
     /// Reads a rank that is missing or older than ten minutes, beside whatever goes on.
@@ -272,6 +299,7 @@ impl Players {
         let generation = self.session.generation();
         let got = self.mmr(who, priority).await;
         let (now, content) = (self.time.wall_ms(), self.content());
+        let mut fresh = None;
         let out = {
             let mut s = self.state();
             if s.generation != generation {
@@ -280,7 +308,9 @@ impl Players {
             s.ranking.remove(who);
             match got {
                 Ok(j) if j.as_object().is_some_and(|o| !o.is_empty()) => {
-                    let r = content.ranks(&j, now);
+                    let standing = content.standing(&j, now);
+                    let r = content.show(&standing);
+                    fresh = Some(standing);
                     s.ranks.insert(who.into(), (r.clone(), now + RANK_FRESH));
                     Ok(r)
                 }
@@ -292,6 +322,18 @@ impl Players {
                 }
             }
         };
+        if let Some((c, v)) = self.saved.get().zip(fresh)
+            && c.set(who, v)
+        {
+            // A few seconds later, with whatever else has come in by then.
+            self.spawn(|me| {
+                async move {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    _ = tokio::task::spawn_blocking(move || me.save_ranks()).await;
+                }
+                .boxed()
+            });
+        }
         (self.changed)();
         out
     }
