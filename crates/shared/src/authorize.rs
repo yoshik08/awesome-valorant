@@ -46,11 +46,7 @@ fn is_host_or_subdomain(host: &str, of: &str) -> bool {
 pub fn classify_authorize(status: u16, location: Option<&str>) -> AuthorizeVerdict {
     let place = redirect_target(location);
     let Some(location) = location.filter(|l| !l.is_empty()) else {
-        return if status >= 500 {
-            AuthorizeVerdict::Network(format!("authorize HTTP {status}"))
-        } else {
-            AuthorizeVerdict::Refused(format!("authorize HTTP {status}, {place}"))
-        };
+        return if status >= 500 { AuthorizeVerdict::Network(format!("authorize HTTP {status}")) } else { AuthorizeVerdict::Refused(format!("authorize HTTP {status}, {place}")) };
     };
     let Ok(u) = base().join(location) else {
         return AuthorizeVerdict::Refused(format!("authorize {status}, unreadable redirect"));
@@ -62,11 +58,7 @@ pub fn classify_authorize(status: u16, location: Option<&str>) -> AuthorizeVerdi
         && u.path().starts_with("/opt_in")
         && let Some(access_token) = query_get(hash, "access_token").filter(|t| !t.is_empty())
     {
-        return AuthorizeVerdict::Ok(AuthRedirect {
-            access_token,
-            id_token: query_get(hash, "id_token").unwrap_or_default(),
-            expires_in: expires_in(query_get(hash, "expires_in")),
-        });
+        return AuthorizeVerdict::Ok(AuthRedirect { access_token, id_token: query_get(hash, "id_token").unwrap_or_default(), expires_in: expires_in(query_get(hash, "expires_in")) });
     }
     let riot = is_host_or_subdomain(&host, "authenticate.riotgames.com") || is_host_or_subdomain(&host, "auth.riotgames.com");
     let login = riot && (path.contains("/login") || path.contains("/signin"));
@@ -91,7 +83,9 @@ mod tests {
 
     #[test]
     fn only_riots_login_page_counts_as_a_lost_session() {
-        for l in ["https://authenticate.riotgames.com/login?client_id=x", "/login", "https://playvalorant.com/opt_in#error=login_required", "https://playvalorant.com/opt_in?error=interaction_required"] {
+        for l in
+            ["https://authenticate.riotgames.com/login?client_id=x", "/login", "https://playvalorant.com/opt_in#error=login_required", "https://playvalorant.com/opt_in?error=interaction_required"]
+        {
             assert!(matches!(classify_authorize(303, Some(l)), AuthorizeVerdict::Session(_)), "{l}");
         }
     }

@@ -72,10 +72,20 @@ pub enum ApproxBasis {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PriceQuote {
     /// `seen` is when your store showed it.
-    Exact { vp: i64, source: PriceSource, seen: Option<i64> },
-    Approx { vp: i64, basis: ApproxBasis },
+    Exact {
+        vp: i64,
+        source: PriceSource,
+        seen: Option<i64>,
+    },
+    Approx {
+        vp: i64,
+        basis: ApproxBasis,
+    },
     /// Not sold: a contract reward.
-    Reward { label: String, kind: SourceKind },
+    Reward {
+        label: String,
+        kind: SourceKind,
+    },
     /// A full offers list lacks it.
     NotSold,
     Unavailable,
@@ -167,11 +177,10 @@ pub fn record_prices(seen: &mut HashMap<String, ObservedPrice>, view: &ShopView,
     let mut changed = false;
     for i in items {
         let vp = i.base_cost.filter(|v| *v > 0).unwrap_or(i.cost);
-        let Some(id) = i.skin_id.as_ref().filter(|_| vp > 0) else { continue };
-        if seen.get(id).is_none_or(|p| p.vp != vp) {
-            seen.insert(id.clone(), ObservedPrice { vp, at: now });
-            changed = true;
-        }
+        let Some(id) = i.skin_id.as_ref().filter(|_| vp > 0) else {
+            continue;
+        };
+        changed |= seen.insert(id.clone(), ObservedPrice { vp, at: now }).is_none_or(|p| p.vp != vp);
     }
     changed
 }
@@ -278,7 +287,13 @@ mod tests {
 
     #[test]
     fn formats_contract_names() {
-        for (raw, want) in [("DIMENSION: ACT 2", "Dimension Act 2"), ("GEKKO GEAR", "Gekko Gear"), ("SEASON 2025 // ACT VI", "Season 2025 Act VI"), ("EPISODE 9: ACT III", "Episode 9 Act III"), ("THE DIVIDE", "The Divide")] {
+        for (raw, want) in [
+            ("DIMENSION: ACT 2", "Dimension Act 2"),
+            ("GEKKO GEAR", "Gekko Gear"),
+            ("SEASON 2025 // ACT VI", "Season 2025 Act VI"),
+            ("EPISODE 9: ACT III", "Episode 9 Act III"),
+            ("THE DIVIDE", "The Divide"),
+        ] {
             assert_eq!(pretty_contract_name(raw), want);
         }
         assert_eq!(source_label(&SkinSource { kind: SourceKind::Agent, name: "GEKKO GEAR".into(), level: 10 }), "Gekko Gear · Level 10");

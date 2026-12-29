@@ -133,14 +133,17 @@ mod tests {
         for (name, domain) in [("ssid", "auth.riotgames.com"), ("clid", ".riotgames.com"), ("tdid", "riotgames.com")] {
             assert!(is_uploadable_cookie(name, domain), "{name} {domain}");
         }
-        for (name, domain) in [("_ga", ".riotgames.com"), ("osano_consentmanager", ".authenticate.riotgames.com"), ("__cf_bm", ".riotgames.com"), ("ssid", "riotgames.com.evil.com"), ("ssid", "notriotgames.com")] {
+        for (name, domain) in
+            [("_ga", ".riotgames.com"), ("osano_consentmanager", ".authenticate.riotgames.com"), ("__cf_bm", ".riotgames.com"), ("ssid", "riotgames.com.evil.com"), ("ssid", "notriotgames.com")]
+        {
             assert!(!is_uploadable_cookie(name, domain), "{name} {domain}");
         }
     }
 
     #[test]
     fn a_cookie_is_joined_for_riot_and_never_printed() {
-        let c = |name: &str, value: &str| ValCookie { name: name.into(), value: value.into(), domain: "auth.riotgames.com".into(), path: "/".into(), secure: true, http_only: true, expiration_date: None };
+        let c =
+            |name: &str, value: &str| ValCookie { name: name.into(), value: value.into(), domain: "auth.riotgames.com".into(), path: "/".into(), secure: true, http_only: true, expiration_date: None };
         assert_eq!(cookie_header(&[c("ssid", "a"), c("clid", "b")]), "ssid=a; clid=b");
         assert!(!format!("{:?}", c("ssid", "SECRET")).contains("SECRET"));
     }

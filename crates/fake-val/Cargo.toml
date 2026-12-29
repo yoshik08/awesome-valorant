@@ -1,0 +1,16 @@
+[package]
+name = "fake-val"
+description = "A stand-in for the yoshik.xyz/val Worker, for tests and mock runs. Never shipped."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+sv-shared.workspace = true
+tokio = { workspace = true, features = ["io-util", "net"] }
+url.workspace = true
+
+[lints]
+workspace = true

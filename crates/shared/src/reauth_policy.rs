@@ -135,14 +135,7 @@ pub fn on_login_form(prev: Option<&LoginStreak>, now: &Clock) -> LoginFormResult
     let strikes = prev.map_or(0, |p| p.strikes) + u32::from(counted);
     let streak = match prev {
         Some(p) if !counted => LoginStreak { attempts, ..p.clone() },
-        _ => LoginStreak {
-            strikes,
-            attempts,
-            first_at: prev.map_or(now.wall, |p| p.first_at),
-            last_strike_at: now.wall,
-            last_strike_mono: now.mono,
-            boot: now.boot.clone(),
-        },
+        _ => LoginStreak { strikes, attempts, first_at: prev.map_or(now.wall, |p| p.first_at), last_strike_at: now.wall, last_strike_mono: now.mono, boot: now.boot.clone() },
     };
     let expire = strikes >= STRIKES_TO_EXPIRE;
     let retry_in_ms = if expire { EXPIRED_RECHECK_MS } else { LOGIN_RETRY_MS[(attempts as usize - 1).min(LOGIN_RETRY_MS.len() - 1)] };

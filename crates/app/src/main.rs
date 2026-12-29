@@ -14,27 +14,18 @@ impl Render for Example {
             .items_center()
             .justify_center()
             .child(Label::new("Hello, World!"))
-            .child(
-                Button::new("ok")
-                    .primary()
-                    .icon(IconName::Check)
-                    .label("Let's Go!")
-                    .on_click(|_, _, _| println!("Clicked!")),
-            )
+            .child(Button::new("ok").primary().icon(IconName::Check).label("Let's Go!").on_click(|_, _, _| println!("Clicked!")))
     }
 }
 
 fn main() {
     // `Assets` bundles the icons components draw; without it they render blank.
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(move |cx| {
-            // This must be called before using any GPUI Component features.
-            gpui_kit::init(cx);
+    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+        // This must be called before using any GPUI Component features.
+        gpui_kit::init(cx);
 
-            // Opens a window with a `Root` wrapping the view, so dialogs, sheets,
-            // notifications and menus work in it.
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Example))
-                .detach_and_log_err(cx);
-        });
+        // Opens a window with a `Root` wrapping the view, so dialogs, sheets,
+        // notifications and menus work in it.
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Example)).detach_and_log_err(cx);
+    });
 }

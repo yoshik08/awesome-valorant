@@ -332,7 +332,16 @@ mod tests {
             ..Default::default()
         };
         let s = [sk("cheap", Some("t1"), false), sk("pricey", Some("t3"), false), sk("bp", Some("t3"), true), sk("free", None, false), sk("unknown", Some("t3"), false)];
-        let run = |f: SkinFilter| -> Vec<&str> { filter_skins(&s, &f, None, &tiers, |id| match id { "cheap" => Some(875), "pricey" => Some(1775), _ => None }).iter().map(|i| s[*i].id.as_str()).collect() };
+        let run = |f: SkinFilter| -> Vec<&str> {
+            filter_skins(&s, &f, None, &tiers, |id| match id {
+                "cheap" => Some(875),
+                "pricey" => Some(1775),
+                _ => None,
+            })
+            .iter()
+            .map(|i| s[*i].id.as_str())
+            .collect()
+        };
         assert_eq!(run(SkinFilter { sort: SkinSort::PriceDesc, ..Default::default() })[..2], ["pricey", "cheap"]);
         assert_eq!(run(SkinFilter { sort: SkinSort::PriceAsc, ..Default::default() })[..2], ["cheap", "pricey"]);
         assert!(!run(SkinFilter { exclude_bp: true, ..by_name() }).contains(&"bp"));
@@ -342,7 +351,19 @@ mod tests {
 
     #[test]
     fn extras_match_any_level_id_and_titles_match_their_text() {
-        let x = |kind, id: &str, text: &str, own: &[&str]| CatalogExtra { kind, id: id.into(), name: text.into(), text: Some(text.into()), own_ids: own.iter().map(|s| s.to_string()).collect(), icon: None, anim: None, wide: None, large: None, theme_id: None, level_id: None };
+        let x = |kind, id: &str, text: &str, own: &[&str]| CatalogExtra {
+            kind,
+            id: id.into(),
+            name: text.into(),
+            text: Some(text.into()),
+            own_ids: own.iter().map(|s| s.to_string()).collect(),
+            icon: None,
+            anim: None,
+            wide: None,
+            large: None,
+            theme_id: None,
+            level_id: None,
+        };
         let buddy = x(ExtraKind::Buddy, "bud", "Buddy", &["bud", "bud-l1"]);
         assert!(extra_owned(&buddy, &set(&["bud-l1"])) && !extra_owned(&buddy, &set(&["other"])));
         let titles = [x(ExtraKind::Title, "t1", "Tiger", &["t1"]), x(ExtraKind::Title, "t2", "Duelist", &["t2"])];

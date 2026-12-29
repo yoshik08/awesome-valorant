@@ -1,0 +1,30 @@
+[package]
+name = "sv-core"
+description = "Accounts, Riot, the web store link and saved data. No UI."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+futures.workspace = true
+getrandom.workspace = true
+jiff.workspace = true
+log.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sv-shared.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+fake-val.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+
+[lints]
+workspace = true

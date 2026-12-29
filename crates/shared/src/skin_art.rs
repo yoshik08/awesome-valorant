@@ -35,9 +35,7 @@ pub fn catalog_skin_art(s: &CatalogSkin) -> Vec<String> {
 const PLACEHOLDER_ART: [(usize, &str); 1] = [(14_515, "6e236924d463ed12aba89c6b5c3dec87f35aeb57aac8b9068fe96377d113de8f")];
 
 pub fn is_placeholder_art(data: &[u8]) -> bool {
-    PLACEHOLDER_ART.iter().any(|(bytes, sha)| {
-        *bytes == data.len() && Sha256::digest(data).iter().zip(sha.as_bytes().chunks(2)).all(|(b, hex)| format!("{b:02x}").as_bytes() == hex)
-    })
+    PLACEHOLDER_ART.iter().any(|(bytes, sha)| *bytes == data.len() && Sha256::digest(data).iter().zip(sha.as_bytes().chunks(2)).all(|(b, hex)| format!("{b:02x}").as_bytes() == hex))
 }
 
 /// `tests/skinArt.test.ts`

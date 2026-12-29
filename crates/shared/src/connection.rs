@@ -127,7 +127,9 @@ where
 {
     let mut tried: Vec<String> = Vec::new();
     for c in candidates {
-        let Some(r) = resolve_region(std::slice::from_ref(c)) else { continue };
+        let Some(r) = resolve_region(std::slice::from_ref(c)) else {
+            continue;
+        };
         if r.source.is_authoritative() {
             return Some((r, true));
         }
@@ -153,7 +155,9 @@ where
 
 /// `/^release-\d+\.\d+/`
 pub fn is_valid_version(v: &str) -> bool {
-    let Some(rest) = v.strip_prefix("release-") else { return false };
+    let Some(rest) = v.strip_prefix("release-") else {
+        return false;
+    };
     let major = rest.bytes().take_while(u8::is_ascii_digit).count();
     major > 0 && rest.as_bytes().get(major) == Some(&b'.') && rest.as_bytes().get(major + 1).is_some_and(u8::is_ascii_digit)
 }
@@ -210,7 +214,8 @@ pub fn parse_auth_redirect(url: &str) -> Option<AuthRedirect> {
     Some(AuthRedirect { access_token, id_token, expires_in: expires_in(query_get(hash, "expires_in")) })
 }
 
-pub const AUTHORIZE_URL: &str = "https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&nonce=1&scope=account%20openid";
+pub const AUTHORIZE_URL: &str =
+    "https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&nonce=1&scope=account%20openid";
 
 /// The Sign in with Riot endpoints; mock mode points them at the mock server.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -233,12 +238,7 @@ impl AuthUrls {
 
     /// The mock server's copies (`mock/extra.ts`).
     pub fn mock(base: &str) -> Self {
-        Self {
-            authorize: format!("{base}/__auth/authorize"),
-            entitlements: format!("{base}/__auth/entitlements"),
-            userinfo: format!("{base}/__auth/userinfo"),
-            geo: format!("{base}/__auth/geo"),
-        }
+        Self { authorize: format!("{base}/__auth/authorize"), entitlements: format!("{base}/__auth/entitlements"), userinfo: format!("{base}/__auth/userinfo"), geo: format!("{base}/__auth/geo") }
     }
 }
 
@@ -296,12 +296,8 @@ mod tests {
     #[test]
     fn version_chain_skips_values_that_are_not_releases() {
         use VersionSource::*;
-        let got = resolve_version(&[
-            (ValorantSession, Some("111.0.0.123")),
-            (DiskCache, None),
-            (ShooterLog, Some("release-13.09-shipping-11-5777412")),
-            (ValorantApi, Some("release-13.08-shipping-1-1")),
-        ]);
+        let got =
+            resolve_version(&[(ValorantSession, Some("111.0.0.123")), (DiskCache, None), (ShooterLog, Some("release-13.09-shipping-11-5777412")), (ValorantApi, Some("release-13.08-shipping-1-1"))]);
         assert_eq!(got, Some(("release-13.09-shipping-11-5777412".into(), ShooterLog)));
         assert_eq!(resolve_version(&[(DiskCache, Some("release-12.01-x"))]).map(|v| v.1), Some(DiskCache));
         assert_eq!(resolve_version(&[(ValorantSession, Some(""))]), None);
