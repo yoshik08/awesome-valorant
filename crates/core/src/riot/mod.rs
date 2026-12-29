@@ -80,6 +80,20 @@ impl Session {
         Ok(self.pd(owner, |_| (None, format!("/mmr/v1/players/{who}"))).await?.json())
     }
 
+    /// The five newest matches of anyone, by id.
+    pub async fn history(&self, owner: &str, who: &str) -> Result<Value, RiotError> {
+        Ok(self.pd(owner, |_| (None, format!("/match-history/v1/history/{who}?startIndex=0&endIndex=5"))).await?.json())
+    }
+
+    /// `None`: Riot no longer has it.
+    pub async fn match_details(&self, owner: &str, id: &str) -> Result<Option<Value>, RiotError> {
+        match self.pd(owner, |_| (None, format!("/match-details/v1/matches/{id}"))).await {
+            Ok(r) => Ok(Some(r.json()).filter(|j| j["players"].is_array())),
+            Err(RiotError::Http(404)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     pub async fn names(&self, owner: &str, who: &[String]) -> Result<Value, RiotError> {
         Ok(self.call(owner, false, |base| Request::put(format!("{base}/name-service/v2/players"), json!(who))).await?.json())
     }

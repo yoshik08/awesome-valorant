@@ -2,8 +2,10 @@
 //! rank parsing of `shared/stats.ts`, and the view building of `core/loop.ts`. Pure. Missing fields fall back.
 
 use crate::dates::parse_time;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -230,6 +232,9 @@ pub struct Row {
     pub ranks: Ranks,
     /// Which party of its team (0 = A), and how many are in it.
     pub party: Option<(usize, usize)>,
+    /// Newest first; more may be on their way until `past_done`.
+    pub past: Vec<Past>,
+    pub past_done: bool,
 }
 
 impl Row {
@@ -495,6 +500,123 @@ fn mark_parties(rows: &mut [Row], parties: &HashMap<String, String>) {
     }
 }
 
+// ---------- matches played ----------
+
+/// A finished match with only what a list of matches shows (`shared/last5.ts`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Match {
+    map: String,
+    queue: Option<String>,
+    /// Team, won, rounds won.
+    teams: Vec<(String, bool, i64)>,
+    players: Vec<Line>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Line {
+    who: String,
+    team: String,
+    agent: String,
+    score: i64,
+    rounds: i64,
+    kda: [i64; 3],
+}
+
+impl Match {
+    /// Riot's details, which are far larger.
+    pub fn trim(j: &Value) -> Self {
+        let line = |p: &Value| {
+            let s = &p["stats"];
+            Line { who: text(&p["subject"]).into(), team: text(&p["teamId"]).into(), agent: text(&p["characterId"]).into(), score: whole(&s["score"]), rounds: whole(&s["roundsPlayed"]), kda: ["kills", "deaths", "assists"].map(|k| whole(&s[k])) }
+        };
+        let info = &j["matchInfo"];
+        Self {
+            map: text(&info["mapId"]).into(),
+            queue: info["queueID"].as_str().or(info["queueId"].as_str()).map(str::to_owned),
+            teams: list(&j["teams"]).iter().map(|t| (text(&t["teamId"]).into(), t["won"] == true, whole(&t["roundsWon"]))).collect(),
+            players: list(&j["players"]).iter().map(line).filter(|l| !l.who.is_empty()).collect(),
+        }
+    }
+
+    fn of(&self, who: &str, names: &Names) -> Option<Past> {
+        let p = self.players.iter().find(|p| p.who == who)?;
+        let sides = matches!(p.team.as_str(), "Red" | "Blue");
+        let mine = self.teams.iter().find(|t| sides && t.0 == p.team);
+        let other = self.teams.iter().find(|t| sides && t.0 != p.team);
+        Some(Past {
+            result: match (mine, other) {
+                (None, _) => Outcome::None,
+                (Some((_, true, _)), _) => Outcome::Won,
+                (Some(a), Some(b)) if !b.1 && a.2 == b.2 => Outcome::Draw,
+                _ => Outcome::Lost,
+            },
+            score: mine.zip(other).map_or("-".into(), |(a, b)| format!("{}-{}", a.2, b.2)),
+            agent: names.agent(&Value::String(p.agent.clone())),
+            map: names.map(&self.map).map_or("Unknown".into(), |m| m.name),
+            queue: queue_tag(self.queue.as_deref()),
+            kda: p.kda,
+            // Deathmatch reports the whole match as one round: no average there.
+            acs: (p.rounds > 1).then(|| (p.score as f64 / p.rounds as f64).round() as i64),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Won,
+    Lost,
+    Draw,
+    /// No teams (deathmatch).
+    None,
+}
+
+/// One player's line in a match that is over.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Past {
+    pub result: Outcome,
+    pub score: String,
+    pub agent: Option<(String, Option<String>)>,
+    pub map: String,
+    pub queue: String,
+    pub kda: [i64; 3],
+    pub acs: Option<i64>,
+}
+
+/// The newest matches in a history answer.
+pub fn newest(history: &Value, n: usize) -> Vec<String> {
+    let mut l: Vec<_> = list(&history["History"]).iter().filter_map(|h| Some((whole(&h["GameStartTime"]), h["MatchID"].as_str()?))).collect();
+    l.sort_by_key(|h| std::cmp::Reverse(h.0));
+    let mut out: Vec<String> = Vec::new();
+    for (_, id) in l {
+        if out.len() < n && !out.iter().any(|x| x == id) {
+            out.push(id.into());
+        }
+    }
+    out
+}
+
+/// Won, lost, K/D and ACS over these matches.
+pub fn form(past: &[Past]) -> (usize, usize, f64, i64) {
+    let n = |o| past.iter().filter(|p| p.result == o).count();
+    let sum = |i: usize| past.iter().map(|p| p.kda[i]).sum::<i64>() as f64;
+    let acs: Vec<i64> = past.iter().filter_map(|p| p.acs).collect();
+    (n(Outcome::Won), n(Outcome::Lost), if sum(1) > 0.0 { sum(0) / sum(1) } else { sum(0) }, if acs.is_empty() { 0 } else { (acs.iter().sum::<i64>() as f64 / acs.len() as f64).round() as i64 })
+}
+
+/// The most-played agents in these matches, up to three, with how many games.
+pub fn mains(past: &[Past]) -> Vec<(String, Option<String>, usize)> {
+    let mut out: Vec<(String, Option<String>, usize)> = Vec::new();
+    for (name, icon) in past.iter().filter_map(|p| p.agent.clone()) {
+        match out.iter_mut().find(|m| m.0 == name) {
+            Some(m) => m.2 += 1,
+            None => out.push((name, icon, 1)),
+        }
+    }
+    out.sort_by_key(|m| std::cmp::Reverse(m.2));
+    out.truncate(3);
+    out
+}
+
 /// What was looked up about the players so far.
 #[derive(Clone, Debug, Default)]
 pub struct Known {
@@ -502,14 +624,34 @@ pub struct Known {
     pub no_name: HashSet<String>,
     pub ranks: HashMap<String, Ranks>,
     pub parties: HashMap<String, String>,
+    /// Everyone's newest match ids; empty: Riot has none, or didn't say.
+    pub history: HashMap<String, Vec<String>>,
+    /// `None`: Riot no longer has it.
+    pub matches: HashMap<String, Option<Arc<Match>>>,
+}
+
+impl Known {
+    fn fill(&self, r: &mut Row, names: &Names) {
+        r.name = self.names.get(&r.puuid).cloned();
+        r.no_name = self.no_name.contains(&r.puuid);
+        r.ranks = self.ranks.get(&r.puuid).cloned().unwrap_or_default();
+        let ids = self.history.get(&r.puuid);
+        r.past = ids.into_iter().flatten().filter_map(|i| self.matches.get(i)?.as_ref()?.of(&r.puuid, names)).collect();
+        r.past_done = ids.is_some_and(|l| l.iter().all(|i| self.matches.contains_key(i)));
+    }
+
+    /// You, in the menus.
+    pub fn me(&self, me: &str, names: &Names) -> Row {
+        let mut r = Row { puuid: me.into(), is_me: true, ..Default::default() };
+        self.fill(&mut r, names);
+        r
+    }
 }
 
 pub fn view(raw: &Raw, me: &str, names: &Names, known: &Known) -> Live {
     let row = |p: &Value, i: usize, team: &str, tier: &Value, picking: bool| {
         let id = text(&p["Subject"]).to_owned();
-        Row {
-            name: known.names.get(&id).cloned(),
-            no_name: known.no_name.contains(&id),
+        let mut r = Row {
             number: i + 1,
             is_me: id == me,
             team: team.into(),
@@ -517,10 +659,11 @@ pub fn view(raw: &Raw, me: &str, names: &Names, known: &Known) -> Live {
             picking: picking.then(|| text(&p["CharacterSelectionState"]).to_owned()),
             tier: names.rank(whole(tier)),
             level: number(&p["PlayerIdentity"]["AccountLevel"]).map(|n| n as i64).filter(|n| *n > 0),
-            ranks: known.ranks.get(&id).cloned().unwrap_or_default(),
-            party: None,
             puuid: id,
-        }
+            ..Default::default()
+        };
+        known.fill(&mut r, names);
+        r
     };
     if let Some(j) = &raw.pregame {
         let ally = ally_team(j, me);
@@ -642,6 +785,25 @@ mod tests {
         assert_eq!((g.map.unwrap().name.as_str(), g.ffa, g.mine.len(), g.theirs.len(), g.queue.as_str()), ("Newer", false, 3, 2, "—"));
         assert_eq!(g.mine.iter().map(|r| r.party).collect::<Vec<_>>(), [Some((0, 2)), None, Some((0, 2))]);
         assert_eq!((g.theirs[0].party, raw.players("me")[0].as_str(), raw.players("me").len()), (Some((0, 2)), "me", 5));
+    }
+
+    #[test]
+    fn matches_become_lines_form_and_mains() {
+        let j = |a: i64, b: i64, won: bool, rounds: i64| json!({ "matchInfo": { "mapId": "/Game/Maps/Bonsai/Bonsai", "queueID": "competitive" },
+            "teams": [{ "teamId": "Red", "won": won, "roundsWon": a }, { "teamId": "Blue", "won": b > a, "roundsWon": b }],
+            "players": [{ "subject": "me", "teamId": "Red", "characterId": "JETT", "stats": { "score": 4000, "roundsPlayed": rounds, "kills": 20, "deaths": 10, "assists": 3 } }] });
+        let known = Known {
+            history: [("me".to_owned(), ["w", "gone", "l", "d"].map(str::to_owned).to_vec())].into(),
+            matches: [("w", Some(j(13, 7, true, 20))), ("gone", None), ("l", Some(j(2, 13, false, 15))), ("d", Some(j(12, 12, false, 24)))].into_iter().map(|(k, v)| (k.to_owned(), v.map(|v| Arc::new(Match::trim(&v))))).collect(),
+            ..Default::default()
+        };
+        let me = known.me("me", &names());
+        assert_eq!(me.past.iter().map(|p| p.result).collect::<Vec<_>>(), [Outcome::Won, Outcome::Lost, Outcome::Draw]);
+        assert_eq!((me.past_done, me.past[0].score.as_str(), me.past[0].acs, me.past[0].map.as_str(), me.past[0].kda), (true, "13-7", Some(200), "Split", [20, 10, 3]));
+        assert_eq!((form(&me.past), mains(&me.past)), ((1, 1, 2.0, 211), vec![("Jett".into(), Some("j.png".into()), 3)]));
+        assert!(!Known::default().me("me", &names()).past_done);
+        let h = json!({ "History": [{ "MatchID": "old", "GameStartTime": 1 }, { "MatchID": "new", "GameStartTime": 9 }, { "MatchID": "new", "GameStartTime": 9 }] });
+        assert_eq!(newest(&h, 5), ["new", "old"]);
     }
 
     #[test]

@@ -2,12 +2,13 @@
 //! everyone's rank and name as soon as Riot gives the roster. Reads only: nothing here picks, locks or presses anything.
 
 use crate::riot::{RiotError, Session};
+use crate::saved::SavedViews;
 use crate::time::Time;
 use base64::Engine;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
-use sv_shared::live::{Known, Live, Names, Phase, Ranks, Raw, party_of, view};
+use sv_shared::live::{Known, Live, Match, Names, Phase, Ranks, Raw, Row, newest, party_of, view};
 use tokio::sync::Semaphore;
 
 const RANK_FRESH: i64 = 10 * 60_000;
@@ -26,7 +27,10 @@ struct State {
     /// Nobody's rank and name is asked for again before this.
     rank_after: HashMap<String, i64>,
     name_after: HashMap<String, (i64, u32)>,
+    history_after: HashMap<String, i64>,
     asking: HashSet<String>,
+    /// Matches on their way.
+    reading: HashSet<String>,
     party: Option<String>,
     presence_at: i64,
     paused_until: i64,
@@ -39,13 +43,16 @@ pub struct LiveService {
     state: Mutex<State>,
     /// Rank reads at once.
     slots: Semaphore,
+    /// Match reads at once: large, and less urgent than ranks.
+    matches: Semaphore,
+    saved: SavedViews,
     changed: Box<dyn Fn() + Send + Sync>,
 }
 
 impl LiveService {
     /// `changed`: a rank or name arrived between two looks.
-    pub fn new(session: Arc<Session>, time: Arc<dyn Time>, changed: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Self { session, time, names: Mutex::default(), state: Mutex::default(), slots: Semaphore::new(4), changed: Box::new(changed) })
+    pub fn new(session: Arc<Session>, time: Arc<dyn Time>, saved: SavedViews, changed: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self { session, time, names: Mutex::default(), state: Mutex::default(), slots: Semaphore::new(4), matches: Semaphore::new(2), saved, changed: Box::new(changed) })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -68,12 +75,12 @@ impl LiveService {
         }
     }
 
-    /// Your own Riot ID, once Riot has said it.
-    pub fn my_name(&self) -> Option<String> {
+    /// What is known about you.
+    pub fn me(&self) -> Option<Row> {
         let me = self.session.snapshot().puuid?;
+        let names = self.names.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let s = self.state();
-        let (name, tag) = s.known.names.get(&me).filter(|_| s.generation == self.session.generation())?;
-        Some(if tag.is_empty() { name.clone() } else { format!("{name}#{tag}") })
+        (s.generation == self.session.generation()).then(|| s.known.me(&me, &names))
     }
 
     /// One look at the game. Whoever is new in it gets looked up beside this.
@@ -123,6 +130,7 @@ impl LiveService {
                 if before == Phase::InGame {
                     // Your match just ended: your rank may have changed.
                     s.rank_after.remove(&me);
+                    s.history_after.remove(&me);
                 }
             }
             if !in_match {
@@ -177,25 +185,32 @@ impl LiveService {
 
     fn look_up(self: &Arc<Self>, me: &str, players: Vec<String>) {
         let now = self.time.wall_ms();
-        let (ranks, names) = {
+        let (ranks, names, histories) = {
             let mut s = self.state();
             if now < s.paused_until {
                 return;
             }
             let ranks: Vec<String> = players.iter().filter(|p| s.rank_after.get(*p).is_none_or(|t| now >= *t) && !s.asking.contains(*p)).cloned().collect();
             s.asking.extend(ranks.iter().cloned());
-            let names: Vec<String> = players.into_iter().filter(|p| !s.known.names.contains_key(p) && s.name_after.get(p).is_none_or(|a| now >= a.0)).collect();
+            let names: Vec<String> = players.iter().filter(|p| !s.known.names.contains_key(*p) && s.name_after.get(*p).is_none_or(|a| now >= a.0)).cloned().collect();
             for n in &names {
                 // Not asked twice while the answer is on its way.
                 s.name_after.entry(n.clone()).or_default().0 = now + RANK_RETRY;
             }
-            (ranks, names)
+            let histories: Vec<String> = players.iter().filter(|p| s.history_after.get(*p).is_none_or(|t| now >= *t)).cloned().collect();
+            for p in &histories {
+                s.history_after.insert(p.clone(), now + RANK_FRESH);
+            }
+            (ranks, names, histories)
         };
         if !names.is_empty() {
             tokio::spawn(self.clone().read_names(me.to_owned(), names));
         }
         for p in ranks {
             tokio::spawn(self.clone().read_rank(me.to_owned(), p));
+        }
+        for p in histories {
+            tokio::spawn(self.clone().read_history(me.to_owned(), p));
         }
     }
 
@@ -232,6 +247,92 @@ impl LiveService {
             }
         }
         (self.changed)();
+    }
+
+    /// The five newest matches of one player, newest first. Whoever shares a match shares its answer.
+    async fn read_history(self: Arc<Self>, me: String, who: String) {
+        let generation = self.session.generation();
+        let got = {
+            let _slot = self.slots.acquire().await;
+            self.session.history(&me, &who).await
+        };
+        let now = self.time.wall_ms();
+        let ids = match got {
+            Ok(j) => newest(&j, 5),
+            Err(e) => {
+                self.trouble(&e, &who, generation);
+                return;
+            }
+        };
+        {
+            let mut s = self.state();
+            if s.generation != generation || generation != self.session.generation() {
+                return;
+            }
+            s.known.history.insert(who.clone(), ids.clone());
+            if s.known.matches.len() > 300 {
+                let used: HashSet<String> = s.known.history.values().flatten().cloned().collect();
+                s.known.matches.retain(|id, _| used.contains(id));
+            }
+        }
+        (self.changed)();
+        for id in ids.clone() {
+            let mine = {
+                let mut s = self.state();
+                s.generation == generation && self.time.wall_ms() >= s.paused_until && !s.known.matches.contains_key(&id) && s.reading.insert(id.clone())
+            };
+            if !mine {
+                continue;
+            }
+            let got = self.read_match(&me, &id).await;
+            let mut s = self.state();
+            if s.generation != generation || generation != self.session.generation() {
+                return;
+            }
+            s.reading.remove(&id);
+            match got {
+                Ok(m) => _ = s.known.matches.insert(id, m.map(Arc::new)),
+                Err(e) => {
+                    drop(s);
+                    return self.trouble(&e, &who, generation);
+                }
+            }
+            drop(s);
+            (self.changed)();
+        }
+        // Skipped during a pause, or read for another player who shared it: looked at again soon.
+        let mut s = self.state();
+        if s.generation == generation && ids.iter().any(|i| !s.known.matches.contains_key(i)) {
+            s.history_after.insert(who, self.time.wall_ms() + PAUSE);
+        }
+    }
+
+    /// A match never changes once it is over: from disk when it was read before.
+    async fn read_match(self: &Arc<Self>, me: &str, id: &str) -> Result<Option<Match>, RiotError> {
+        let (s, key) = (self.clone(), id.to_owned());
+        if let Ok(Some(m)) = tokio::task::spawn_blocking(move || s.saved.get::<Match>("Matches", &key)).await {
+            return Ok(Some(m));
+        }
+        let _slot = self.matches.acquire().await;
+        let Some(j) = self.session.match_details(me, id).await? else { return Ok(None) };
+        let m = Match::trim(&j);
+        drop(j);
+        let (s, key, copy) = (self.clone(), id.to_owned(), m.clone());
+        tokio::task::spawn_blocking(move || s.saved.keep("Matches", &key, &copy));
+        Ok(Some(m))
+    }
+
+    /// Asked again in half a minute, as long as the player is still around.
+    fn trouble(&self, e: &RiotError, who: &str, generation: u64) {
+        let now = self.time.wall_ms();
+        log::warn!("live: matches not read: {e}");
+        let mut s = self.state();
+        if s.generation == generation {
+            if *e == RiotError::Http(429) {
+                s.paused_until = s.paused_until.max(now + PAUSE);
+            }
+            s.history_after.insert(who.into(), now + PAUSE);
+        }
     }
 
     async fn read_names(self: Arc<Self>, me: String, who: Vec<String>) {

@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::Duration;
 use sv_shared::format::clock;
-use sv_shared::live::{AgentSelect, Game, Live, MapInfo, Queue, Rank, Ranks, Row, StartSide};
+use sv_shared::live::{AgentSelect, Game, Live, MapInfo, Outcome, Past, Queue, Rank, Ranks, Row, StartSide, form, mains};
 
 const ATTACK: Rgba = Rgba { r: 1.0, g: 0.42, b: 0.38, a: 1.0 };
 const PARTIES: [u32; 5] = [0xf5c451, 0x5ab0ff, 0xc38cff, 0x5fd39a, 0xff8a5c];
@@ -117,9 +117,67 @@ impl LiveScreen {
                             .when(r.is_me, |d| d.child(badge("You".into(), INK, white(0.15))))
                             .children(party.map(|(c, t)| badge(t, c, alpha(c, 0.12)))),
                     )
-                    .child(div().mt(px(1.0)).flex().t_xs().text_color(MUTED).child(div().text_color(color).child(doing)).child(agent).children(r.level.map(|l| div().text_color(FAINT).child(format!(" · Lv {l}"))))),
+                    .child(div().mt(px(1.0)).flex().t_xs().text_color(MUTED).child(div().text_color(color).child(doing)).child(agent).children(r.level.map(|l| div().text_color(FAINT).child(format!(" · Lv {l}")))).children(self.mains(r, id("mains"), window, cx))),
             )
             .child(self.ranks(r, id("rank"), window, cx))
+            .child(Self::pips(r, &id("pip")))
+    }
+
+    fn mains(&self, r: &Row, id: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let m = mains(&r.past);
+        let text = m.iter().map(|(n, _, g)| format!("{n} {g}/{}", r.past.len())).collect::<Vec<_>>().join(" · ");
+        let faces: Vec<_> = m.into_iter().filter_map(|m| m.1).map(|i| div().relative().size(px(16.0)).rounded(px(5.0)).bg(white(0.05)).children(art(&[i], 16.0, 16.0, Look::Cover, 5.0, 1.0, 0.0, window, cx))).collect();
+        (!faces.is_empty()).then(|| div().id(id).ml(px(8.0)).flex().flex_none().gap(px(4.0)).children(faces).tooltip(tooltip(format!("Recent mains: {text}"))))
+    }
+
+    /// The last five results, newest first.
+    fn pips(r: &Row, id: &str) -> Div {
+        div().flex().flex_none().w(px(70.0)).gap(px(4.0)).children((0..5).map(|i| {
+            let key = SharedString::from(format!("{id}-{i}"));
+            let pip = div().id(key.clone()).w(px(10.0)).h(px(20.0)).rounded_full();
+            match r.past.get(i) {
+                Some(p) => {
+                    let acs = p.acs.map(|a| format!(" · {a} ACS")).unwrap_or_default();
+                    let agent = p.agent.as_ref().map_or("—", |a| a.0.as_str());
+                    pip.bg(outcome(p.result)).tooltip(tooltip(format!("{} · {} · {}\n{agent} · {} / {} / {}{acs}", p.map, p.queue, p.score, p.kda[0], p.kda[1], p.kda[2])))
+                }
+                None if !r.past_done => pip.child(skeleton(key, 5.0)),
+                None => pip.border_1().border_color(white(0.12)),
+            }
+        }))
+    }
+
+    fn last_five(&self, r: &Row, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let (won, lost, kd, acs) = form(&r.past);
+        let line = |p: &Past, window: &mut Window, cx: &mut Context<Self>| {
+            let face = p.agent.as_ref().and_then(|a| a.1.clone()).and_then(|i| art(&[i], 40.0, 40.0, Look::Cover, 12.0, 1.0, 0.0, window, cx));
+            let c = outcome(p.result);
+            div()
+                .flex()
+                .items_center()
+                .gap(px(14.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .child(div().w(px(6.0)).h(px(32.0)).rounded_full().bg(c))
+                .child(div().relative().size(px(40.0)).flex_none().rounded(px(12.0)).bg(white(0.05)).children(face))
+                .child(div().flex_1().min_w_0().child(div().t_base().semibold().text_color(INK).child(p.map.clone())).child(div().t_xs().text_color(MUTED).child(format!("{} · {}", p.agent.as_ref().map_or("—", |a| a.0.as_str()), p.queue))))
+                .child(div().w(px(76.0)).text_right().t_sm().tabular().text_color(INK).child(p.kda.map(|n| n.to_string()).join("/")))
+                .child(div().w(px(64.0)).text_right().t_sm().tabular().text_color(MUTED).child(p.acs.map_or("–".into(), |a| format!("{a} ACS"))))
+                .child(div().w(px(52.0)).text_right().t_num(15.0).text_color(if matches!(p.result, Outcome::Won | Outcome::Lost) { c } else { MUTED }).child(p.score.clone()))
+        };
+        let lines: Vec<_> = r.past.iter().map(|p| line(p, window, cx)).collect();
+        let part = |t: String, c: Rgba| div().text_color(c).child(t);
+        panel()
+            .flex_1()
+            .min_w_0()
+            .px(px(12.0))
+            .pb(px(12.0))
+            .child(div().flex().items_center().justify_between().px(px(12.0)).pt(px(20.0)).pb(px(8.0)).child(div().t_head(16.0).text_color(INK).child("Last five matches")).when(!lines.is_empty(), |d| {
+                d.child(div().flex().gap(px(4.0)).t_sm().tabular().child(part(format!("{won}W"), WIN)).child(part(format!("{lost}L"), LOSS)).child(part("· K/D".into(), MUTED)).child(part(format!("{kd:.2}"), INK)).child(part("· ACS".into(), MUTED)).child(part(acs.to_string(), INK)))
+            }))
+            .when(lines.is_empty() && r.past_done, |d| d.child(div().px(px(12.0)).py(px(12.0)).t_sm().text_color(MUTED).child("No recent matches.")))
+            .when(!r.past_done, |d| d.children((lines.len()..5).map(|i| div().mx(px(12.0)).my(px(10.0)).h(px(40.0)).child(skeleton(("past", i), 12.0)))))
+            .children(lines)
     }
 
     fn ranks(&self, r: &Row, id: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -150,7 +208,7 @@ impl LiveScreen {
             .min_w_0()
             .pb(px(8.0))
             .child(div().flex().items_center().gap(px(10.0)).px(px(20.0)).pt(px(20.0)).pb(px(8.0)).child(dot(10.0, if enemy { ATTACK } else { DEF })).child(div().t_head(16.0).text_color(INK).child(title)))
-            .child(div().flex().px(px(18.0)).py(px(6.0)).gap(px(12.0)).t_xs().text_color(FAINT).child(div().flex_1().child("Player")).child(div().w(px(60.0)).child("Rank")))
+            .child(div().flex().px(px(18.0)).py(px(6.0)).gap(px(12.0)).t_xs().text_color(FAINT).child(div().flex_1().child("Player")).child(div().w(px(60.0)).child("Rank")).child(div().w(px(70.0)).child("Last 5")))
             .children(lines)
             .when(rows.is_empty(), |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No players reported.")))
     }
@@ -277,9 +335,11 @@ impl LiveScreen {
             .child(div().flex().flex_col().items_end().child(div().t_num(40.0).text_color(INK).child(secs.map_or("--".into(), clock))).child(div().t_xs().text_color(MUTED).child("in queue")))
     }
 
-    fn menus(&self, q: Option<&Queue>, side: f32, now: i64, window: &Window, cx: &App) -> Div {
+    fn menus(&self, q: Option<&Queue>, side: f32, now: i64, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let m = self.model.read(cx);
-        let name = m.my_name.clone().or_else(|| m.account_name()).unwrap_or("Live".into());
+        let name = m.me.as_ref().and_then(|r| r.name.clone()).map(|(n, t)| if t.is_empty() { n } else { format!("{n}#{t}") }).or_else(|| m.account_name()).unwrap_or("Live".into());
+        let me = m.me.as_deref().cloned().unwrap_or_default();
+        let past = self.last_five(&me, window, cx);
         div()
             .max_w(px(1180.0))
             .mx_auto()
@@ -297,12 +357,14 @@ impl LiveScreen {
             )
             .children(q.map(|q| Self::queue(q, now)))
             .child(
-                panel()
+                div().flex().items_start().gap(px(20.0)).child(past).child(panel()
+                    .w(px(300.0))
+                    .flex_none()
                     .p(px(24.0))
                     .child(div().t_head(16.0).text_color(INK).child("Starting side"))
                     .child(div().mt(px(8.0)).t_sm().text_color(INK).child("Red attacks first, Blue defends first."))
                     .child(div().mt(px(2.0)).t_sm().text_color(MUTED).child("Agent select shows your side here."))
-                    .child(div().mt(px(12.0)).t_xs().text_color(FAINT).child("Checked on competitive matches; other spike queues are assumed to match.")),
+                    .child(div().mt(px(12.0)).t_xs().text_color(FAINT).child("Checked on competitive matches; other spike queues are assumed to match."))),
             )
     }
 
@@ -323,6 +385,15 @@ impl LiveScreen {
             .child(div().mt(px(32.0)).t_title(30.0).text_color(INK).child("Waiting for Valorant"))
             .child(div().mt(px(10.0)).max_w(px(384.0)).t_base().text_color(MUTED).child(message))
             .child(div().mt(px(6.0)).t_sm().text_color(FAINT).child("Checking every few seconds. Start the game and this page fills in by itself."))
+    }
+}
+
+fn outcome(o: Outcome) -> Rgba {
+    match o {
+        Outcome::Won => WIN,
+        Outcome::Lost => LOSS,
+        Outcome::Draw => MUTED,
+        Outcome::None => alpha(FAINT, 0.6),
     }
 }
 
@@ -351,7 +422,7 @@ impl Render for LiveScreen {
             Live::AgentSelect(v) => self.agent_select(v, side, now, window, cx),
             Live::InGame(v) => self.in_game(v, side, window, cx),
         };
-        let page = div().pb(px(40.0)).child(body).child(div().px(px(side)).pt(px(16.0)).t_xs().text_color(FAINT).child("Not built yet: SV Score, last five matches, most-played agents and opening a player."));
+        let page = div().pb(px(40.0)).child(body).child(div().px(px(side)).pt(px(16.0)).t_xs().text_color(FAINT).child("Not built yet: SV Score and opening a player."));
         let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
         div()
             .relative()

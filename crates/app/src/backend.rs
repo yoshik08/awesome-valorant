@@ -30,7 +30,7 @@ use sv_shared::cache::{Area, budget, cache_settings};
 use sv_shared::catalog_build::shared_name_prefix;
 use sv_shared::collection::{OwnedSets, parse_owned_items};
 use sv_shared::connection::{AuthUrls, TokenSource};
-use sv_shared::live::{Live, Names};
+use sv_shared::live::{Live, Names, Row};
 use sv_shared::plain_error::{riot_status_text, store_error_text};
 use sv_shared::pricing::{ObservedPrice, OfferPrices, PriceList, PriceMap, build_price_map, record_prices};
 use sv_shared::types::{AccountInfo, Catalog, CatalogStatus, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
@@ -65,8 +65,8 @@ pub enum Event {
     /// The account last on screen, while nobody is signed in yet.
     Last(Option<LastAccount>),
     Catalog(Arc<Catalog>, Arc<HashMap<String, usize>>),
-    /// The game now, and your own Riot ID.
-    Live(Box<Live>, Option<String>),
+    /// The game now, and what is known about you.
+    Live(Box<Live>, Option<Box<Row>>),
     Accounts,
     Val,
     Toast(Level, SharedString),
@@ -269,7 +269,7 @@ impl Backend {
         );
         let live_changed = Arc::new(tokio::sync::Notify::new());
         let poke = live_changed.clone();
-        let live = LiveService::new(session.clone(), time.clone(), move || poke.notify_one());
+        let live = LiveService::new(session.clone(), time.clone(), SavedViews::new(d, index.clone()), move || poke.notify_one());
         accounts.start();
         sync.start();
         drop(_in);
@@ -350,12 +350,12 @@ impl Backend {
                         wait
                     }
                 };
-                b.say(Event::Live(Box::new(b.live.view()), b.live.my_name()));
+                b.say(Event::Live(Box::new(b.live.view()), b.live.me().map(Box::new)));
                 let until = tokio::time::Instant::now() + Duration::from_millis(next);
                 // Names and ranks arrive in bursts: one redraw for each burst.
                 while tokio::time::timeout_at(until, changed.notified()).await.is_ok() {
                     tokio::time::sleep(Duration::from_millis(80)).await;
-                    b.say(Event::Live(Box::new(b.live.view()), b.live.my_name()));
+                    b.say(Event::Live(Box::new(b.live.view()), b.live.me().map(Box::new)));
                 }
             }
         });
@@ -730,7 +730,7 @@ pub struct Model {
     pub owned_error: Option<SharedString>,
     pub shop: ShopView,
     pub live: Arc<Live>,
-    pub my_name: Option<String>,
+    pub me: Option<Box<Row>>,
     /// Whose saved store and collection are shown while nobody is signed in.
     last: Option<LastAccount>,
     pub session: Option<SessionState>,
@@ -784,7 +784,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             owned_error: None,
             shop: ShopView::default(),
             live: Arc::default(),
-            my_name: None,
+            me: None,
             last: None,
             session: None,
             trouble: None,
@@ -858,12 +858,12 @@ impl Model {
                 self.skin_at = at;
                 self.price();
             }
-            Event::Live(l, name) => {
-                if *self.live == *l && self.my_name == name {
+            Event::Live(l, me) => {
+                if *self.live == *l && self.me == me {
                     return;
                 }
                 self.live = Arc::new(*l);
-                self.my_name = name;
+                self.me = me;
             }
             Event::Accounts => self.accounts = self.backend.accounts.list(),
             Event::Val => self.val = self.backend.val.status(),

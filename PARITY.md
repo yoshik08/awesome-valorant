@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-After the cache, tray and first Live slices (2026-12-29): **5 matches, 139 built, 650 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+After the cache, tray and first Live slices (2026-12-29): **5 matches, 140 built, 649 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -336,7 +336,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Live-3 | 33 | control | Segmented: | missing | |
 | Live-4 | 92 | heading | Waiting for Valorant | built | mock: side by side |
 | Live-5 | 151 | heading | Live | built | mock: shows your Riot ID |
-| Live-6 | 160 | heading | Last five matches | missing | |
+| Live-6 | 160 | heading | Last five matches | built | mock: screenshot |
 | Live-7 | 202 | heading | Starting side | built | mock: screenshot |
 | Live-8 | 297 | heading | Enemy ranks | missing | |
 | Live-9 | 306 | control | Open full profile | missing | |
@@ -347,8 +347,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Live-14 | 418 | part | TeamColumn: Your team · …/… locked | Android only | |
 | Live-15 | 433 | part | TeamColumn: Enemy team · …/… locked | Android only | |
 | Live-16 | 583 | part | TeamColumn: Players · … | built | mock: not seen yet, unit test only |
-| Live-17 | 586 | part | TeamColumn: Your team | built | mock: side by side with 22; no SV or last five yet |
-| Live-18 | 587 | part | TeamColumn: Enemy team | built | mock: side by side with 22; no SV or last five yet |
+| Live-17 | 586 | part | TeamColumn: Your team | built | mock: side by side with 22; no SV yet |
+| Live-18 | 587 | part | TeamColumn: Enemy team | built | mock: side by side with 22; no SV yet |
 
 ### screens/Loadout
 
