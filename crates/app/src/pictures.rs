@@ -232,7 +232,6 @@ pub fn screen_drawn(cx: &mut App) {
 }
 
 /// Everything goes: the window went to the tray. Only the checks do that so far.
-#[cfg(feature = "shots")]
 pub fn clear(cx: &mut App) {
     let p = cx.global_mut::<Pictures>();
     p.bytes = 0;

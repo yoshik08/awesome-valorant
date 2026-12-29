@@ -537,6 +537,7 @@ impl Settings {
             })
             .into_any_element()
         };
+        let tray = switch("closeToTray", true, "Close to tray", "Closing the window keeps Awesome Valorant running in the tray.", cx);
         let videos = [
             switch("soundOn", true, "Play with sound", "Skin videos in the detail view start with their weapon audio.", cx),
             switch("hoverPreviews", true, "Hover previews", "Point at a skin to play its highest level, muted. While Valorant runs this works only with Awesome Valorant in front.", cx),
@@ -544,12 +545,12 @@ impl Settings {
             switch("dataSaver", false, "Data saver", "No hover previews, videos wait for you to press play, and nothing is saved in the background.", cx),
         ];
         let videos = div().child(heading("Skin videos")).child(rows(videos)).child(foot("Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time."));
-        let wait = foot("Not built yet: launch at startup, close to tray, Windows notifications, updates, and refreshing the saved data by hand.");
+        let wait = foot("Not built yet: launch at startup, Windows notifications, updates, and refreshing the saved data by hand.");
         div()
             .flex()
             .items_start()
             .gap(px(32.0))
-            .child(div().flex_1().min_w_0().child(cache))
+            .child(div().flex_1().min_w_0().child(div().mb(px(36.0)).child(heading("App")).child(rows([tray]))).child(cache))
             .child(div().flex_1().min_w_0().child(videos).child(wait))
     }
 

@@ -136,6 +136,40 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                     continue;
                 }
                 last = Instant::now();
+                // The real way round: close, wait, ask for the window again as the tray icon does.
+                if verb == "round-trip" {
+                    _ = cx.update(|w, cx| {
+                        w.remove_window();
+                        cx.spawn(async move |cx| {
+                            for n in 1..=3 {
+                                cx.background_executor().timer(Duration::from_millis(5000)).await;
+                                let (c, t) = (cpu(), Instant::now());
+                                cx.background_executor().timer(Duration::from_secs(5)).await;
+                                say(format!("tray {n}: {} windows, {:.0} MB private, {:.2} % of one core", cx.update(|cx| cx.windows().len()), memory().0, (cpu() - c) / t.elapsed().as_secs_f64() * 100.0));
+                                cx.update(crate::show);
+                                cx.background_executor().timer(Duration::from_millis(2500)).await;
+                                cx.update(|cx| {
+                                    let v = cx.default_global::<crate::Main>().shell.clone().and_then(|s| s.upgrade()).map(|s| format!("{:?}", s.read(cx).view));
+                                    say(format!("back {n}: {} windows on {v:?}, {:.0} MB private", cx.windows().len(), memory().0));
+                                    if let Some(w) = cx.default_global::<crate::Main>().window {
+                                        _ = w.update(cx, |_, w, cx| {
+                                            if let Ok(i) = w.render_to_image() {
+                                                _ = i.save(std::path::Path::new(&std::env::var("AV_SHOTS").unwrap_or_default()).join(format!("back-{n}.png")));
+                                            }
+                                            if n < 3 {
+                                                w.remove_window();
+                                            }
+                                            _ = cx;
+                                        });
+                                    }
+                                });
+                            }
+                            cx.update(|cx| cx.quit());
+                        })
+                        .detach();
+                    });
+                    return;
+                }
                 // What stays when the window goes to the tray.
                 if verb == "tray" {
                     _ = cx.update(|w, cx| {

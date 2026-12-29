@@ -2,6 +2,14 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+## 2026-12-29, evening: tray, close to tray, one copy
+
+Built, tested on the mock off-screen: closing the window keeps the app in the tray at **21 MB private and 0.00 % of a core** (three trips there and back; 109 to 114 MB with the window, same screen as before). A second copy on the same data asks the first to show itself and leaves. Switch in Settings › General. 157 tests pass, lint is clean.
+
+**Not seen by anyone yet:** the real icon beside the clock, its menu (Show, Quit) and a click on it; checks run without an icon. Not built: the menu's overlay switch (the overlay doesn't work by itself yet), connection text in the tooltip, starting hidden at login. A window opened from the tray keeps its screen, not its scroll position or filters.
+
+Next: request limiter and live loop with the Live screen, then history, store sync, archive, vault.
+
 ## 2026-12-29, later: phase 2 started, the cache is in
 
 The owner said go ("copy the whole cache over, start with saved clips, slowly go over and complete the port"). Still **mock only**: nothing has touched the real account.
@@ -18,9 +26,6 @@ The owner said go ("copy the whole cache over, start with saved clips, slowly go
 155 tests pass (one more needs `node tools/record-catalog.mjs` first), lint is clean.
 
 Not done in this slice: "Refresh now" (it refreshes profile, missions and loadout, which don't exist here yet), saved Career, match and player data (come with their screens), the wait for the Riot Client's account is tested only on the mock.
-
-### Next
-Tray, single instance and close-to-tray, then request limiter, live loop, history, store sync, archive, vault; each with its screen.
 
 ## 2026-12-29: phases 0 and 1 done, gate 1
 

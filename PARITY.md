@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-After the cache slice (2026-12-29): **5 matches, 126 built, 663 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+After the cache and tray slices (2026-12-29): **5 matches, 128 built, 661 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -624,7 +624,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-28 | 340 | control | Toggle: Hold Tab for ranks · While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. SexyVal only checks whether Tab is held while Valoran | missing | |
 | Settings-29 | 362 | part | Group: App | missing | |
 | Settings-30 | 365 | control | Toggle: Launch at startup · Start SexyVal when you sign in to Windows (installed build only). | missing | |
-| Settings-31 | 366 | control | Toggle: Close to tray · Closing the window keeps SexyVal running in the tray. | missing | |
+| Settings-31 | 366 | control | Toggle: Close to tray · Closing the window keeps SexyVal running in the tray. | built | mock, off-screen, three round trips |
 | Settings-32 | 372 | control | Toggle: Live watch · Get the map and starting side (ATK or DEF) for Competitive matches even with the app closed. A quiet notification stays visible while watching. Live  | Android only | |
 | Settings-33 | 378 | control | Toggle: Data saver · No skin videos and nothing loaded ahead of time. Animations are kept to a minimum. | Android only | |
 | Settings-34 | 381 | control | Toggle: Windows notifications · A skin on your watchlist shows up in your store, or a session expires. | missing | |
@@ -955,7 +955,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | --- | --- | --- |
 | setting settingsVersion | missing |  |
 | setting launchAtStartup | missing |  |
-| setting closeToTray | missing |  |
+| setting closeToTray | built | mock, off-screen, three round trips |
 | setting pollMs | missing |  |
 | setting historyQueue | missing |  |
 | setting notifications | missing |  |

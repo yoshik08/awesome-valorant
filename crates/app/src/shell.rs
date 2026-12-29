@@ -126,6 +126,8 @@ impl Shell {
     }
 
     pub fn go(&mut self, v: View, cx: &mut Context<Self>) {
+        // Where a window opened from the tray starts.
+        cx.default_global::<crate::Main>().view = Some(v);
         crate::preview::block(false, cx);
         self.sheet = None;
         if self.view != v {

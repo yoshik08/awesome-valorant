@@ -17,8 +17,10 @@ mod sign_in;
 mod store;
 mod theme;
 mod tile;
+mod tray;
 mod ui;
 
+use futures::StreamExt;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -69,38 +71,128 @@ fn park(h: HWND, width: i32, height: i32) {
     });
 }
 
+/// The open window, and where it was when it was last closed.
+#[derive(Default)]
+struct Main {
+    window: Option<AnyWindowHandle>,
+    shell: Option<WeakEntity<shell::Shell>>,
+    view: Option<shell::View>,
+    /// Being opened, or getting ready for the tray. Dropping it stops that.
+    job: Option<Task<()>>,
+    headless: bool,
+}
+impl Global for Main {}
+
+/// Brings the window to the front, or makes a new one: in the tray there is none.
+fn show(cx: &mut App) {
+    let m = cx.default_global::<Main>();
+    if let Some(w) = m.window {
+        if !is_off_screen() {
+            _ = w.update(cx, |_, w, _| w.activate_window());
+        }
+        return;
+    }
+    let headless = std::mem::take(&mut m.headless);
+    let job = cx.spawn(async move |cx| {
+        if headless
+            && let Err(e) = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(GraphicalEnvironment::detect()))).await
+        {
+            log::error!("graphics didn’t come back: {e}");
+        }
+        cx.update(open);
+    });
+    cx.default_global::<Main>().job = Some(job);
+}
+
+/// The window is gone. With "Close to tray" the app stays, without its pictures and graphics session.
+fn closed(cx: &mut App) {
+    let m = cx.default_global::<Main>();
+    m.window = None;
+    m.shell = None;
+    if !backend::AppModel::global(cx).0.read(cx).backend.settings.bool("closeToTray", true) {
+        return cx.quit();
+    }
+    let job = cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+        let quiet = cx.update(|cx| {
+            pictures::clear(cx);
+            sv_media::release_device();
+            cx.default_global::<Main>().headless = true;
+            cx.request_windowing(WindowingRequest::Headless)
+        });
+        if let Err(e) = quiet.await {
+            log::warn!("the graphics session stays: {e}");
+        }
+    });
+    cx.default_global::<Main>().job = Some(job);
+}
+
 fn main() {
     _ = log::set_logger(&Log).map(|()| log::set_max_level(log::LevelFilter::Info));
     let config = backend::Config::from_env();
+    let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen()) else { return };
     sign_in::sweep(&config.data);
     application().with_assets(assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         assets::load_fonts(cx);
-        cx.set_quit_mode(QuitMode::LastWindowClosed);
-        let model = backend::init(config, cx);
-        let off = is_off_screen();
-        let size = std::env::var("AV_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(size(px(w.parse().ok()?), px(h.parse().ok()?))))).unwrap_or(size(px(1280.0), px(800.0)));
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
-            window_min_size: Some(gpui_kit::size(px(1100.0), px(680.0))),
-            titlebar: Some(TitlebarOptions { title: Some("Awesome Valorant".into()), appears_transparent: true, traffic_light_position: None }),
-            app_id: Some(APP_ID.into()),
-            focus: !off,
-            show: !off,
-            // GPUI draws a window that isn't active at 30 frames a second. Checks measure what an active one does.
-            inactive_frame_interval: if off { None } else { WindowOptions::default().inactive_frame_interval },
-            ..Default::default()
-        };
-        gpui_kit::open_window(options, cx, move |window, cx| {
-            if let Some(h) = native(window).filter(|_| off) {
-                park(h, size.width.as_f32() as i32, size.height.as_f32() as i32);
-            }
-            let shell = cx.new(|cx| shell::Shell::new(model, window, cx));
-            #[cfg(feature = "shots")]
-            shots::run(shell.clone(), window, cx);
-            shell
+        cx.set_quit_mode(QuitMode::Explicit);
+        backend::init(config, cx);
+        cx.on_app_quit(move |_| {
+            tray.remove();
+            async {}
         })
-        .detach_and_log_err(cx);
+        .detach();
+        cx.on_window_closed(|cx, id| {
+            if cx.default_global::<Main>().window.is_some_and(|w| w.window_id() == id) {
+                closed(cx);
+            }
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            while let Some(ask) = asks.next().await {
+                cx.update(|cx| match ask {
+                    tray::Ask::Show => show(cx),
+                    tray::Ask::Quit => cx.quit(),
+                });
+            }
+        })
+        .detach();
+        open(cx);
     });
+}
+
+fn open(cx: &mut App) {
+    let model = backend::AppModel::global(cx).0.clone();
+    let off = is_off_screen();
+    let size = std::env::var("AV_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(size(px(w.parse().ok()?), px(h.parse().ok()?))))).unwrap_or(size(px(1280.0), px(800.0)));
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
+        window_min_size: Some(gpui_kit::size(px(1100.0), px(680.0))),
+        titlebar: Some(TitlebarOptions { title: Some("Awesome Valorant".into()), appears_transparent: true, traffic_light_position: None }),
+        app_id: Some(APP_ID.into()),
+        focus: !off,
+        show: !off,
+        // GPUI draws a window that isn't active at 30 frames a second. Checks measure what an active one does.
+        inactive_frame_interval: if off { None } else { WindowOptions::default().inactive_frame_interval },
+        ..Default::default()
+    };
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        cx.default_global::<Main>().window = Some(Window::window_handle(window));
+        if let Some(h) = native(window).filter(|_| off) {
+            park(h, size.width.as_f32() as i32, size.height.as_f32() as i32);
+        }
+        let shell = cx.new(|cx| shell::Shell::new(model, window, cx));
+        let before = cx.default_global::<Main>().view;
+        if let Some(v) = before {
+            shell.update(cx, |s, cx| s.go(v, cx));
+        }
+        cx.default_global::<Main>().shell = Some(shell.downgrade());
+        #[cfg(feature = "shots")]
+        if before.is_none() {
+            shots::run(shell.clone(), window, cx);
+        }
+        shell
+    })
+    .detach_and_log_err(cx);
 }
