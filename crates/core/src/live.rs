@@ -256,7 +256,6 @@ impl LiveService {
             let _slot = self.slots.acquire().await;
             self.session.history(&me, &who).await
         };
-        let now = self.time.wall_ms();
         let ids = match got {
             Ok(j) => newest(&j, 5),
             Err(e) => {
