@@ -25,6 +25,7 @@ impl LiveScreen {
         let top = div()
             .relative()
             .h(px(208.0))
+            .rounded_t(px(19.0))
             .overflow_hidden()
             .bg(if locked { alpha(DEF, 0.12) } else { white(0.03) })
             .child(div().size_full().flex().items_center().justify_center().opacity(if locked { 1.0 } else { 0.6 }).map(|d| match r.agent {
