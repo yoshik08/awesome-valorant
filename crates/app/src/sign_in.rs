@@ -110,9 +110,9 @@ fn cookies(v: &WebView, url: &str) -> Vec<ValCookie> {
 const FOLDER: &str = "sign-in-page-";
 
 /// Removes what a crash or a hard shutdown left behind.
-pub fn sweep(data: &Path) {
+pub fn sweep(data: &Path, folder: &str) {
     for e in std::fs::read_dir(data).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().starts_with(FOLDER) {
+        if e.file_name().to_string_lossy().starts_with(folder) {
             _ = std::fs::remove_dir_all(e.path());
         }
     }

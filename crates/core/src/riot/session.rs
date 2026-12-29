@@ -412,16 +412,31 @@ impl Session {
     }
 }
 
+impl Session {
+    /// The same for a saved account that isn't the active one.
+    pub(super) fn parts_for(&self, t: &crate::accounts::Tokens, region: &str) -> Result<(Headers, String), RiotError> {
+        let s = self.state();
+        let (Some((version, _)), Some(shard)) = (&s.version, sv_shared::connection::shard_for(region)) else {
+            return Err(RiotError::Waiting("Region not resolved".into()));
+        };
+        Ok((headers_with(&t.access_token, &t.entitlement, version), self.pd_base(shard)))
+    }
+}
+
 type Headers = Vec<(&'static str, String)>;
 
 fn headers(s: &State) -> Option<Headers> {
     let (a, (version, _)) = (s.active.as_ref()?, s.version.as_ref()?);
+    Some(headers_with(&a.access_token, &a.entitlement, version))
+}
+
+fn headers_with(access_token: &str, entitlement: &str, version: &str) -> Headers {
     let platform: Value = json!({ "platformType": "PC", "platformOS": "Windows", "platformOSVersion": "10.0.19042.1.256.64bit", "platformChipset": "Unknown" });
-    Some(vec![
-        ("Authorization", format!("Bearer {}", a.access_token)),
-        ("X-Riot-Entitlements-JWT", a.entitlement.clone()),
-        ("X-Riot-ClientVersion", version.clone()),
+    vec![
+        ("Authorization", format!("Bearer {access_token}")),
+        ("X-Riot-Entitlements-JWT", entitlement.to_owned()),
+        ("X-Riot-ClientVersion", version.to_owned()),
         ("X-Riot-ClientPlatform", base64::engine::general_purpose::STANDARD.encode(platform.to_string())),
         ("User-Agent", USER_AGENT.into()),
-    ])
+    ]
 }

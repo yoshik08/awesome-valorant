@@ -19,6 +19,7 @@ pub mod item_types {
     pub const SPRAYS: &str = "d5f120f8-ff8c-4aac-92ea-f2b5acbe9475";
     pub const CARDS: &str = "3f296c07-64c3-494c-923b-fe692a4fa1bd";
     pub const TITLES: &str = "de7caa6b-adf7-4588-bbd1-143831e786c6";
+    pub const CONTRACTS: &str = "f85cb6f7-33e5-4dc8-b609-ec7212301948";
     pub const AGENTS: &str = "01bb38e1-da47-4e6a-9b3d-945fe4655707";
 }
 
@@ -144,6 +145,26 @@ impl Session {
             Ok(r) => Ok((r.json(), "v3 POST")),
             Err(RiotError::Http(_)) => Ok((self.pd_get(puuid, &format!("/store/v2/storefront/{puuid}"), 0.0).await?, "v2 GET")),
             Err(e) => Err(e),
+        }
+    }
+
+    /// The store of an account that isn't the active one, with its own tokens.
+    pub async fn storefront_for(&self, who: &crate::accounts::SignIn, tokens: &crate::accounts::Tokens) -> Result<Value, RiotError> {
+        let (headers, pd) = self.parts_for(tokens, &who.region)?;
+        let send = |path: String, post: bool| {
+            let r = if post { Request::post(format!("{pd}{path}"), json!({})) } else { Request::get(format!("{pd}{path}")) };
+            let r = headers.iter().fold(r, |r, (k, v)| r.header(k, v.clone()));
+            async move {
+                let res = self.pd.run(0.0, &path, async { Ok::<_, RiotError>(self.http().send(r).await?) }).await?;
+                if res.status == 429 {
+                    self.pd.pause(retry_after(res.header("retry-after"), self.now()).unwrap_or(Duration::from_secs(5)));
+                }
+                if res.status == 200 { Ok(res.json()) } else { Err(RiotError::Http(res.status)) }
+            }
+        };
+        match send(format!("/store/v3/storefront/{}", who.puuid), true).await {
+            Err(RiotError::Http(_)) => send(format!("/store/v2/storefront/{}", who.puuid), false).await,
+            r => r,
         }
     }
 

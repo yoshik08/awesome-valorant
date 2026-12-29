@@ -114,6 +114,26 @@ async fn serve(mut socket: TcpStream, state: Arc<Mutex<State>>) {
     let (method, target) = (first.next().unwrap_or_default(), first.next().unwrap_or("/"));
     let body = serde_json::from_slice(&buf[head_end..]).unwrap_or(Value::Null);
     let secret = header("authorization").and_then(|a| a.strip_prefix("Bearer ").map(str::to_owned)).unwrap_or_default();
+    // Riot's support page, for the purchase history.
+    let site = if target.starts_with("/en-us/valorant/billing/") {
+        let state = if header("cookie").is_some_and(|c| c.contains("ssid=")) { "set" } else { "login_required" };
+        Some(("text/html", 200, format!("<title>Purchase history</title><script>window.xsso = {{ state: () => '{state}' }}</script><p>Fake Riot support</p>")))
+    } else if target == "/api/v2/auth/login" {
+        let signed_in = header("cookie").is_some_and(|c| c.contains("ssid="));
+        let who = std::env::var("FAKE_PUUID").unwrap_or("a1b2c3d4-5e6f-4a1b-8c2d-0000000000aa".into());
+        Some(if signed_in { ("application/json", 200, json!({ "jwt": "made-up", "user": { "puuid": who } }).to_string()) } else { ("application/json", 401, "{}".into()) })
+    } else if target == "/api/v1/sspd/valorant_purchase_history" {
+        let ok = header("x-riot-support-token").is_some_and(|t| t == "made-up");
+        Some(("application/json", if ok { 200 } else { 401 }, if ok { include_str!("purchases.json").to_owned() } else { "{}".into() }))
+    } else {
+        None
+    };
+    if let Some((kind, status, body)) = site {
+        state.lock().unwrap().requests.push(format!("{method} {target}"));
+        _ = socket.write_all(format!("HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+        _ = socket.shutdown().await;
+        return;
+    }
     let (status, answer) = route(&state, method, target, &body, &secret);
     let answer = answer.to_string();
     let _ = socket.write_all(format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).as_bytes()).await;

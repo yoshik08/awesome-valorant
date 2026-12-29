@@ -3,6 +3,7 @@
 //! Nothing here reads a clock, a file or the network: times come in as arguments, which is also what makes the
 //! recorded TypeScript answers comparable.
 
+pub mod archive;
 pub mod authorize;
 pub mod cache;
 pub mod career;
@@ -20,6 +21,8 @@ pub mod pricing;
 pub mod reauth_policy;
 pub mod rounds;
 pub mod skin_art;
+pub mod spending;
 pub mod team;
 pub mod types;
 pub mod val_web;
+pub mod wishlist;

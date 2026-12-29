@@ -64,6 +64,8 @@ pub struct SkinContext {
     pub base_price: Option<i64>,
     pub discount: Option<i64>,
     pub source: Option<SharedString>,
+    /// From the archive: not in the store now.
+    pub past: bool,
 }
 
 #[derive(Clone)]
@@ -98,6 +100,9 @@ pub struct Shell {
     pub career: Entity<Career>,
     pub mmr: Entity<MmrScreen>,
     pub match_sheet: Option<Entity<MatchSheet>>,
+    /// A box over the screen; the skin sheet opens above it.
+    pub over: Option<AnyView>,
+    over_back: Option<FocusHandle>,
     /// Where you came from: screens, and whose Career.
     trail: Vec<(View, Option<String>)>,
     player: Option<String>,
@@ -127,7 +132,7 @@ pub fn video_closed(cx: &mut App) {
 impl Shell {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let me = cx.weak_entity();
-        let store = cx.new(|cx| Store::new(model.clone(), me.clone(), cx));
+        let store = cx.new(|cx| Store::new(model.clone(), me.clone(), window, cx));
         let collection = cx.new(|cx| Collection::new(model.clone(), me.clone(), window, cx));
         let live = cx.new(|cx| LiveScreen::new(model.clone(), me.clone(), cx));
         let career = cx.new(|cx| Career::new(model.clone(), me.clone(), window, cx));
@@ -136,7 +141,7 @@ impl Shell {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
-        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, match_sheet: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
+        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, match_sheet: None, over: None, over_back: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
     /// A screen picked in the sidebar: Career is yours there.
@@ -179,6 +184,19 @@ impl Shell {
         self.give_focus_back(cx);
     }
 
+    pub fn open_over(&mut self, view: AnyView, focus: &FocusHandle, window: &mut Window, cx: &mut Context<Self>) {
+        self.over_back = window.focused(cx);
+        focus.focus(window, cx);
+        self.over = Some(view);
+        cx.notify();
+    }
+
+    pub fn close_over(&mut self, cx: &mut Context<Self>) {
+        self.over = None;
+        self.returned_to = self.over_back.take();
+        self.give_focus_back(cx);
+    }
+
     fn give_focus_back(&mut self, cx: &mut Context<Self>) {
         let back = self.returned_to.take().unwrap_or(self.focus.clone());
         let window = self.window;
@@ -191,6 +209,7 @@ impl Shell {
         cx.default_global::<crate::Main>().view = Some(v);
         crate::preview::block(false, cx);
         self.sheet = None;
+        self.over = None;
         self.match_sheet = None;
         if v == View::Career {
             let who = self.player.clone();
@@ -211,7 +230,9 @@ impl Shell {
         crate::preview::block(true, cx);
         self.returned_to = window.focused(cx);
         let (model, me) = (self.model.clone(), cx.weak_entity());
-        self.sheet = Some(cx.new(|cx| Sheet::new(model, me, open, window, cx)));
+        let past = self.store.read(cx).past.clone();
+        let seen = past.update(cx, |p, cx| p.sighting(&open.skin, cx));
+        self.sheet = Some(cx.new(|cx| Sheet::new(model, me, open, seen, window, cx)));
         cx.notify();
     }
 
@@ -434,8 +455,9 @@ impl Render for Shell {
             .text_color(INK)
             .child(sidebar)
             .child(div().relative().flex_1().min_w_0().h_full().pt(px(40.0)).child(div().size_full().relative().top(px(4.0 * (1.0 - t))).opacity(t.max(0.001)).child(screen)))
-            .children(self.sheet.clone())
             .children(self.match_sheet.clone())
+            .children(self.over.clone())
+            .children(self.sheet.clone())
             .child(bar)
             .child(toasts)
     }

@@ -10,16 +10,20 @@ mod live;
 mod load;
 mod match_sheet;
 mod mmr;
+mod modal;
 mod motion;
+mod past;
 mod pictures;
 mod player;
 mod preview;
+mod riot_page;
 mod settings;
 mod sheet;
 mod shell;
 #[cfg(feature = "shots")]
 mod shots;
 mod sign_in;
+mod spend;
 mod store;
 mod theme;
 mod tile;
@@ -138,7 +142,8 @@ fn main() {
     _ = log::set_logger(&Log).map(|()| log::set_max_level(log::LevelFilter::Info));
     let config = backend::Config::from_env();
     let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen()) else { return };
-    sign_in::sweep(&config.data);
+    sign_in::sweep(&config.data, "sign-in-page-");
+    sign_in::sweep(&config.data, "riot-page-");
     application().with_assets(assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);

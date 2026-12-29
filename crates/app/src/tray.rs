@@ -8,7 +8,7 @@ use std::path::Path;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::Shell::{NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW};
+use windows::Win32::UI::Shell::{NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_LARGE_ICON, NIIF_RESPECT_QUIET_TIME, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -16,6 +16,7 @@ const CLASS: PCWSTR = w!("AwesomeValorantTray");
 const ICON: u32 = WM_APP + 1;
 const SHOW: u32 = WM_APP + 2;
 const REMOVE: u32 = WM_APP + 3;
+const TELL: u32 = WM_APP + 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
@@ -32,9 +33,22 @@ struct State {
 
 thread_local!(static STATE: RefCell<Option<State>> = const { RefCell::new(None) });
 
+#[derive(Clone, Copy)]
 pub struct Tray(isize);
 
 impl Tray {
+    /// A Windows notification from the icon.
+    pub fn tell(self, title: &str, text: &str) {
+        let both = Box::new((title.to_owned(), text.to_owned()));
+        // SAFETY: `on_message` takes the box back; a message that wasn't posted leaves it to us.
+        unsafe {
+            let raw = Box::into_raw(both);
+            if PostMessageW(Some(HWND(self.0 as *mut _)), TELL, WPARAM(0), LPARAM(raw as isize)).is_err() {
+                drop(Box::from_raw(raw));
+            }
+        }
+    }
+
     /// Off the taskbar at once; Windows leaves a dead icon there otherwise.
     pub fn remove(&self) {
         unsafe { _ = SendMessageW(HWND(self.0 as *mut _), REMOVE, None, None) };
@@ -45,6 +59,15 @@ fn name(data: &Path) -> HSTRING {
     let mut h = DefaultHasher::new();
     data.to_string_lossy().to_lowercase().hash(&mut h);
     format!("Local\\AwesomeValorant-{:016x}", h.finish()).into()
+}
+
+static TRAY: std::sync::OnceLock<Tray> = std::sync::OnceLock::new();
+
+/// A Windows notification, from wherever.
+pub fn tell(title: &str, text: &str) {
+    if let Some(t) = TRAY.get() {
+        t.tell(title, text);
+    }
 }
 
 /// `None`: another copy already runs on this data, and was asked to show itself. `icon`: checks run without one.
@@ -71,7 +94,9 @@ pub fn start(data: &Path, icon: bool) -> Option<(Tray, UnboundedReceiver<Ask>)> 
     let (say, asks) = unbounded();
     let (tx, made) = std::sync::mpsc::channel();
     std::thread::Builder::new().name("tray".into()).stack_size(256 * 1024).spawn(move || run(&name, icon, say, &tx)).ok()?;
-    Some((Tray(made.recv().unwrap_or(0)), asks))
+    let tray = Tray(made.recv().unwrap_or(0));
+    _ = TRAY.set(tray);
+    Some((tray, asks))
 }
 
 fn run(name: &HSTRING, icon: bool, say: UnboundedSender<Ask>, made: &std::sync::mpsc::Sender<isize>) {
@@ -93,11 +118,15 @@ fn run(name: &HSTRING, icon: bool, say: UnboundedSender<Ask>, made: &std::sync::
     }
 }
 
+/// Cut to what fits, with the closing zero.
+fn fill(to: &mut [u16], text: &str) {
+    let room = to.len() - 1;
+    to.iter_mut().zip(text.encode_utf16().take(room).chain([0])).for_each(|(t, c)| *t = c);
+}
+
 fn data(h: HWND, icon: HICON) -> NOTIFYICONDATAW {
     let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: h, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: ICON, hIcon: icon, ..Default::default() };
-    for (to, c) in d.szTip.iter_mut().zip("Awesome Valorant".encode_utf16()) {
-        *to = c;
-    }
+    fill(&mut d.szTip, "Awesome Valorant");
     d
 }
 
@@ -121,6 +150,18 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
                 _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &data(h, i)) };
             }
         }
+        TELL => {
+            let (title, text) = *unsafe { Box::from_raw(lp.0 as *mut (String, String)) };
+            if let Some(i) = STATE.with_borrow(|s| s.as_ref()?.icon) {
+                let mut d = data(h, i);
+                d.uFlags = NIF_INFO;
+                d.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME;
+                fill(&mut d.szInfoTitle, &title);
+                fill(&mut d.szInfo, &text);
+                _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
+            }
+        }
+        ICON if lp.0 as u32 == NIN_BALLOONUSERCLICK => say(Ask::Show),
         ICON if lp.0 as u32 == WM_LBUTTONUP => say(Ask::Show),
         ICON if lp.0 as u32 == WM_RBUTTONUP => {
             if let Some(a) = ask(h) {

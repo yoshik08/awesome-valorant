@@ -1,9 +1,11 @@
-//! The store (`screens/Shop.tsx`): daily, bundles and Night Market. Past bundles, history and spending are not built yet.
+//! The store (`screens/Shop.tsx`): daily, bundles and Night Market. Past bundles, history and spending are in `past.rs` and `spend.rs`.
 
 use crate::backend::Model;
 use crate::motion::{Scroller, glide};
+use crate::past::Past;
 use crate::pictures::Look;
-use crate::shell::{OpenSkin, Shell, SkinContext, not_built};
+use crate::shell::{OpenSkin, Shell, SkinContext};
+use crate::spend::Spending;
 use crate::theme::white;
 use crate::theme::*;
 use crate::tile::Tile;
@@ -29,13 +31,15 @@ pub struct Store {
     model: Entity<Model>,
     shell: WeakEntity<Shell>,
     pub tab: Tab,
-    scroll: Scroller,
+    pub past: Entity<Past>,
+    pub spending: Entity<Spending>,
+    pub scroll: Scroller,
     _tick: Task<()>,
     _model: Subscription,
 }
 
 impl Store {
-    pub fn new(model: Entity<Model>, shell: WeakEntity<Shell>, cx: &mut Context<Self>) -> Self {
+    pub fn new(model: Entity<Model>, shell: WeakEntity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // The countdown shows minutes from an hour up, so a look every second only matters near the reset.
         let _tick = cx.spawn(async move |this, cx| {
             loop {
@@ -52,11 +56,16 @@ impl Store {
             }
         });
         let _model = cx.observe(&model, |_, _, cx| cx.notify());
-        Self { model, shell, tab: Tab::Daily, scroll: Scroller::default(), _tick, _model }
+        let past = cx.new(|cx| Past::new(model.clone(), shell.clone(), window, cx));
+        let spending = cx.new(|cx| Spending::new(model.clone(), shell.clone(), window, cx));
+        Self { model, shell, tab: Tab::Daily, past, spending, scroll: Scroller::default(), _tick, _model }
     }
 
-    pub fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
+    pub fn show(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
+        if tab == Tab::Spending {
+            self.spending.update(cx, |s, cx| s.enter(window, cx));
+        }
         self.scroll.jump(0.0);
         cx.notify();
     }
@@ -90,7 +99,7 @@ impl Store {
                 div().flex().items_end().gap(px(4.0)).child(div().t_num(16.0).text_color(INK).child(if i.cost > 0 { fmt_num(i.cost) } else { "—".into() })).child(div().mb(beside(16.0, 11.0, 14.0)).t_2xs().semibold().text_color(FAINT).child("VP"))
             })
             .children(was.map(|w| div().t_xs().tabular().line_through().text_color(FAINT).child(fmt_num(w))));
-        let ctx = SkinContext { price: (i.cost > 0).then_some(i.cost), base_price: i.base_cost, discount: i.discount_percent, source: Some(source) };
+        let ctx = SkinContext { price: (i.cost > 0).then_some(i.cost), base_price: i.base_cost, discount: i.discount_percent, source: Some(source), past: false };
         Tile {
             id: ElementId::Name(i.offer_id.clone().into()),
             width,
@@ -100,7 +109,7 @@ impl Store {
             art,
             color: hex(tier.and_then(|t| t.color.as_deref())),
             owned,
-            watched: false,
+            watched: i.skin_id.as_ref().is_some_and(|s| m.watch.contains(s)),
             discount: i.discount_percent.filter(|_| sale),
             price: price.into_any_element(),
             clips: skin.map(sv_shared::collection::level_videos).unwrap_or_default(),
@@ -217,7 +226,15 @@ impl Render for Store {
         let wallet = shop.wallet.map(|w| [self.balance("vp", w.vp, "VP", WHITE, window, cx), self.balance("rad", w.rad, "Radianite", DEF, window, cx), self.balance("kc", w.kc, "Kingdom", WARN, window, cx)]);
 
         let body = match tab {
-            Tab::Past | Tab::History | Tab::Spending => not_built(title).into_any_element(),
+            Tab::Past | Tab::History => {
+                let seen = (self.scroll.top() - 170.0, self.scroll.top() - 170.0 + f32::from(view.size.height));
+                self.past.update(cx, |p, _| (p.calendar, p.width, p.seen) = (tab == Tab::History, width, seen));
+                self.past.clone().into_any_element()
+            }
+            Tab::Spending => {
+                self.spending.update(cx, |s, _| s.width = width);
+                self.spending.clone().into_any_element()
+            }
             _ if shop.daily.is_empty() && shop.status == ShopStatus::Error => error_note(shop.error.clone().unwrap_or_default()).into_any_element(),
             _ if shop.daily.is_empty() && loading => div().flex().flex_wrap().gap_x(px(20.0)).gap_y(px(24.0)).children((0..4).map(|i| div().w(px(((width - 20.0) / 2.0).floor())).h(px(fit)).child(skeleton(("offer", i as usize), 22.0)))).into_any_element(),
             _ if shop.daily.is_empty() => div()
@@ -263,7 +280,7 @@ impl Render for Store {
                     ))
                     .child(div().flex().flex_none().items_center().gap(px(28.0)).children(wallet.into_iter().flatten()).child(round_button("refresh-store", "arrow-clockwise-bold", 16.0, "Refresh store", refresh))),
             )
-            .child(div().mt(px(24.0)).flex().child(segmented("store-tabs", tabs.into_iter().map(|t| t.1), selected, move |i, _, cx| me.update(cx, |s, cx| s.show(ids[i], cx)))))
+            .child(div().mt(px(24.0)).flex().child(segmented("store-tabs", tabs.into_iter().map(|t| t.1), selected, move |i, w, cx| me.update(cx, |s, cx| s.show(ids[i], w, cx)))))
             .child(div().mt(px(24.0)).child(body));
         let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(view.size.height));
         div()

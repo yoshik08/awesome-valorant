@@ -232,9 +232,11 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                         "bundles" => Tab::Bundles,
                         "night" => Tab::Night,
                         "past" => Tab::Past,
+                        "history" => Tab::History,
+                        "spending" => Tab::Spending,
                         _ => Tab::Daily,
                     };
-                    s.store.update(cx, |p, cx| p.show(tab, cx));
+                    s.store.update(cx, |p, cx| p.show(tab, window, cx));
                     s.go(View::Store, cx);
                 }
                 "collection" => {
@@ -306,6 +308,23 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
             if let Some(m) = shell.read(cx).match_sheet.clone() {
                 m.update(cx, |m, cx| m.show_round(n.parse().unwrap_or(0), top.parse().unwrap_or(0.0), cx));
             }
+        }
+        "scroll-store" => shell.read(cx).store.clone().update(cx, |s, cx| {
+            s.scroll.jump(arg.parse().unwrap_or(0.0));
+            cx.notify();
+        }),
+        "store" => {
+            let s = shell.read(cx).store.read(cx);
+            say(format!("store {arg}: {}; {}", s.past.read(cx).summary(cx), s.spending.read(cx).summary()));
+        }
+        "paste" => {
+            let s = shell.read(cx).store.read(cx).spending.clone();
+            s.update(cx, |s, cx| s.try_paste(&arg.replace('|', "\n"), window, cx));
+        }
+        "watch" => {
+            let m = crate::backend::AppModel::global(cx).0.clone();
+            let id = m.read(cx).shop.daily.get(arg.parse().unwrap_or(0)).and_then(|i| i.skin_id.clone());
+            m.update(cx, |m, cx| m.toggle_watch(&id.unwrap_or_default(), cx));
         }
         "mmr" => say(format!("mmr {arg}: {}", shell.read(cx).mmr.read(cx).summary())),
         "scroll-mmr" => shell.read(cx).mmr.clone().update(cx, |m, cx| m.jump(arg.parse().unwrap_or(0.0), cx)),

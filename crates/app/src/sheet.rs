@@ -38,6 +38,8 @@ pub struct Sheet {
     since: Instant,
     scroll: Scroller,
     pub focus: FocusHandle,
+    /// How often the captured stores had it.
+    seen: Option<sv_shared::archive::Sighting>,
     _subs: Vec<Subscription>,
 }
 
@@ -99,12 +101,12 @@ fn caption(q: Option<&PriceQuote>, tier: &str, listed: &str) -> String {
 }
 
 impl Sheet {
-    pub fn new(model: Entity<Model>, shell: WeakEntity<Shell>, open: OpenSkin, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(model: Entity<Model>, shell: WeakEntity<Shell>, open: OpenSkin, seen: Option<sv_shared::archive::Sighting>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let start = model.read(cx).skin_at.get(&open.skin).map_or(0, |i| best_level(&model.read(cx).catalog.skins[*i]));
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify())];
-        let mut s = Self { model, shell, open, selected: Selected::Level(start), player: None, failed: HashSet::new(), chosen: false, sequence: false, since: Instant::now(), scroll: Scroller::default(), focus, _subs: subs };
+        let mut s = Self { model, shell, open, selected: Selected::Level(start), player: None, failed: HashSet::new(), chosen: false, sequence: false, since: Instant::now(), scroll: Scroller::default(), focus, seen, _subs: subs };
         s.play(window, cx);
         s
     }
@@ -254,7 +256,7 @@ impl Sheet {
                         .children(c.base_price.filter(|b| *b != p).map(|b| div().mb(beside(36.0, 13.0, 18.0)).t_sm().tabular().line_through().text_color(FAINT).child(fmt_num(b))))
                         .children(c.discount.map(|d| div().mb(px(4.0)).rounded_full().bg(WHITE).px(px(8.0)).py(px(2.0)).t_xs().font_weight(FontWeight::BOLD).text_color(BLACK).child(format!("-{d}%")))),
                 )
-                .children(c.source.map(|s| div().mt(px(8.0)).t_sm().text_color(MUTED).child(format!("In your store · {s}")))),
+                .children(c.source.map(|s| div().mt(px(8.0)).t_sm().text_color(MUTED).child(if c.past { s.to_string() } else { format!("In your store · {s}") }))),
             None => {
                 let text = caption(quote.as_ref(), tier.as_ref().map_or("", |t| &t.name), "2026-11-05");
                 div().child(price_tag(quote.as_ref(), 36.0)).when(!text.is_empty(), |d| d.child(div().mt(px(8.0)).t_sm().text_color(MUTED).child(text)))
@@ -276,6 +278,23 @@ impl Sheet {
                 .child(icon(if yes { "check-bold" } else { "lock-bold" }, 14.0, fg))
                 .child(if yes { "In your collection" } else { "Not owned" })
         });
+        let m = self.model.read(cx);
+        let (watching, quiet) = (m.watch.contains(&skin.id), !m.backend.settings.bool("notifications", true));
+        let watch = {
+            let (model, id) = (self.model.clone(), skin.id.clone());
+            let text = if watching && quiet { "Watching · notifications are off" } else if watching { "Watching" } else { "Watch" };
+            btn("watch", text).icon(if watching { "bell-ringing-fill" } else { "bell-bold" }, 15.0).tone(if watching { Tone::Primary } else { Tone::Default }).on_click(move |_, cx| model.update(cx, |m, cx| m.toggle_watch(&id, cx)))
+        };
+        let times = watching.then(|| {
+            let (last, told) = m.whose().map_or((None, None), |p| m.backend.watch.times(&p, &skin.id));
+            let mut text = if quiet { String::new() } else { "You get one notification each time it appears in this account’s store (daily, bundle or Night Market). ".to_owned() };
+            text += &last.map_or("Not seen in your store since you started watching.".into(), |t| format!("Last in your store {}.", crate::when::date(t)));
+            if let Some(t) = told {
+                text += &format!(" Last alert {}.", crate::when::date(t));
+            }
+            div().mt(px(8.0)).t_xs().text_color(FAINT).child(text)
+        });
+        let seen = self.seen.as_ref().map(|s| div().mt(px(8.0)).t_xs().text_color(FAINT).child(format!("Seen in {} · last {}", s.text(), crate::past::short_day(&s.last))));
         let clips = skin.levels.iter().filter(|l| l.video.is_some()).count();
         let sequence = self.sequence;
         let level = |(i, l): (usize, &CatalogLevel)| {
@@ -344,7 +363,7 @@ impl Sheet {
             .gap(px(28.0))
             .p(px(if win >= px(1280.0) { 32.0 } else { 24.0 }))
             .child(title)
-            .child(price.children(mine.map(|m| div().mt(px(16.0)).flex().child(m))))
+            .child(price.children(seen).child(div().mt(px(16.0)).flex().items_center().justify_between().child(div().children(mine)).child(watch)).children(times))
             .child(div().child(head).child(div().flex().flex_col().gap(px(4.0)).children(level_rows)))
             .when(skin.chromas.len() > 1, |d| d.child(div().child(div().mb(px(12.0)).t_head(16.0).text_color(INK).child("Variants")).child(div().flex().flex_wrap().gap(px(10.0)).children(swatches)).child(div().mt(px(10.0)).t_sm().text_color(MUTED).child(which))))
     }

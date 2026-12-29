@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
+use sv_core::archive::{StoreArchive, Watchlist};
 use sv_core::accounts::{AccountEvent, Accounts, AccountsOptions, SignIn};
 use sv_core::career::CareerService;
 use sv_core::catalog::CatalogService;
@@ -25,9 +26,11 @@ use sv_core::live::LiveService;
 use sv_core::players::Players;
 use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
 use sv_core::saved::{LastAccount, SavedStores, SavedViews};
+use sv_core::spending::{PageJar, SpendingOptions, SpendingService};
 use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
 use sv_core::time::{SystemTimes, Time};
 use sv_core::val_web_sync::{ValWebHost, ValWebOptions, ValWebStatus, ValWebSync};
+use sv_shared::archive::{ArchivedBundle, ShopDay, next_fetch};
 use sv_shared::cache::{Area, budget, cache_settings};
 use sv_shared::catalog_build::shared_name_prefix;
 use sv_shared::collection::{OwnedSets, parse_owned_items};
@@ -73,6 +76,11 @@ pub enum Event {
     Players,
     Accounts,
     Val,
+    /// Every bundle and store seen so far.
+    Archive(Vec<ArchivedBundle>, Vec<ShopDay>),
+    Spending,
+    /// A Windows notification.
+    Tell(String, String),
     Toast(Level, SharedString),
 }
 
@@ -125,6 +133,15 @@ impl SettingsFile {
             log::warn!("settings not saved: {e}");
         }
     }
+}
+
+/// How reading another saved account's store went last (Settings › Network).
+#[derive(Clone, Debug, Default)]
+pub struct AccountSync {
+    pub label: String,
+    pub ok_at: Option<i64>,
+    pub tried_at: i64,
+    pub error: Option<String>,
 }
 
 struct Host {
@@ -195,7 +212,13 @@ pub struct Backend {
     events: UnboundedSender<Event>,
     recheck: Arc<tokio::sync::Notify>,
     catalog: Mutex<Arc<Catalog>>,
-    pub catalogs: CatalogService,
+    pub catalogs: Arc<CatalogService>,
+    pub archive: StoreArchive,
+    pub watch: Watchlist,
+    pub spending: Arc<SpendingService>,
+    /// When the other accounts' stores were last read; 0 asks for it now.
+    others_at: std::sync::atomic::AtomicI64,
+    pub syncs: Mutex<std::collections::BTreeMap<String, AccountSync>>,
     pub live: Arc<LiveService>,
     pub players: Arc<Players>,
     pub career: Arc<CareerService>,
@@ -214,7 +237,8 @@ impl Backend {
         let limit = settings.clone();
         let index = DiskCache::load(d.clone(), time.clone(), move || limit.cache_limit_mb());
         let images = Arc::new(ImageStore::new(d.join("assets").join("img"), http.clone(), index.clone()));
-        let catalogs = CatalogService::new(d.join("catalog"), http.clone(), time.clone(), index.clone());
+        let catalogs = Arc::new(CatalogService::new(d.join("catalog"), http.clone(), time.clone(), index.clone()));
+        let (archive, watch) = (StoreArchive::load(d), Watchlist::load(d.join("wishlist.json")));
         let stores = SavedStores::load(d.join("store-cache.json"), index.clone());
         let views = SavedViews::new(d, index.clone());
         let last = Mutex::new(LastAccount::load(&d.join("last-account.json")));
@@ -279,10 +303,26 @@ impl Backend {
         let players = Players::new(session.clone(), time.clone(), d.join("matches"), move || news.notify_one());
         let live = LiveService::new(players.clone(), time.clone(), move || poke.notify_one());
         let career = CareerService::new(players.clone(), d.clone(), index.clone(), time.clone());
+        let (jars, folder, to_spending, own) = (accounts.clone(), d.clone(), events.clone(), accounts.clone());
+        let spending = SpendingService::new(session.clone(), http.clone(), time.clone(), catalogs.clone(), SpendingOptions {
+            data: d.clone(),
+            // Riot's own page waits for the owner's word; mock runs have a stand-in.
+            support: config.mock.as_ref().and(config.val_base.clone()),
+            page: Box::new(move |job| {
+                let (cookies, folder) = match &job.jar {
+                    PageJar::Account(id) => (jars.sso_cookies(id), folder.join(format!("riot-page-{}", sv_core::time::random_hex(4)))),
+                    PageJar::Support => (Vec::new(), folder.join("riot-support")),
+                };
+                let said = crate::riot_page::open(crate::riot_page::Ask { url: job.url, script: job.script, folder, keep: job.jar == PageJar::Support, cookies, visible: job.visible, off_screen: crate::is_off_screen() });
+                async move { said.await.unwrap_or_else(|_| sv_core::spending::PageResult::failed("http")) }.boxed()
+            }),
+            sign_in: Box::new(move |p| own.sign_in_by_puuid(p).map(|s| s.id)),
+            changed: Box::new(move || _ = to_spending.unbounded_send(Event::Spending)),
+        });
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, live, players, career, live_changed });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, players, career, live_changed });
         (b, images, inbox)
     }
 
@@ -295,6 +335,9 @@ impl Backend {
             for tick in 1u64.. {
                 tokio::time::sleep(Duration::from_secs(4)).await;
                 let Some(b) = b.upgrade() else { return };
+                if tick % 2 == 0 {
+                    b.save_kept().await;
+                }
                 let scan = !scanned && tick >= 3 && !is_lite(&b.settings, &b.session);
                 scanned |= scan;
                 if scan || tick % 5 == 0 {
@@ -308,6 +351,118 @@ impl Backend {
                 }
             }
         });
+    }
+
+    /// Writes the archive and the watchlist when something in them changed.
+    async fn save_kept(self: &Arc<Self>) {
+        let b = self.clone();
+        _ = tokio::task::spawn_blocking(move || {
+            b.archive.save();
+            b.watch.save();
+        })
+        .await;
+    }
+
+    fn show_archive(&self) {
+        self.say(Event::Archive(self.archive.bundles(), self.archive.days()));
+    }
+
+    /// One account's store into the archive, and what is worth a notification in it.
+    fn archive_store(&self, sf: &Value, puuid: &str, label: &str, view: &ShopView, other: bool) {
+        let c = self.known();
+        let at = sv_shared::collection::skin_index(&c.skins);
+        let bundle = |id: &str| self.bundles.lock().unwrap().get(id).cloned();
+        let skin_of = |l: &str| at.get(l).map(|i| c.skins[*i].id.clone());
+        let now = self.time.wall_ms();
+        let fresh = self.archive.ingest(sf, puuid, label, now, &bundle, &skin_of);
+        if !fresh.is_empty() {
+            let named = |b: &ArchivedBundle| b.name.clone().or_else(|| view.bundles.iter().flatten().find(|v| v.id.eq_ignore_ascii_case(&b.id)).map(|v| v.name.clone())).unwrap_or(sv_shared::archive::UNNAMED.into());
+            self.say(Event::Tell("New bundle in the store".into(), fresh.iter().map(named).collect::<Vec<_>>().join(", ")));
+        }
+        let hits = self.watch.check(puuid, view, now);
+        if !hits.is_empty() {
+            use sv_shared::wishlist::Kind;
+            let title = if other { format!("Watchlist skin in {label}’s store") } else { "Watchlist skin in your store".into() };
+            let place = |k| match k {
+                Kind::Daily => "",
+                Kind::Night => " (Night Market)",
+                Kind::Bundle => " (bundle)",
+            };
+            self.say(Event::Tell(title, hits.iter().map(|h| format!("{}{}", h.name, place(h.kind))).collect::<Vec<_>>().join(", ")));
+        }
+        self.show_archive();
+    }
+
+    /// Names from valorant-api.com for bundles that were newer than it.
+    async fn name_archive(&self) {
+        for id in self.archive.unnamed().into_iter().take(12) {
+            let mut b = ShopBundle { id: id.clone(), ..Default::default() };
+            self.name_bundle(&mut b).await;
+            if !b.name.is_empty() {
+                self.archive.name(&id, &b.name, b.icon.as_ref());
+            }
+        }
+        self.show_archive();
+    }
+
+    /// The other saved accounts' stores, for the archive and their watchlists: at the start, a minute after every
+    /// rotation and at least once an hour. Lightweight mode puts it off.
+    fn keep_others(self: &Arc<Self>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let b = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                let Some(b) = b.upgrade() else { return };
+                let (now, last) = (b.time.wall_ms(), b.others_at.load(Relaxed));
+                let met = |p: &Option<String>| p.as_ref().is_none_or(|p| b.syncs.lock().unwrap().contains_key(p));
+                let new = b.accounts.list().iter().any(|a| !a.active && a.status == sv_shared::types::AccountStatus::Ok && !met(&a.puuid));
+                let due = last == 0 || new || next_fetch(last, &b.archive.ends(now), last) <= now;
+                if !due || b.session.snapshot().region.is_none() || (last != 0 && is_lite(&b.settings, &b.session)) {
+                    continue;
+                }
+                b.others_at.store(now, Relaxed);
+                for a in b.accounts.list() {
+                    let Some(who) = a.puuid.as_ref().and_then(|p| b.accounts.sign_in_by_puuid(p)) else { continue };
+                    let still = || b.session.snapshot().puuid.as_ref() != Some(&who.puuid) && b.accounts.sign_in_by_puuid(&who.puuid).is_some_and(|w| w.status != sv_shared::types::AccountStatus::Expired);
+                    if !still() {
+                        continue;
+                    }
+                    let got = match b.accounts.tokens_for(&who.id).await {
+                        None => Err("Waiting for sign-in (network or session)".to_owned()),
+                        Some(t) => b.session.storefront_for(&who, &t).await.map_err(|e| sv_core::career::plain(&e)),
+                    };
+                    // It may have been removed or become the active one meanwhile.
+                    if !still() {
+                        continue;
+                    }
+                    let mut was = b.syncs.lock().unwrap().get(&who.puuid).cloned().unwrap_or_default();
+                    (was.label, was.tried_at) = (who.label.clone(), b.time.wall_ms());
+                    match got {
+                        Ok(sf) => {
+                            let view = view_of(parse_storefront(&sf, &SkinLookup::new(&b.known()), now), None, "other", &who.puuid, now);
+                            b.archive_store(&sf, &who.puuid, &who.label, &view, true);
+                            (was.ok_at, was.error) = (Some(was.tried_at), None);
+                        }
+                        Err(e) => {
+                            log::warn!("another account's store: {e}");
+                            was.error = Some(e);
+                        }
+                    }
+                    b.syncs.lock().unwrap().insert(who.puuid.clone(), was);
+                }
+                if !b.archive.unnamed().is_empty() {
+                    b.name_archive().await;
+                }
+            }
+        });
+    }
+
+    /// Adds a skin to the watchlist of the account on screen, or takes it off.
+    pub fn toggle_watch(self: &Arc<Self>, puuid: &str, skin: &str) {
+        self.watch.toggle(puuid, skin);
+        let b = self.clone();
+        self.rt.spawn(async move { b.save_kept().await });
     }
 
     fn known(&self) -> Arc<Catalog> {
@@ -432,6 +587,8 @@ impl Backend {
     pub fn close(&self) {
         self.clips.stop();
         self.index.flush();
+        self.archive.save();
+        self.watch.save();
     }
 
     /// Nobody is signed in: the last account's store and collection, from disk, until Riot answers.
@@ -565,6 +722,7 @@ impl Backend {
         }
         let now = self.time.wall_ms();
         let wallet = wallet.inspect_err(|e| log::warn!("wallet failed: {e}")).ok();
+        let raw = sf.as_ref().ok().map(|s| s.0.clone());
         let view = match sf {
             Ok((sf, source)) => {
                 let v = view_of(parse_storefront(&sf, &SkinLookup::new(&self.known()), now), wallet.as_ref().and_then(parse_wallet), source, puuid, now);
@@ -612,6 +770,14 @@ impl Backend {
             *self.shop.lock().unwrap() = view.clone();
             self.say(Event::Shop(Box::new(view.clone())));
             self.val.on_shop(view.clone(), puuid);
+            if let Some(sf) = &raw {
+                let label = self.session.snapshot().label.or_else(|| self.players.name(puuid).map(|(n, t)| format!("{n}#{t}"))).or_else(|| self.last.lock().unwrap().as_ref().filter(|l| l.puuid == puuid)?.label.clone());
+                self.archive_store(sf, puuid, &label.unwrap_or_default(), &view, false);
+            }
+            // Less VP than a moment ago: something was bought.
+            if before.cached != Some(true) && before.wallet.zip(view.wallet).is_some_and(|(a, b)| b.vp != a.vp) {
+                self.load_owned(puuid).await;
+            }
             // Last: with its bundles' names.
             if let Some(b) = self.me.upgrade() {
                 // A bundle newer than the catalog: on screen as "New skin", and looked up right away. (Without any catalog
@@ -740,6 +906,12 @@ pub struct Model {
     pub owned: Option<Arc<Owned>>,
     pub owned_error: Option<SharedString>,
     pub shop: ShopView,
+    pub bundles: Arc<Vec<ArchivedBundle>>,
+    pub days: Arc<Vec<ShopDay>>,
+    /// Skins the account on screen watches for.
+    pub watch: Arc<std::collections::HashSet<String>>,
+    /// Goes up when purchases changed.
+    pub spending: u64,
     pub live: Arc<Live>,
     pub me: Option<Box<Row>>,
     /// Whose saved store and collection are shown while nobody is signed in.
@@ -794,6 +966,10 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             owned: None,
             owned_error: None,
             shop: ShopView::default(),
+            bundles: Arc::default(),
+            days: Arc::default(),
+            watch: Arc::default(),
+            spending: 0,
             live: Arc::default(),
             me: None,
             last: None,
@@ -820,6 +996,8 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
     backend.keep_catalog();
     backend.keep_index();
     backend.keep_live();
+    backend.keep_others();
+    backend.show_archive();
     model
 }
 
@@ -841,6 +1019,7 @@ impl Model {
                 }
                 self.session = Some(s);
                 self.trouble = trouble;
+                self.read_watch();
             }
             Event::Shop(v) => {
                 self.shop = *v;
@@ -863,6 +1042,16 @@ impl Model {
                     self.owned = None;
                 }
                 self.last = l;
+                self.read_watch();
+            }
+            Event::Archive(b, d) => (self.bundles, self.days) = (Arc::new(b), Arc::new(d)),
+            Event::Spending => self.spending += 1,
+            Event::Tell(title, text) => {
+                if self.backend.settings.bool("notifications", true) {
+                    log::info!("notification: {title}: {text}");
+                    crate::tray::tell(&title, &text);
+                }
+                return;
             }
             Event::Catalog(c, at) => {
                 self.catalog = c;
@@ -881,6 +1070,19 @@ impl Model {
             Event::Val => self.val = self.backend.val.status(),
             Event::Toast(level, text) => return self.toast(level, text, cx),
         }
+        cx.notify();
+    }
+
+    fn read_watch(&mut self) {
+        self.watch = Arc::new(self.backend.watch.ids(self.whose().as_deref()).into_iter().collect());
+    }
+
+    pub fn toggle_watch(&mut self, skin: &str, cx: &mut Context<Self>) {
+        match self.whose() {
+            Some(p) => self.backend.toggle_watch(&p, skin),
+            None => return self.toast(Level::Warn, "Start the Riot Client or sign in first: every account has its own watchlist.".into(), cx),
+        }
+        self.read_watch();
         cx.notify();
     }
 
