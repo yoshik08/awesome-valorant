@@ -210,6 +210,9 @@ pub struct Career {
     owner: Option<String>,
     look: Look2,
     profile: Load<Profile>,
+    /// Matches ended so far in this run, and whether the page is behind by one.
+    matches: u64,
+    behind: bool,
     started: Instant,
     /// Older pages: one on its way, failures in a row, and pages without a match that fits the filters.
     paging: bool,
@@ -247,6 +250,8 @@ impl Career {
             owner: None,
             look: Look2::default(),
             profile: Load::default(),
+            matches: 0,
+            behind: false,
             started: Instant::now(),
             paging: false,
             failures: 0,
@@ -287,6 +292,8 @@ impl Career {
                 self.reset(cx);
             }
         }
+        let over = self.model.read(cx).matches;
+        self.behind |= std::mem::replace(&mut self.matches, over) != over && self.profile.v.is_some();
         cx.notify();
     }
 
@@ -320,6 +327,7 @@ impl Career {
     pub fn load(&mut self, cx: &mut Context<Self>) {
         let Some(who) = self.who(cx) else { return cx.notify() };
         let queue = self.queue(cx);
+        self.behind = false;
         self.started = Instant::now();
         self.paging = false;
         self._page = Task::ready(());
@@ -1156,6 +1164,10 @@ impl Render for Career {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);
         self.scroll.follow(window, cx);
+        // Only while it is on screen; opened later, `show` looks at the clock.
+        if std::mem::take(&mut self.behind) && !self.profile.busy {
+            self.load(cx);
+        }
         if self.wants_more() {
             cx.spawn(async move |this, cx| _ = this.update(cx, |s, cx| s.maybe_more(cx))).detach();
         }

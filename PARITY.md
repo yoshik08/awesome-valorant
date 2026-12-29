@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 797 built, 17 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 808 built, 5 missing**, 38 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -603,7 +603,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-7 | 132 | control | Btn: Clear all cache | built | mock: files gone, catalog rebuilt at the next start |
 | Settings-8 | 190 | part | Group: Updates | built | mock in Wine; screen not seen yet |
 | Settings-9 | 192 | part | Row: Debug build / Portable build · This build can't update itself. | built | says this trial version doesn’t update itself; no portable build yet |
-| Settings-10 | 193 | control | Btn: New version on GitHub | missing | |
+| Settings-10 | 193 | control | Btn: New version on GitHub | missing | waits for a place where versions are released |
 | Settings-11 | 204 | control | Toggle: Download updates automatically · New versions download in the background. You tap Update now, and Android asks you to confirm. | Android only | |
 | Settings-12 | 206 | control | Toggle: Install updates automatically · Downloads in the background and installs itself the next time you're away, with no prompts. | built | mock in Wine; screen not seen yet |
 | Settings-13 | 208 | part | Row: Version · … → … · … (…%) · checked … … | built | mock in Wine; screen not seen yet |
@@ -779,8 +779,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | getSettings / setSettings | built | every key in the table below except settingsVersion |
 | getDebug | built | unit tests; mock |
 | isMock / mockSetPhase | built | AV_MOCK; buttons in Settings › General |
-| rpc | missing | see the requests below |
-| on | missing | see the events below |
+| rpc | built | every request in the table below but the ones marked there |
+| on | built | every event in the table below but the ones marked there |
 
 ## Requests (RPC)
 
@@ -861,12 +861,12 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc perf:status | main/main.ts:557 | built | mock |
 | rpc prices:get | core/app.ts:625 | built | recorded answers of the original; HenrikDev’s offers on the mock |
 | rpc profile:get | core/app.ts:808 | built | mock |
-| rpc profile:header | core/app.ts:787 | missing |  |
+| rpc profile:header | core/app.ts:787 | built | mock |
 | rpc profile:known | core/app.ts:852 | built | mock |
 | rpc profile:match | core/app.ts:871 | built | mock |
 | rpc profile:more | core/app.ts:857 | built | mock |
 | rpc profile:peaks | core/app.ts:873 | built | mock |
-| rpc profile:viewing | core/app.ts:793 | missing |  |
+| rpc profile:viewing | core/app.ts:793 | built | opening another player drops the old work |
 | rpc progress:activate | core/app.ts:771 | built | mock |
 | rpc progress:future | core/app.ts:770 | built | mock |
 | rpc progress:get | core/app.ts:769 | built | mock |
@@ -897,7 +897,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc ui:report | core/app.ts:988 | built | not needed: the place is read when an update installs |
 | rpc update:check | main/main.ts:533 | built | unit tests; fake update server |
 | rpc update:install | main/main.ts:534 | built | fake update server; the installer is never started yet |
-| rpc update:openReleases | main/main.ts:535 | missing |  |
+| rpc update:openReleases | main/main.ts:535 | missing | the same |
 | rpc update:status | main/main.ts:532 | built | unit tests |
 | rpc val:addDevice | core/app.ts:665 | built | mock, off-screen run of the app, fake /val |
 | rpc val:cancelDevice | core/app.ts:669 | built | end-to-end test |
@@ -931,7 +931,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | event alert | sign-in needed dialog | built | mock |
 | event catalog | catalog arrived or changed | built | new version, three days old, or an unknown skin in the store |
 | event health | connection health | built | mock |
-| event mastery | mastery numbers | missing |  |
+| event mastery | mastery numbers | built | unit of the saved numbers; not seen after a real match |
 | event owned | owned items | built | mock, off-screen run of the app |
 | event prices | price map | built | mock, off-screen run of the app |
 | event quiet | lightweight mode on or off | built | mock |
@@ -941,11 +941,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | event val | web store state | built | mock, off-screen run of the app |
 | event warp | WARP state | built | mock |
 | event wishlist | watch list | built | mock |
-| event cache:expired | saved copy too old | missing |  |
-| event mmr-team | team MMR part | missing |  |
-| event profile-late | late Career part | missing |  |
-| event profile-page | Career page | missing |  |
-| event profile-part | Career part | missing |  |
+| event cache:expired | saved copy too old | built | an open Career screen asks again a minute and a half after a match |
+| event mmr-team | team MMR part | built | mock |
+| event profile-late | late Career part | Android only |  |
+| event profile-page | Career page | missing | older matches arrive a page at a time, not row by row |
+| event profile-part | Career part | built | mock |
 | event store-archive | a store or bundle was saved | built | mock |
 | event vault-tip | backup reminder | built | mock |
 
@@ -953,7 +953,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Status | Tested |
 | --- | --- | --- |
-| setting settingsVersion | missing |  |
+| setting settingsVersion | built | nothing to move over: this app starts with its own file |
 | setting launchAtStartup | built | read, but nothing is registered yet |
 | setting closeToTray | built | mock, off-screen, three round trips |
 | setting pollMs | built | mock |
@@ -1014,10 +1014,10 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file offers.json | built | unit tests; mock |
 | file content-names.json | built | unit tests; mock |
 | file first-seen.json | built | mock |
-| file rank-cache.json | missing |  |
+| file rank-cache.json | built | unit tests |
 | file encounters-v1.json | built | mock |
-| file last5-index.json | missing |  |
-| file last5-summaries-v1.json | missing |  |
+| file last5-index.json | missing | last-five results are read again after a start; the matches themselves are saved |
+| file last5-summaries-v1.json | missing | the same |
 | file last-account.json | built | shown while nobody is signed in |
 | file last-version.txt | built | unit test |
 | file resume.json | built | unit test, SexyVal’s own file |
@@ -1094,7 +1094,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Video: Space or K, left, right, M | VideoPlayer.tsx | built | Space pressed |
 | PIN boxes: digits, Backspace | PhoenixSettings.tsx:420 | built | arrow keys between boxes not needed: one field |
 | Replays: Space, left, right, Esc | Replays.tsx:253 | built | mock |
-| Enter or Space on a player name | PlayerName.tsx:38 | missing |  |
+| Enter or Space on a player name | PlayerName.tsx:38 | built | not pressed yet |
 | Store calendar: arrows, Enter | StoreArchive.tsx:274 | built | mock |
 
 ## Never proven with the live game, in SexyVal either

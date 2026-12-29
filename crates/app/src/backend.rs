@@ -118,6 +118,8 @@ pub enum Event {
     Spending,
     /// New mastery numbers are saved.
     Mastery,
+    /// A match ended a moment ago, and Riot has its details.
+    MatchOver,
     /// Stretch or Boost did something.
     Pc,
     /// The store's way out, other accounts' stores, or WARP.
@@ -996,6 +998,7 @@ impl Backend {
             tokio::time::sleep(Duration::from_secs(90)).await;
             if let Some(b) = b.upgrade() {
                 b.new_match.store(true, Relaxed);
+                b.say(Event::MatchOver);
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
             let Some(b) = b.upgrade() else { return };
@@ -1467,6 +1470,8 @@ pub struct Model {
     pub spending: u64,
     /// Goes up when a match added to the saved mastery.
     pub mastery: u64,
+    /// Goes up after every match.
+    pub matches: u64,
     pub live: Arc<Live>,
     pub me: Option<Box<Row>>,
     /// Whose saved store and collection are shown while nobody is signed in.
@@ -1538,6 +1543,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             watch: Arc::default(),
             spending: 0,
             mastery: 0,
+            matches: 0,
             live: Arc::default(),
             me: None,
             last: None,
@@ -1625,6 +1631,7 @@ impl Model {
             Event::Archive(b, d) => (self.bundles, self.days) = (Arc::new(b), Arc::new(d)),
             Event::Spending => self.spending += 1,
             Event::Mastery => self.mastery += 1,
+            Event::MatchOver => self.matches += 1,
             Event::Pc | Event::Network | Event::Update | Event::Instant => {}
             Event::Lite(on) => {
                 self.lite = on;

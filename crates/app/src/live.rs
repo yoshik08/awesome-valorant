@@ -200,7 +200,7 @@ impl LiveScreen {
             Ranks::Loading => (half("Current", r.rank(), "…".into()), half("Peak", None, "…".into())),
         };
         let score = match sv_score(r.past.iter().map(|p| &p.line)) {
-            Some(s) => div().flex().gap(px(12.0)).when(narrow, |d| d.flex_wrap()).children(
+            Some(s) => div().flex().map(|d| if narrow { d.flex_col().gap(px(4.0)) } else { d.gap(px(12.0)) }).children(
                 [
                     ("SV", s.score.to_string()),
                     ("ACS", format!("{:.0}", s.acs)),
@@ -210,7 +210,17 @@ impl LiveScreen {
                     ("FB/rd", format!("{:.2}", s.first_kills)),
                     ("W–L", format!("{}–{}", s.won, s.lost)),
                 ]
-                .map(|(k, v)| stat(k, v, INK).flex_1()),
+                .map(|(k, v)| {
+                    if !narrow {
+                        return stat(k, v, INK).flex_1();
+                    }
+                    let k = match k {
+                        "SV" => "SV Score",
+                        "FB/rd" => "FB / round",
+                        k => k,
+                    };
+                    div().flex().items_center().justify_between().gap(px(8.0)).child(div().t_xs().text_color(FAINT).child(k)).child(div().t_sm().tabular().text_color(INK).child(v))
+                }),
             ),
             None => div().t_xs().text_color(MUTED).child(if r.past_done { "No SV Score: fewer than 3 recent matches with round data." } else { "Loading recent matches…" }),
         };
@@ -227,11 +237,11 @@ impl LiveScreen {
                     .gap(px(8.0))
                     .py(px(4.0))
                     .t_xs()
-                    .child(div().w(px(4.0)).h(px(16.0)).rounded_full().bg(c))
-                    .child(face(p.agent.as_ref().and_then(|a| a.1.as_ref()), 20.0, 6.0, window, cx))
+                    .child(div().w(px(4.0)).h(px(16.0)).flex_none().rounded_full().bg(c))
+                    .when(!narrow, |d| d.child(face(p.agent.as_ref().and_then(|a| a.1.as_ref()), 20.0, 6.0, window, cx)))
                     .child(div().flex_1().min_w_0().truncate().text_color(alpha(INK, 0.9)).child(p.map.clone()))
                     .child(n(56.0, format!("{}/{}/{}", l.kills, l.deaths, l.assists), alpha(INK, 0.9)))
-                    .child(n(52.0, if l.acs > 0 { format!("{} ACS", l.acs) } else { "–".into() }, MUTED))
+                    .when(!narrow, |d| d.child(n(52.0, if l.acs > 0 { format!("{} ACS", l.acs) } else { "–".into() }, MUTED)))
                     .child(n(40.0, l.score.clone(), c))
             })
             .collect();
