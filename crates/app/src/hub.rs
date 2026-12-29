@@ -148,13 +148,13 @@ impl Hub {
         let (first, now) = (self.friends.v.is_none(), b.time.wall_ms());
         let who = self.model.read(cx).whose();
         load::into(b, self, cx, |s| &mut s.friends, move |b, show| async move {
-            if first && let Some(f) = b.saved_view::<Friends>("Friends").await {
+            if first && let Some(f) = b.saved_view::<Friends>("Social", "friends").await {
                 show((f, None));
             }
             if up {
                 let f = b.social.friends().await?;
                 if let Some(who) = who {
-                    b.keep_view("Friends", who, f.clone()).await;
+                    b.keep_view("Social", "friends", who, f.clone()).await;
                 }
                 show((f, Some(now)));
             }

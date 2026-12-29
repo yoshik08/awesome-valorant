@@ -27,6 +27,8 @@ pub struct ImageStore {
     http: Arc<dyn Http>,
     index: Arc<DiskCache>,
     loading: Arc<Mutex<HashMap<String, Loading>>>,
+    /// The pictures of your own lineups.
+    own: Option<PathBuf>,
 }
 
 /// Game art, and Blitz's lineup thumbnails and map layouts.
@@ -38,7 +40,12 @@ fn allowed(u: &Url) -> bool {
 impl ImageStore {
     /// `dir`: `assets/img`.
     pub fn new(dir: PathBuf, http: Arc<dyn Http>, index: Arc<DiskCache>) -> Self {
-        Self { dir, http, index, loading: Arc::default() }
+        Self { dir, http, index, loading: Arc::default(), own: None }
+    }
+
+    /// Where `svlocal://img/…` pictures are.
+    pub fn with_own(self, dir: PathBuf) -> Self {
+        Self { own: Some(dir), ..self }
     }
 
     /// One file per URL: its SHA-1 and extension.
@@ -50,6 +57,10 @@ impl ImageStore {
 
     /// The picture's bytes: from disk, else downloaded and kept. The same picture asked for twice is loaded once.
     pub fn bytes(&self, url: &str) -> Loading {
+        if let Some(name) = crate::lineups::picture_name(url) {
+            let file = self.own.as_ref().map(|d| d.join(name));
+            return async move { tokio::task::spawn_blocking(move || std::fs::read(file?).ok()).await.ok().flatten().map(Arc::new).ok_or(NoPicture::Refused) }.boxed().shared();
+        }
         let Some(u) = Url::parse(url).ok().filter(allowed) else {
             return futures::future::ready(Err(NoPicture::Refused)).boxed().shared();
         };

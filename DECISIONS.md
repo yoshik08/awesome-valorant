@@ -24,3 +24,7 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **Display type is cut into static fonts** (`tools/make-fonts.py`). GPUI has no font width axis and no letter-spacing; SexyVal's titles are Archivo at 112 % and 122 % width with tight tracking. Families are renamed ("SV …") because they are modified OFL fonts.
 - **Silent re-login is plain HTTP first**, with the rule the /val Worker and Android already share (`classifyAuthorize`). A web view opens only for Riot's own page, when the user asks.
 - **The baseline is built from a clone at tag `v3.0.1`** in `.ref/` (git-ignored). The owner's checkout is one commit further and has untracked files; it is only read.
+- **"Played since" in Career is a menu of ranges**, not a date field: the ranges are what one picks, and there is no date picker to maintain.
+- **Notifications come from the tray icon** (`Shell_NotifyIcon`). Windows' newer kind needs a Start menu entry or registry keys for a program that isn't installed.
+- **Replay files are read without their network stream**: the reader steps over it on disk instead of loading 40 to 70 MB.
+- **Replays play at 60 frames a second** also on faster monitors; only the map and the time line are drawn for each.

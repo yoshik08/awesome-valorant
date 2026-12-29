@@ -66,11 +66,11 @@ impl Missions {
         let b = self.model.read(cx).backend.clone();
         let (first, owner) = (self.view.v.is_none(), self.owner.clone());
         load::into(b, self, cx, |s| &mut s.view, move |b, show| async move {
-            if first && let (Some(who), Some(p)) = (owner, b.saved_view::<Progression>("Missions").await) {
+            if first && let (Some(who), Some(p)) = (owner, b.saved_view::<Progression>("Missions", "missions").await) {
                 show((who, p, true));
             }
             let (who, p) = b.progression.read().await?;
-            b.keep_view("Missions", who.clone(), p.clone()).await;
+            b.keep_view("Missions", "missions", who.clone(), p.clone()).await;
             show((who, p, false));
             Ok(())
         });

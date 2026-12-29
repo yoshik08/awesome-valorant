@@ -301,6 +301,15 @@ impl Players {
         self.dir.join(safe + ".v2.json")
     }
 
+    /// A match this PC already has. Never asks Riot.
+    pub async fn saved_details(&self, id: &str) -> Option<Arc<Details>> {
+        if let Some(d) = self.state().held.iter().find(|d| d.match_id == id) {
+            return Some(d.clone());
+        }
+        let (file, id) = (self.file(id), id.to_owned());
+        tokio::task::spawn_blocking(move || files::read_json::<Details>(&file).ok()).await.ok().flatten().filter(|d| d.match_id == id && !d.players.is_empty()).map(Arc::new)
+    }
+
     /// A whole match: memory, disk, then Riot. `None`: Riot doesn't have it. Whoever asks for the same one shares it.
     pub async fn details(&self, id: &str, priority: f64) -> Found {
         let now = self.time.wall_ms();

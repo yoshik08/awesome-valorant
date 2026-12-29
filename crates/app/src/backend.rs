@@ -22,7 +22,9 @@ use sv_core::files;
 use sv_core::http::{Http, Net, Request};
 use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
+use sv_core::lineups::LineupService;
 use sv_core::live::LiveService;
+use sv_core::replays::ReplayService;
 use sv_core::loadout::LoadoutService;
 use sv_core::mastery::MasteryService;
 use sv_core::progression::ProgressionService;
@@ -54,6 +56,8 @@ pub struct Config {
     pub mock: Option<String>,
     /// The /val Worker: a fake one in mock runs, else none.
     pub val_base: Option<String>,
+    /// Where Valorant keeps downloaded replays; mock runs have a folder of their own. Only read.
+    pub demos: PathBuf,
 }
 
 impl Config {
@@ -61,7 +65,9 @@ impl Config {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let data = var("AWESOME_VALORANT_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(var("APPDATA").unwrap_or_default()).join("Awesome Valorant"));
         let local = |k: &str| var(k).filter(|u| u.starts_with("http://127.0.0.1:"));
-        Self { data, mock: local("AV_MOCK"), val_base: local("SEXYVAL_VAL_BASE") }
+        let mock = local("AV_MOCK");
+        let demos = if mock.is_some() { data.join("demos") } else { PathBuf::from(var("LOCALAPPDATA").unwrap_or_default()).join("VALORANT").join("Saved").join("Demos") };
+        Self { data, demos, mock, val_base: local("SEXYVAL_VAL_BASE") }
     }
 }
 
@@ -231,6 +237,8 @@ pub struct Backend {
     pub progression: ProgressionService,
     pub mastery: Arc<MasteryService>,
     pub social: Arc<SocialService>,
+    pub replays: Arc<ReplayService>,
+    pub lineups: Arc<LineupService>,
     pub players: Arc<Players>,
     pub career: Arc<CareerService>,
     live_changed: Arc<tokio::sync::Notify>,
@@ -247,7 +255,7 @@ impl Backend {
         let settings = Arc::new(SettingsFile::load(d.join("settings.json")));
         let limit = settings.clone();
         let index = DiskCache::load(d.clone(), time.clone(), move || limit.cache_limit_mb());
-        let images = Arc::new(ImageStore::new(d.join("assets").join("img"), http.clone(), index.clone()));
+        let images = Arc::new(ImageStore::new(d.join("assets").join("img"), http.clone(), index.clone()).with_own(d.join("lineups")));
         let catalogs = Arc::new(CatalogService::new(d.join("catalog"), http.clone(), time.clone(), index.clone()));
         let (archive, watch) = (StoreArchive::load(d), Watchlist::load(d.join("wishlist.json")));
         let stores = SavedStores::load(d.join("store-cache.json"), index.clone());
@@ -318,6 +326,10 @@ impl Backend {
         let progression = ProgressionService::new(session.clone(), catalogs.clone(), players.clone(), time.clone());
         let mastery = MasteryService::new(session.clone(), catalogs.clone(), players.clone(), career.clone(), time.clone(), d.join("mastery"));
         let social = Arc::new(SocialService::new(session.clone(), players.clone(), catalogs.clone(), d.join("friend-watch.json")));
+        let lineups = Arc::new(LineupService::new(http.clone(), time.clone(), index.clone(), d));
+        let saved_accounts = accounts.clone();
+        let own = Box::new(move || saved_accounts.list().into_iter().filter_map(|a| a.puuid).collect());
+        let replays = Arc::new(ReplayService::new(session.clone(), players.clone(), catalogs.clone(), index.clone(), d.join("replays"), config.demos.clone(), own));
         let (jars, folder, to_spending, own) = (accounts.clone(), d.clone(), events.clone(), accounts.clone());
         let spending = SpendingService::new(session.clone(), http.clone(), time.clone(), catalogs.clone(), SpendingOptions {
             data: d.clone(),
@@ -337,7 +349,7 @@ impl Backend {
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, loadout, progression, mastery, social, players, career, live_changed });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, loadout, progression, mastery, social, replays, lineups, players, career, live_changed });
         (b, images, inbox)
     }
 
@@ -692,16 +704,16 @@ impl Backend {
         }
     }
 
-    /// What a screen showed last time, for the account on screen.
-    pub async fn saved_view<T: serde::de::DeserializeOwned + Send + 'static>(self: &Arc<Self>, group: &'static str) -> Option<T> {
+    /// What a screen showed last time, for the account on screen. `group`: where Settings counts it.
+    pub async fn saved_view<T: serde::de::DeserializeOwned + Send + 'static>(self: &Arc<Self>, group: &'static str, name: &str) -> Option<T> {
         let who = self.session.snapshot().puuid.or_else(|| self.last.lock().unwrap().as_ref().map(|l| l.puuid.clone()))?;
-        let b = self.clone();
-        tokio::task::spawn_blocking(move || b.views.get::<T>(group, &who)).await.ok().flatten()
+        let (b, key) = (self.clone(), format!("{name}:{who}"));
+        tokio::task::spawn_blocking(move || b.views.get::<T>(group, &key)).await.ok().flatten()
     }
 
-    pub async fn keep_view<T: Serialize + Send + 'static>(self: &Arc<Self>, group: &'static str, who: String, v: T) {
-        let b = self.clone();
-        _ = tokio::task::spawn_blocking(move || b.views.keep(group, &who, &v)).await;
+    pub async fn keep_view<T: Serialize + Send + 'static>(self: &Arc<Self>, group: &'static str, name: &str, who: String, v: T) {
+        let (b, key) = (self.clone(), format!("{name}:{who}"));
+        _ = tokio::task::spawn_blocking(move || b.views.keep(group, &key, &v)).await;
     }
 
     fn say(&self, e: Event) {

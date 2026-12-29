@@ -3,7 +3,6 @@
 
 use crate::backend::{Level, Model};
 use crate::motion::Scroller;
-use crate::shell::not_built;
 use crate::sign_in;
 use crate::theme::white;
 use crate::theme::*;
@@ -903,4 +902,22 @@ impl Render for Settings {
             .children(bar)
             .children(question)
     }
+}
+
+/// A tab that exists in SexyVal and not here yet. Says so instead of pretending.
+fn not_built(what: &str) -> Div {
+    div()
+        .mt(px(24.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .rounded(px(28.0))
+        .bg(SURFACE)
+        .border_1()
+        .border_color(white(0.06))
+        .px(px(32.0))
+        .py(px(80.0))
+        .child(icon("hourglass-duotone", 36.0, FAINT))
+        .child(div().mt(px(16.0)).t_head(20.0).text_color(INK).child(format!("{what} isn’t built yet")))
+        .child(div().mt(px(6.0)).max_w(px(400.0)).text_center().t_sm().text_color(MUTED).child("It still lives in SexyVal. This is the first piece of the Rust version."))
 }

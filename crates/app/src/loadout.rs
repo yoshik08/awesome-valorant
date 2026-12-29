@@ -119,11 +119,11 @@ impl LoadoutScreen {
             b,
             cx,
             move |b, show: load::Show<Server>| async move {
-                if first && let (Some(who), Some(loadout)) = (owner, b.saved_view::<Loadout>("Loadout").await) {
+                if first && let (Some(who), Some(loadout)) = (owner, b.saved_view::<Loadout>("Collection", "loadout").await) {
                     show(Server { who, loadout, saved: true });
                 }
                 let (who, loadout) = b.loadout.read().await?;
-                b.keep_view("Loadout", who.clone(), loadout.clone()).await;
+                b.keep_view("Collection", "loadout", who.clone(), loadout.clone()).await;
                 show(Server { who, loadout, saved: false });
                 Ok(())
             },
@@ -179,7 +179,7 @@ impl LoadoutScreen {
             async move {
                 let r = b.loadout.apply(&who, &d).await;
                 if let Ok(l) = &r {
-                    b.keep_view("Loadout", who, l.clone()).await;
+                    b.keep_view("Collection", "loadout", who, l.clone()).await;
                     b.refresh_owned();
                 }
                 r

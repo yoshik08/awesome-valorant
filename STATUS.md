@@ -2,6 +2,25 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+## 2026-12-29, late: every sidebar screen exists
+
+All **mock only**. The logic of each was compared with SexyVal's own code on the same data (`tools/record-*.mjs`, `crates/shared/tests`), the screens looked at in screenshots.
+
+| Screen | Built | Notes |
+| --- | --- | --- |
+| Career, players, match details, rounds, lifetime, people you met | yes | opens from Live too |
+| MMR: solo, team, squad, insights, export | yes | same numbers as SexyVal on 60 matches |
+| Store: past bundles, history calendar, watchlist, spending, other accounts' stores | yes | Riot's own purchase page only against a stand-in |
+| Loadout: skins, levels, variants, buddies, player, presets, Apply | yes | Apply written to the mock only |
+| Missions and passes, Agent Mastery | yes | |
+| Party and queue, friends, leaderboard, agents, maps, weapons | yes | |
+| Lineups: Blitz library with clips, your own | yes | Blitz's public files are read for real |
+| Replays on the minimap, ults from `.vrf` files | yes | the file reader was tried on a made-up file only; playback takes about 31 % of one core |
+
+Windows notifications (watchlist, new bundle, friends) are sent from the tray icon. **Nobody has seen one yet**: checks run without an icon.
+
+Not built: the overlays (agent select, match found, ranks, hold Tab), Ctrl+K, account switcher, connection health, What's new, updates, Settings › Data & Recovery, Performance, Stretch, Boost, Diagnostics and part of Overlays and Network, the match archive, price list updates and HenrikDev prices, the Riot Client's event socket, starting hidden at login, the MMR chip on Live, full-screen video.
+
 ## 2026-12-29, night: the Live screen, first part
 
 | Piece | Built | Tested on the mock |
