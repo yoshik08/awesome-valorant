@@ -3,6 +3,7 @@
 use crate::backend::{Level, Model};
 use crate::charts;
 use crate::load::{self, Load};
+use crate::mmrchip::mmr_chip;
 use crate::motion::Scroller;
 use crate::pictures::Look;
 use crate::shell::Shell;
@@ -538,27 +539,9 @@ impl Career {
         let peak = rank("rank-peak", p.peak.as_ref(), None, window, cx);
         let card = p.card.as_ref().and_then(|c| art(std::slice::from_ref(c), 580.0, 188.0, Look::Cover, 0.0, 1.0, 0.0, window, cx));
         let tracker = p.name.as_ref().and_then(|(n, t)| tracker_url(n, t)).map(|u| btn("tracker", "tracker.gg").small().icon("arrow-square-out-bold", 12.0).on_click(move |_, cx| cx.open_url(&u)));
-        let chip = self.chip.v.as_ref().filter(|v| v.solo.usable > 0).map(|v| {
+        let chip = self.chip.v.as_ref().map(|v| {
             let icon = self.model.read(cx).backend.players.content().rank(v.solo.est_tier).and_then(|r| r.icon);
-            let (shell, who) = (self.shell.clone(), v.puuid.clone());
-            div()
-                .id("mmr-chip")
-                .flex()
-                .h(px(32.0))
-                .items_center()
-                .gap(px(6.0))
-                .rounded_full()
-                .bg(white(0.08))
-                .hover(|s| s.bg(white(0.14)))
-                .pl(px(6.0))
-                .pr(px(12.0))
-                .t_sm()
-                .medium()
-                .text_color(INK)
-                .child(rank_icon(icon.as_ref(), 20.0, window, cx))
-                .child(format!("Estimated MMR · {}", tier_name(v.solo.est_tier as f64, false)))
-                .tooltip(tooltip(format!("Our own estimate from RR changes and lobby ranks, {:?} confidence from {} matches. Riot doesn’t show real MMR.", v.solo.confidence, v.solo.usable)))
-                .on_click(move |_, _, cx| _ = shell.update(cx, |s, cx| s.open_mmr(who.clone(), cx)))
+            mmr_chip(Some(v), icon, v.puuid.clone(), self.shell.clone(), window, cx)
         });
         let today = if s.games > 0 { format!("{}{} RR", if s.net > 0 { "+" } else { "" }, s.net) } else { "None".into() };
         let climb = s.win_rate.map(|w| {

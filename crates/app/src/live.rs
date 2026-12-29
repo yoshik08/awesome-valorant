@@ -3,9 +3,11 @@
 
 use crate::backend::{Level, Model};
 use crate::career::{outcome, trs_tone};
+use crate::load::{self, Load};
+use crate::mmrchip::mmr_chip;
 use crate::motion::Scroller;
 use crate::pictures::Look;
-use crate::shell::Shell;
+use crate::shell::{Shell, View};
 use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
@@ -13,6 +15,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::json;
 use std::time::Duration;
+use sv_core::mmr::MmrView;
 use sv_shared::career::Lifetime;
 use sv_shared::format::clock;
 use sv_shared::live::{AgentSelect, Game, Live, MapInfo, Past, Queue, Rank, Ranks, Row, StartSide, form, mains, sv_score, tracker_estimate, tracker_url};
@@ -27,6 +30,9 @@ pub struct LiveScreen {
     open: [Option<String>; 2],
     closed: std::collections::HashSet<String>,
     lifetimes: std::collections::HashMap<String, Option<Result<Lifetime, String>>>,
+    /// The estimates asked for in opened rows. These and the lifetimes are forgotten with the match.
+    chips: std::collections::HashMap<String, Load<MmrView>>,
+    of_match: Option<String>,
     scroll: Scroller,
     _tick: Task<()>,
     _model: Subscription,
@@ -47,8 +53,16 @@ impl LiveScreen {
                 };
             }
         });
-        let _model = cx.observe(&model, |_, _, cx| cx.notify());
-        Self { model, shell, open: [None, None], closed: Default::default(), lifetimes: Default::default(), scroll: Scroller::default(), _tick, _model }
+        let _model = cx.observe(&model, |s: &mut Self, m, cx| {
+            let now = match_of(&m.read(cx).live).map(String::from);
+            if s.of_match != now {
+                s.of_match = now;
+                s.lifetimes.clear();
+                s.chips.clear();
+            }
+            cx.notify();
+        });
+        Self { model, shell, open: [None, None], closed: Default::default(), lifetimes: Default::default(), chips: Default::default(), of_match: None, scroll: Scroller::default(), _tick, _model }
     }
 
     fn copy(&self, text: String, said: String) -> Click {
@@ -94,17 +108,49 @@ impl LiveScreen {
 
     fn toggle(&mut self, who: &str, enemy: bool, detailed: bool, cx: &mut Context<Self>) {
         if detailed {
-            if !self.closed.remove(who) {
+            if self.closed.remove(who) {
+                // Closed and opened again: that asks for it, as the original has it.
+                self.ask(who.into(), cx);
+            } else {
                 self.closed.insert(who.into());
             }
         } else {
             let o = &mut self.open[usize::from(enemy)];
             *o = if o.as_deref() == Some(who) { None } else { Some(who.into()) };
             if o.is_some() {
-                self.lifetime(who.into(), cx);
+                self.ask(who.into(), cx);
             }
         }
         cx.notify();
+    }
+
+    fn ask(&mut self, who: String, cx: &mut Context<Self>) {
+        self.lifetime(who.clone(), cx);
+        self.chip(who, cx);
+    }
+
+    /// One at a time for each player, behind everything on screen.
+    fn chip(&mut self, who: String, cx: &mut Context<Self>) {
+        if self.chips.contains_key(&who) {
+            return;
+        }
+        let b = self.model.read(cx).backend.clone();
+        let (id, key) = (who.clone(), who.clone());
+        let job = load::run(
+            b,
+            cx,
+            move |b, show| async move { b.career.estimate(&id, None, true, show).await },
+            move |s: &mut Self, got, cx| {
+                if let Some(l) = s.chips.get_mut(&key) {
+                    match got {
+                        Ok(v) => l.v = Some(v),
+                        Err(e) => (l.busy, l.err) = (false, e),
+                    }
+                    cx.notify();
+                }
+            },
+        );
+        self.chips.insert(who, Load { v: None, busy: true, err: None, job });
     }
 
     /// Only for a row somebody opened: a whole roster's would be hundreds of requests.
@@ -121,7 +167,10 @@ impl LiveScreen {
             let end = b.rt.spawn(async move { c.lifetime(&id, 20, move |v| *put.lock().unwrap() = Some(v)).await }).await.unwrap_or_else(|_| Err(String::new()));
             let got = last.lock().unwrap().take();
             _ = this.update(cx, |s, cx| {
-                s.lifetimes.insert(who, Some(got.ok_or_else(|| end.err().unwrap_or_default())));
+                // Not there any more: the match it was asked in is over.
+                if let Some(l) = s.lifetimes.get_mut(&who) {
+                    *l = Some(got.ok_or_else(|| end.err().unwrap_or_default()));
+                }
                 cx.notify();
             });
         })
@@ -204,18 +253,24 @@ impl LiveScreen {
             Some(None) => div().w(px(260.0)).h(px(14.0)).child(skeleton(id("life"), 6.0)).into_any_element(),
             None => {
                 let (me, who) = (cx.entity(), r.puuid.clone());
-                btn(id("life-ask"), "Show lifetime")
-                    .small()
-                    .on_click(move |_, cx| {
+                div()
+                    .flex()
+                    .child(btn(id("life-ask"), "Show lifetime and estimated MMR").small().on_click(move |_, cx| {
                         let who = who.clone();
                         me.update(cx, |s, cx| {
-                            s.lifetime(who, cx);
+                            s.ask(who, cx);
                             cx.notify();
                         })
-                    })
+                    }))
                     .into_any_element()
             }
         };
+        let seen = self.lifetimes.contains_key(&r.puuid);
+        // A failed estimate leaves no chip behind.
+        let chip = self.chips.get(&r.puuid).filter(|l| l.busy || l.v.is_some()).map(|l| {
+            let icon = l.v.as_ref().and_then(|v| self.model.read(cx).backend.players.content().rank(v.solo.est_tier)).and_then(|r| r.icon);
+            mmr_chip(l.v.as_ref(), icon, r.puuid.clone(), self.shell.clone(), window, cx)
+        });
         let (shell, who) = (self.shell.clone(), r.puuid.clone());
         let tracker = r.name.as_ref().and_then(|(n, t)| tracker_url(n, t)).map(|u| btn(id("tracker"), "tracker.gg").small().icon("arrow-square-out-bold", 12.0).on_click(move |_, cx| cx.open_url(&u)));
         div()
@@ -232,8 +287,13 @@ impl LiveScreen {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .items_center()
                     .gap(px(8.0))
-                    .child(btn(id("profile"), "Full profile").small().icon("arrow-right-bold", 12.0).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx))))
+                    .children(chip)
+                    .when(seen, |d| {
+                        d.child(btn(id("profile"), "Full profile").small().icon("arrow-right-bold", 12.0).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx))))
+                    })
                     .children(tracker),
             )
     }
@@ -545,6 +605,10 @@ impl LiveScreen {
                     .child(div().t_xs().text_color(MUTED).child("seconds left")),
             )
             .children(which);
+        let shell = self.shell.clone();
+        let loadout = btn("to-loadout", "Loadout and skins").small().tone(Tone::Ghost).icon("arrow-right-bold", 13.0).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.go(View::Loadout, cx)));
+        let timer = div().flex().flex_col().flex_none().items_end().gap(px(10.0)).child(timer).child(loadout);
+        let ranks = cards(window.viewport_size()).then(|| self.enemy_ranks(v, window, cx)).flatten();
         let chips = vec!["Agent select".into(), v.mode.clone(), v.queue.clone(), format!("Team {}", if v.team.is_empty() { "?" } else { &v.team })];
         let banner = self.banner(v.map.as_ref(), true, side, chips, timer, window, cx);
         let detailed = self.is_detailed(v.allies.len(), window, cx);
@@ -585,8 +649,69 @@ impl LiveScreen {
         };
         div()
             .child(banner)
+            .children(ranks.map(|r| r.px(px(side)).pt(px(24.0))))
             .child(div().px(px(side)).pt(px(24.0)).flex().items_center().justify_between().child(div().t_head(18.0).text_color(INK).child("Agent select")).child(self.density(cx)))
             .child(div().px(px(side)).pt(px(12.0)).flex().items_start().gap(px(16.0)).child(ours).child(theirs))
+    }
+
+    /// `EnemyRanks`: the opponents at a glance, on a window big enough for it.
+    fn enemy_ranks(&self, v: &AgentSelect, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        if v.enemies.is_empty() {
+            return None;
+        }
+        let each: Vec<_> = v
+            .enemies
+            .iter()
+            .map(|p| {
+                let rank = p.rank();
+                let label = match (rank, &p.ranks) {
+                    (Some(r), _) => title_case(&r.name),
+                    (None, Ranks::Done { .. }) => "Unrated".into(),
+                    (None, Ranks::Error) => "Unavailable".into(),
+                    (None, Ranks::Loading) => "Loading…".into(),
+                };
+                let name = match &p.name {
+                    Some((n, t)) if t.is_empty() => n.clone(),
+                    Some((n, t)) => format!("{n}#{t}"),
+                    None if p.no_name => p.agent.as_ref().map_or_else(|| format!("Player {}", p.number), |a| a.0.clone()),
+                    None => "…".into(),
+                };
+                let peak = match &p.ranks {
+                    Ranks::Done { peak, act, .. } => peak.as_ref().map(|r| (r, act.clone())),
+                    _ => None,
+                };
+                let best = peak.map(|(r, act)| {
+                    let line = div().id(SharedString::from(format!("enemy-peak-{}", p.puuid))).mt(px(2.0)).flex().items_center().gap(px(4.0)).t_xs().text_color(MUTED);
+                    let line = line.child(rank_icon(r.icon.as_ref(), 16.0, window, cx)).child(format!("Peak {}", title_case(&r.name)));
+                    match act {
+                        Some(a) => line.tooltip(tooltip(a)),
+                        None => line,
+                    }
+                });
+                let (shell, who) = (self.shell.clone(), p.puuid.clone());
+                div()
+                    .id(SharedString::from(format!("enemy-rank-{}", p.puuid)))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .rounded(px(16.0))
+                    .bg(white(0.06))
+                    .hover(|s| s.bg(white(0.1)))
+                    .cursor_pointer()
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .children(rank.and_then(|r| r.icon.as_ref()).map(|i| rank_icon(Some(i), 28.0, window, cx)))
+                    .child(div().min_w_0().child(div().t_sm().semibold().text_color(INK).child(label)).child(div().max_w(px(200.0)).t_xs().text_color(MUTED).child(name)).children(best))
+                    .tooltip(tooltip("Open full profile"))
+                    .on_click(move |_, _, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx)))
+            })
+            .collect();
+        let head = div().flex().items_center().justify_between().child(div().t_head(16.0).text_color(INK).child("Enemy ranks"));
+        Some(
+            div()
+                .child(head.child(div().t_xs().text_color(MUTED).child(format!("{}/{} players visible", v.enemies.len(), v.enemy_size))))
+                .child(div().mt(px(8.0)).flex().flex_wrap().gap(px(8.0)).children(each)),
+        )
     }
 
     fn in_game(&self, v: &Game, side: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -619,7 +744,7 @@ impl LiveScreen {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().t_xs().text_color(FAINT).child("Click a player for ranks, SV Score, their last five and lifetime stats. Click a name to copy it."))
+                    .child(div().t_xs().text_color(FAINT).child("Click a player for ranks, SV Score, their last five, lifetime stats and estimated MMR. Click a name to copy it."))
                     .child(
                         div()
                             .flex()
@@ -790,5 +915,39 @@ impl Render for LiveScreen {
                 ),
             )
             .children(bar)
+    }
+}
+
+/// The match on screen: what was asked about its players goes with it.
+fn match_of(live: &Live) -> Option<&str> {
+    match live {
+        Live::AgentSelect(v) => Some(&v.id),
+        Live::InGame(v) => Some(&v.id),
+        _ => None,
+    }
+}
+
+/// `CARDS_WIDE`: from this size up the original lays agent select out as cards, with the enemy ranks above.
+fn cards(window: Size<Pixels>) -> bool {
+    window.width >= px(1500.0) && window.height >= px(860.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cards, match_of};
+    use gpui_kit::{px, size};
+    use sv_shared::live::{Game, Live};
+
+    #[test]
+    fn enemy_ranks_need_a_window_both_wide_and_tall() {
+        assert!(cards(size(px(1500.0), px(860.0))));
+        assert!(!cards(size(px(1499.0), px(900.0))) && !cards(size(px(1600.0), px(859.0))));
+    }
+
+    #[test]
+    fn what_was_asked_goes_when_the_match_does() {
+        let game = Live::InGame(Box::new(Game { id: "m1".into(), ..Default::default() }));
+        assert_eq!(match_of(&game), Some("m1"));
+        assert_eq!(match_of(&Live::Menus), None);
     }
 }

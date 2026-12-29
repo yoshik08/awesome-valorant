@@ -17,6 +17,7 @@ mod mastery;
 mod match_sheet;
 mod missions;
 mod mmr;
+mod mmrchip;
 mod modal;
 mod motion;
 mod network;
