@@ -367,6 +367,11 @@ impl Names {
         self.seasons.iter().find_map(|s| s.span.filter(|(a, b)| *a <= now && now < *b).map(|x| (s.id.as_str(), x.0)))
     }
 
+    /// The act now: its id, start and end.
+    pub fn act_span(&self, now: i64) -> Option<(&str, i64, i64)> {
+        self.seasons.iter().find_map(|s| s.span.filter(|(a, b)| *a <= now && now < *b).map(|(a, b)| (s.id.as_str(), a, b)))
+    }
+
     /// "Episode 9 Act III".
     pub fn act_label(&self, id: &str) -> Option<String> {
         let act = self.seasons.iter().find(|s| s.id == id && !s.name.is_empty())?;

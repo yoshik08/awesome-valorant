@@ -53,15 +53,6 @@ fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-fn ago(t: i64, now: i64) -> String {
-    match (now - t).max(0) / 1000 {
-        s @ 0..60 => format!("{s}s ago"),
-        s @ 60..3600 => format!("{}m ago", s / 60),
-        s @ 3600..86_400 => format!("{}h ago", s / 3600),
-        s => format!("{}d ago", s / 86_400),
-    }
-}
-
 impl Spending {
     pub fn new(model: Entity<Model>, shell: WeakEntity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut input = |hint: &'static str| cx.new(|cx| InputState::new(window, cx).placeholder(hint));

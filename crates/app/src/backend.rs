@@ -24,6 +24,8 @@ use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
 use sv_core::live::LiveService;
 use sv_core::loadout::LoadoutService;
+use sv_core::mastery::MasteryService;
+use sv_core::progression::ProgressionService;
 use sv_core::players::Players;
 use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
 use sv_core::saved::{LastAccount, SavedStores, SavedViews};
@@ -36,7 +38,7 @@ use sv_shared::cache::{Area, budget, cache_settings};
 use sv_shared::catalog_build::shared_name_prefix;
 use sv_shared::collection::{OwnedSets, parse_owned_items};
 use sv_shared::connection::{AuthUrls, TokenSource};
-use sv_shared::live::{Live, Names, Row};
+use sv_shared::live::{Live, Names, Phase, Row};
 use sv_shared::plain_error::{riot_status_text, store_error_text};
 use sv_shared::pricing::{ObservedPrice, OfferPrices, PriceList, PriceMap, build_price_map, record_prices};
 use sv_shared::types::{AccountInfo, Catalog, CatalogStatus, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
@@ -225,6 +227,8 @@ pub struct Backend {
     pub syncs: Mutex<std::collections::BTreeMap<String, AccountSync>>,
     pub live: Arc<LiveService>,
     pub loadout: LoadoutService,
+    pub progression: ProgressionService,
+    pub mastery: Arc<MasteryService>,
     pub players: Arc<Players>,
     pub career: Arc<CareerService>,
     live_changed: Arc<tokio::sync::Notify>,
@@ -309,6 +313,8 @@ impl Backend {
         let live = LiveService::new(players.clone(), time.clone(), move || poke.notify_one());
         let loadout = LoadoutService::new(session.clone(), d.join("loadout-presets.json"));
         let career = CareerService::new(players.clone(), d.clone(), index.clone(), time.clone());
+        let progression = ProgressionService::new(session.clone(), catalogs.clone(), players.clone(), time.clone());
+        let mastery = MasteryService::new(session.clone(), catalogs.clone(), players.clone(), career.clone(), time.clone(), d.join("mastery"));
         let (jars, folder, to_spending, own) = (accounts.clone(), d.clone(), events.clone(), accounts.clone());
         let spending = SpendingService::new(session.clone(), http.clone(), time.clone(), catalogs.clone(), SpendingOptions {
             data: d.clone(),
@@ -328,7 +334,7 @@ impl Backend {
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, loadout, players, career, live_changed });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, archive, watch, spending, others_at: Default::default(), syncs: Mutex::default(), live, loadout, progression, mastery, players, career, live_changed });
         (b, images, inbox)
     }
 
@@ -497,7 +503,7 @@ impl Backend {
         let b = Arc::downgrade(self);
         let changed = self.live_changed.clone();
         self.rt.spawn(async move {
-            let (mut wait, mut trouble) = (0u64, None::<String>);
+            let (mut wait, mut trouble, mut in_game) = (0u64, None::<String>, false);
             loop {
                 let Some(b) = b.upgrade() else { return };
                 let poll = b.settings.number("pollMs").map_or(5000, |n| (n as u64).clamp(2000, 30_000));
@@ -521,7 +527,13 @@ impl Backend {
                         wait
                     }
                 };
-                b.say(Event::Live(Box::new(b.live.view()), b.live.me().map(Box::new)));
+                let view = b.live.view();
+                let playing = view.phase() == Phase::InGame;
+                if in_game && !playing {
+                    b.match_ended();
+                }
+                in_game = playing;
+                b.say(Event::Live(Box::new(view), b.live.me().map(Box::new)));
                 let until = tokio::time::Instant::now() + Duration::from_millis(next);
                 // Names and ranks arrive in bursts: one redraw for each burst.
                 while tokio::time::timeout_at(until, changed.notified()).await.is_ok() {
@@ -529,6 +541,20 @@ impl Backend {
                     b.say(Event::Live(Box::new(b.live.view()), b.live.me().map(Box::new)));
                     b.say(Event::Players);
                 }
+            }
+        });
+    }
+
+    /// A game just ended: two minutes later Riot has counted it.
+    fn match_ended(self: &Arc<Self>) {
+        let b = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            let Some(b) = b.upgrade() else { return };
+            if let Some(me) = b.session.snapshot().puuid
+                && let Err(e) = b.mastery.refresh(&me).await
+            {
+                log::warn!("mastery after a match: {e}");
             }
         });
     }

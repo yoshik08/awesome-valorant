@@ -1,6 +1,6 @@
 //! SexyVal's controls (`components/ui.tsx`, `components/kit.tsx`), drawn to the same measures.
 
-use crate::motion::{ease_out, entered, glide};
+use crate::motion::{Scroller, ease_out, entered, glide};
 use crate::pictures::{Look, Picture, light, picture};
 use crate::theme::white;
 use crate::theme::*;
@@ -261,6 +261,13 @@ pub fn art(sources: &[String], width: f32, height: f32, look: Look, radius: f32,
     None
 }
 
+/// The same without its colours.
+pub fn art_gray(source: &str, width: f32, height: f32, look: Look, radius: f32, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    let Picture::Ready(d) = picture(source, px(width), px(height), look, window, cx) else { return None };
+    let o = d.opacity(window, cx);
+    Some(div().absolute().size_full().opacity(o).child(d.gray().element(px(radius), 1.0, 0.0)).into_any_element())
+}
+
 pub fn glow(width: f32, height: f32, fill: Rgba, color: Rgba, stage: bool, radius: f32, window: &mut Window, cx: &mut App) -> AnyElement {
     light(px(width), px(height), bytes(fill), bytes(color), stage, window, cx).element(px(radius), 1.0, 0.0).into_any_element()
 }
@@ -404,6 +411,50 @@ pub fn title_case(s: &str) -> String {
 /// Small label over a number.
 pub fn stat(label: impl Into<SharedString>, value: impl Into<SharedString>, color: Rgba) -> Div {
     div().min_w_0().child(div().t_2xs().text_color(FAINT).child(label.into())).child(div().mt(px(2.0)).t_num(15.0).text_color(color).child(value.into()))
+}
+
+/// How wide a page's content is: at most `max`, with room on both sides.
+pub fn page_width(scroll: &Scroller, max: f32, window: &Window) -> (f32, f32) {
+    let (view, win) = (f32::from(scroll.view().size.width), window.viewport_size().width);
+    let full = if view > 0.0 { view } else { f32::from(win) - if win >= px(1280.0) { 236.0 } else { 204.0 } };
+    let pad = if win >= px(1280.0) { 40.0 } else { 24.0 };
+    ((full - GUTTER).min(max) - pad * 2.0, pad)
+}
+
+/// A screen's scrolling page. `of` is where the screen keeps its scroller.
+pub fn page<V: Render>(id: &'static str, scroll: &Scroller, of: fn(&mut V) -> &mut Scroller, max: f32, body: impl IntoElement, window: &Window, cx: &mut Context<V>) -> Div {
+    let (width, pad) = page_width(scroll, max, window);
+    let bar = scrollbar(scroll.top(), scroll.limit(), f32::from(scroll.view().size.height));
+    let wheel = cx.listener(move |s: &mut V, e: &ScrollEvent, _, cx| {
+        if of(s).wheel(e) {
+            crate::preview::scrolled(cx.entity_id(), cx);
+            cx.stop_propagation();
+            cx.notify();
+        }
+    });
+    let inner = div().w(px(width + pad * 2.0)).mx_auto().px(px(pad)).pt(px(24.0)).pb(px(80.0)).child(body);
+    div().relative().size_full().child(div().id(id).size_full().overflow_y_scroll().track_scroll(&scroll.handle).child(div().on_scroll(wheel).pr(px(GUTTER)).child(inner))).children(bar)
+}
+
+/// A page's title with something on its right.
+pub fn page_head(title: impl Into<SharedString>, window: &Window) -> Div {
+    div().mb(px(24.0)).flex().items_end().justify_between().gap(px(24.0)).child(div().t_page(window.viewport_size().width).text_color(INK).child(title.into()))
+}
+
+/// A thin progress bar.
+pub fn bar(value: f64, max: f64, height: f32, color: Rgba) -> Div {
+    let part = if max > 0.0 { (value / max).clamp(0.0, 1.0) } else { 0.0 };
+    div().w_full().h(px(height)).rounded_full().bg(white(0.1)).child(div().h_full().w(relative(part as f32)).rounded_full().bg(color))
+}
+
+/// "5m ago"
+pub fn ago(t: i64, now: i64) -> String {
+    match (now - t).max(0) / 1000 {
+        s @ 0..60 => format!("{s}s ago"),
+        s @ 60..3600 => format!("{}m ago", s / 60),
+        s @ 3600..86_400 => format!("{}h ago", s / 3600),
+        s => format!("{}d ago", s / 86_400),
+    }
 }
 
 /// Shown from the last time, until Riot answers.

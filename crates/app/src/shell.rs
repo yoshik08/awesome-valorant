@@ -5,7 +5,9 @@ use crate::career::Career;
 use crate::collection::Collection;
 use crate::live::LiveScreen;
 use crate::loadout::LoadoutScreen;
+use crate::mastery::MasteryScreen;
 use crate::match_sheet::MatchSheet;
+use crate::missions::Missions;
 use crate::mmr::MmrScreen;
 use crate::motion::{ease_out, entered, glide};
 use crate::pictures;
@@ -103,6 +105,8 @@ pub struct Shell {
     pub career: Entity<Career>,
     pub mmr: Entity<MmrScreen>,
     pub loadout: Entity<LoadoutScreen>,
+    pub missions: Entity<Missions>,
+    pub mastery: Entity<MasteryScreen>,
     pub match_sheet: Option<Entity<MatchSheet>>,
     /// A box over the screen; the skin sheet opens above it.
     pub over: Option<AnyView>,
@@ -141,12 +145,14 @@ impl Shell {
         let live = cx.new(|cx| LiveScreen::new(model.clone(), me.clone(), cx));
         let career = cx.new(|cx| Career::new(model.clone(), me.clone(), window, cx));
         let mmr = cx.new(|cx| MmrScreen::new(model.clone(), me.clone(), window, cx));
-        let loadout = cx.new(|cx| LoadoutScreen::new(model.clone(), me, window, cx));
+        let loadout = cx.new(|cx| LoadoutScreen::new(model.clone(), me.clone(), window, cx));
+        let missions = cx.new(|cx| Missions::new(model.clone(), window, cx));
+        let mastery = cx.new(|cx| MasteryScreen::new(model.clone(), cx));
         let settings = cx.new(|cx| Settings::new(model.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
-        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, loadout, match_sheet: None, over: None, over_back: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
+        Self { model, view: View::Store, since: Instant::now(), live, career, mmr, loadout, missions, mastery, match_sheet: None, over: None, over_back: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
     /// A screen picked in the sidebar: Career is yours there.
@@ -224,8 +230,11 @@ impl Shell {
             let who = self.player.clone();
             self.mmr.update(cx, |m, cx| m.show(who, cx));
         }
-        if v == View::Loadout {
-            self.loadout.update(cx, |l, cx| l.show(cx));
+        match v {
+            View::Loadout => self.loadout.update(cx, |l, cx| l.show(cx)),
+            View::Missions => self.missions.update(cx, |l, cx| l.show(cx)),
+            View::Mastery => self.mastery.update(cx, |l, cx| l.show(cx)),
+            _ => {}
         }
         if self.view != v {
             self.view = v;
@@ -257,6 +266,7 @@ impl Shell {
             match self.view {
                 View::Collection => self.collection.update(cx, |c, cx| c.close_menu(cx)),
                 View::Loadout => self.loadout.update(cx, |l, cx| l.close(cx)),
+                View::Mastery => self.mastery.update(cx, |l, cx| l.close(cx)),
                 _ => {}
             }
             return;
@@ -444,6 +454,8 @@ impl Render for Shell {
         let screen = match self.view {
             View::Live => self.live.clone().cached(full).into_any_element(),
             View::Career => self.career.clone().cached(full).into_any_element(),
+            View::Missions => self.missions.clone().cached(full).into_any_element(),
+            View::Mastery => self.mastery.clone().cached(full).into_any_element(),
             View::Loadout => self.loadout.clone().cached(full).into_any_element(),
             View::Mmr => self.mmr.clone().cached(full).into_any_element(),
             View::Store => self.store.clone().cached(full).into_any_element(),

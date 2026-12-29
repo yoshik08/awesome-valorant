@@ -261,7 +261,7 @@ impl CareerService {
 
     // ---------- your history ----------
 
-    async fn history_rows(&self, who: &str) -> (Vec<HistoryRow>, Vec<Update>) {
+    pub(crate) async fn history_rows(&self, who: &str) -> (Vec<HistoryRow>, Vec<Update>) {
         let (matches, updates, file) = (self.data.join("matches"), self.data.join("mmr-updates"), self.data.join("warehouse").join(safe(who) + ".json"));
         let (who, now) = (who.to_owned(), self.time.wall_ms());
         tokio::task::spawn_blocking(move || {

@@ -257,6 +257,8 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                     s.mmr.update(cx, |m, cx| m.pick(sub == "team", cx));
                 }
                 "loadout" => s.go(View::Loadout, cx),
+                "missions" => s.go(View::Missions, cx),
+                "mastery" => s.go(View::Mastery, cx),
                 "career" => {
                     s.go(View::Career, cx);
                     s.career.update(cx, |c, cx| c.tab(sub.parse().unwrap_or(0), cx));
@@ -333,6 +335,12 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         "loadout" => {
             let l = shell.read(cx).loadout.clone();
             say(format!("loadout {arg}: {}", l.update(cx, |l, cx| l.try_out(arg, cx))));
+        }
+        "missions" => say(format!("missions {arg}: {}", shell.read(cx).missions.read(cx).summary())),
+        "scroll-missions" => shell.read(cx).missions.clone().update(cx, |m, cx| m.jump(arg.parse().unwrap_or(0.0), cx)),
+        "mastery" => {
+            let l = shell.read(cx).mastery.clone();
+            say(format!("mastery {arg}: {}", l.update(cx, |l, cx| l.try_out(arg, cx))));
         }
         "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),

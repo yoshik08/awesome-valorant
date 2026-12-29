@@ -82,7 +82,8 @@ pub enum Picture {
 }
 
 #[derive(Clone)]
-pub struct Drawable(Ready);
+pub struct Drawable(Ready, bool);
+
 
 fn render_image(b: Bitmap) -> Arc<RenderImage> {
     let buffer = image::RgbaImage::from_raw(b.width, b.height, b.bgra).expect("a bitmap's size matches its bytes");
@@ -259,7 +260,7 @@ pub fn picture(url: &str, width: Pixels, height: Pixels, look: Look, window: &mu
         e.drawn.store(now, Ordering::Relaxed);
         match &e.slot {
             Slot::Loading => return Picture::Loading,
-            Slot::Ready(r) => return Picture::Ready(Drawable(r.clone())),
+            Slot::Ready(r) => return Picture::Ready(Drawable(r.clone(), false)),
             Slot::Missing { again_after: None } => return Picture::Missing,
             Slot::Missing { again_after: Some(t) } if *t > Instant::now() => return Picture::Missing,
             Slot::Missing { .. } => {}
@@ -326,10 +327,15 @@ pub fn light(width: Pixels, height: Pixels, fill: [u8; 3], color: [u8; 3], stage
     let e = &p.entries[&key];
     e.drawn.store(p.clock.get(), Ordering::Relaxed);
     let Slot::Ready(r) = &e.slot else { unreachable!("lights are never loading") };
-    Drawable(r.clone())
+    Drawable(r.clone(), false)
 }
 
 impl Drawable {
+    /// Without its colours.
+    pub fn gray(self) -> Self {
+        Self(self.0, true)
+    }
+
     /// How visible it is: pictures that had to load fade in over 240 ms.
     pub fn opacity(&self, window: &Window, cx: &App) -> f32 {
         if self.0.instant { 1.0 } else { crate::motion::entered(self.0.since, 240, crate::motion::ease_out, window, cx) }
@@ -337,7 +343,7 @@ impl Drawable {
 
     /// Fills the parent (the box it was asked for). `grow` scales it around the middle, `lift` moves it up.
     pub fn element(self, radius: Pixels, grow: f32, lift: f32) -> impl IntoElement {
-        let r = self.0;
+        let Self(r, gray) = self;
         canvas(
             |_, _, _| {},
             move |b: Bounds<Pixels>, (), window, _| {
@@ -346,7 +352,7 @@ impl Drawable {
                 let own = Bounds { origin: b.origin + point(at(r.x), at(r.y)), size: size(at(r.width as i32), at(r.height as i32)) };
                 let c = b.center() - point(px(0.0), px(lift));
                 let grown = Bounds { origin: point(c.x + (own.origin.x - b.center().x) * grow, c.y + (own.origin.y - b.center().y) * grow), size: size(own.size.width * grow, own.size.height * grow) };
-                if let Err(e) = window.paint_image(grown, grown, Corners::all(radius), r.image, 0, false) {
+                if let Err(e) = window.paint_image(grown, grown, Corners::all(radius), r.image, 0, gray) {
                     log::warn!("picture: {e}");
                 }
             },
