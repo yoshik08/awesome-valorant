@@ -326,6 +326,8 @@ pub struct Backend {
     pub players: Arc<Players>,
     pub career: Arc<CareerService>,
     live_changed: Arc<tokio::sync::Notify>,
+    /// A match ended and isn't in your history yet.
+    new_match: AtomicBool,
 }
 
 impl Backend {
@@ -553,6 +555,7 @@ impl Backend {
             players,
             career,
             live_changed,
+            new_match: AtomicBool::new(false),
         });
         let me = Arc::downgrade(&b);
         _ = b.settings.changed.set(Box::new(move |key| {
@@ -925,11 +928,37 @@ impl Backend {
         });
     }
 
-    /// A game just ended: two minutes later Riot has counted it.
-    fn match_ended(self: &Arc<Self>) {
+    /// Your finished matches (`warehouse/`), kept up without opening the MMR screen. Lightweight mode puts it off.
+    fn keep_history(self: &Arc<Self>) {
         let b = Arc::downgrade(self);
         self.rt.spawn(async move {
-            tokio::time::sleep(Duration::from_secs(120)).await;
+            let mut last = Instant::now();
+            loop {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                let Some(b) = b.upgrade() else { return };
+                let due = last.elapsed() > Duration::from_secs(15 * 60) || b.new_match.load(Relaxed);
+                if due && !b.holds("your match history") {
+                    b.new_match.store(false, Relaxed);
+                    last = Instant::now();
+                    b.career.store_matches().await;
+                }
+            }
+        });
+    }
+
+    /// A game just ended. A minute and a half later its details are there, after two Riot has counted it.
+    fn match_ended(self: &Arc<Self>) {
+        // What was read before is from before this match.
+        if let Some(me) = self.session.snapshot().puuid {
+            self.players.forget(&me);
+        }
+        let b = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(90)).await;
+            if let Some(b) = b.upgrade() {
+                b.new_match.store(true, Relaxed);
+            }
+            tokio::time::sleep(Duration::from_secs(30)).await;
             let Some(b) = b.upgrade() else { return };
             if let Some(me) = b.session.snapshot().puuid
                 && let Err(e) = b.mastery.refresh(&me).await
@@ -1495,6 +1524,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
     backend.keep_live();
     backend.keep_others();
     backend.keep_friends();
+    backend.keep_history();
     backend.keep_vault();
     backend.show_archive();
     model

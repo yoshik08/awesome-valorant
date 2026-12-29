@@ -297,6 +297,13 @@ impl CareerService {
         .unwrap_or_default()
     }
 
+    /// Takes matches seen since the last time into your history file.
+    pub async fn store_matches(&self) {
+        if let Some(me) = self.me() {
+            self.history_rows(&me).await;
+        }
+    }
+
     /// What this PC knows about your matches, in one queue or all ("").
     pub async fn my_history(&self, queue: &str) -> Option<HistoryView> {
         let me = self.me()?;

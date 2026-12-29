@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 741 built, 73 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 744 built, 70 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -1046,7 +1046,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Stores of the other saved accounts | core/services/storeSync.ts:111 | built | mock |
 | Watch list check on every store | core/services/storeSync.ts | built | mock |
 | Web store: key at open, daily, retry, phone poll | core/services/valWebSync.ts:144-298 | built | end-to-end test with a fake clock |
-| Match archive after a match (+90 s) and every 15 min | core/app.ts:428-486 | missing |  |
+| Match archive after a match (+90 s) and every 15 min | core/app.ts:428-486 | built | waits while Valorant runs, as in the original |
 | Mastery after a match (+120 s) | core/app.ts:488 | built | mock |
 | Friend watch | core/app.ts:464 | built | mock |
 | Backups (Data vault) | core/services/vault.ts:220 | built | unit tests; mock |
@@ -1065,13 +1065,13 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 ## Notifications
 
-| Notification | Source | Status |
-| --- | --- | --- |
+| Notification | Source | Status | Note |
+| --- | --- | --- | --- |
 | Wishlist skin in …’s store | core/app.ts:340 | built |
 | New bundle in the store | core/app.ts:337 | built |
 | Friend … (came online) | core/app.ts:468 | built |
-| Sign-in needed / account notices | core/app.ts:307 | missing |
-| Update ready | main/update.ts | missing |
+| Sign-in needed / account notices | core/app.ts:307 | built |
+| Update ready | main/update.ts | built | SexyVal sends none on Windows either: it says “Updated to …” in the app afterwards, and so does this |
 
 ## Tray
 
