@@ -107,7 +107,8 @@ pub(crate) fn split(left: impl IntoElement, right: impl IntoElement) -> Div {
 }
 
 pub(crate) fn words(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
-    div().child(div().t_base().text_color(INK).child(title.into())).child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint.into()))
+    let hint: SharedString = hint.into();
+    div().child(div().t_base().text_color(INK).child(title.into())).when(!hint.is_empty(), |d| d.child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint)))
 }
 
 impl Settings {
@@ -672,9 +673,17 @@ impl Settings {
         let column = || div().flex_1().min_w_0().flex().flex_col().gap(px(36.0));
         div()
             .child(
-                div().flex().items_start().gap(px(32.0)).child(column().child(app).child(updates).child(cache).child(connection)).child(column().child(videos).child(live).child(look).children(mock)),
+                div().flex().items_start().gap(px(32.0)).child(column().child(app).child(updates).child(cache).child(videos)).child(column().child(live).child(look).child(connection).children(mock)),
             )
             .child(Self::small_print())
+    }
+
+    /// The panel on screen and the sample follow every change at once.
+    pub(crate) fn overlay_changed(&self, cx: &mut Context<Self>) {
+        crate::overlays::refresh(cx);
+        if let Some((o, _)) = &self.overlay {
+            o.show(Panel { map: Some("Split".into()), icon: None, side: Some(Side::Attack), found: false }, crate::overlays::place(&self.model.read(cx).backend.settings));
+        }
     }
 
     fn overlays(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -683,26 +692,13 @@ impl Settings {
         let s = self.model.read(cx).backend.settings.clone();
         let at = |list: &[(&str, &str)], key: &str, default: usize| s.text(key).and_then(|v| list.iter().position(|x| x.0 == v)).unwrap_or(default);
         let me = cx.entity();
-        // The panel on screen and the sample follow every change at once.
         let set = |key: &'static str| {
-            let (s, me) = (s.clone(), me.clone());
-            move |v: serde_json::Value, cx: &mut App| {
-                s.set(key, v);
-                crate::overlays::refresh(cx);
-                me.update(cx, |s, cx| {
-                    if let Some((o, _)) = &s.overlay {
-                        o.show(Panel { map: Some("Split".into()), icon: None, side: Some(Side::Attack), found: false }, crate::overlays::place(&s.model.read(cx).backend.settings));
-                    }
-                    cx.notify();
-                });
-            }
+            let me = me.clone();
+            move |v: serde_json::Value, cx: &mut App| me.update(cx, |s, cx| s.set(key, v, cx))
         };
-        let pick = |id: &'static str, list: &'static [(&'static str, &'static str)], key: &'static str, on: usize| {
-            let set = set(key);
-            segmented(id, list.iter().map(|x| x.1), on, move |i, _, cx| set(json!(list[i].0), cx)).small()
-        };
-        let place = pick("overlay-place", &PLACES, "overlayPosition", at(&PLACES, "overlayPosition", 0));
-        let size = pick("overlay-size", &SIZES, "overlayScale", at(&SIZES, "overlayScale", 1));
+        let menu = |list: &[(&str, &str)]| list.iter().map(|(v, n)| (json!(v), (*n).to_owned())).collect::<Vec<_>>();
+        let place = self.choice("overlayPosition", &json!(PLACES[at(&PLACES, "overlayPosition", 0)].0), menu(&PLACES), window, cx);
+        let size = self.choice("overlayScale", &json!(SIZES[at(&SIZES, "overlayScale", 1)].0), menu(&SIZES), window, cx);
         let mut switch = |key: &'static str, label: &'static str, hint: &'static str, cx: &mut Context<Self>| {
             let set = set(key);
             toggle(key, s.bool(key, true), label, hint, window, cx, move |v, _, cx| set(json!(v), cx))
@@ -716,7 +712,7 @@ impl Settings {
                 .py(px(14.0))
                 .t_sm()
                 .text_color(INK)
-                .child(dot(8.0, WARN))
+                .child(icon("warning-circle-fill", 18.0, WARN))
                 .child("Valorant is in Fullscreen. Switch Display Mode to Windowed Fullscreen to see the overlay.")
                 .into_any_element()
         });
@@ -736,13 +732,11 @@ impl Settings {
         );
         let monitors = sv_overlay::monitors();
         let display = (monitors.len() > 1).then(|| {
-            let known = s.text("overlayDisplay");
-            let on = monitors.iter().position(|m| Some(&m.device) == known.as_ref()).map_or(0, |i| i + 1);
-            let names: Vec<String> =
-                std::iter::once("Primary".to_owned()).chain(monitors.iter().enumerate().map(|(i, m)| format!("{} · {}×{}", i + 1, m.bounds.2 - m.bounds.0, m.bounds.3 - m.bounds.1))).collect();
-            let set = set("overlayDisplay");
-            let pick = segmented("overlay-display", names, on, move |i, _, cx| set(if i == 0 { json!(null) } else { json!(monitors[i - 1].device) }, cx)).small();
-            split(words("Display", "The one Valorant is on."), pick).into_any_element()
+            let known = s.text("overlayDisplay").filter(|d| monitors.iter().any(|m| m.device == *d));
+            let mut all = vec![(json!(null), "Primary display".to_owned())];
+            all.extend(monitors.iter().enumerate().map(|(i, m)| (json!(m.device), format!("Display {} · {}×{}", i + 1, m.bounds.2 - m.bounds.0, m.bounds.3 - m.bounds.1))));
+            let pick = self.choice("overlayDisplay", &json!(known), all, window, cx);
+            split(words("Display", ""), pick).into_any_element()
         });
         let sample = me.clone();
         let foot = |t: &'static str| div().mt(px(10.0)).px(px(4.0)).t_xs().text_color(FAINT).child(t);
@@ -750,8 +744,8 @@ impl Settings {
             warning,
             Some(map),
             Some(found),
-            Some(split(words("Position", "Where it sits on the screen."), place).into_any_element()),
-            Some(split(words("Size", "How big it is."), size).into_any_element()),
+            Some(split(words("Position", ""), place).into_any_element()),
+            Some(split(words("Size", ""), size).into_any_element()),
             display,
             Some(
                 split(words("Sample", "Shows a made-up match for five seconds. Clicks go through it."), btn("sample", "Show").on_click(move |_, cx| sample.update(cx, |s, cx| s.sample_overlay(cx))))

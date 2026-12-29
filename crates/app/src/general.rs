@@ -42,9 +42,12 @@ fn fact(k: &'static str, v: Option<String>) -> AnyElement {
 }
 
 impl Settings {
-    fn set(&mut self, key: &str, v: Value, cx: &mut Context<Self>) {
+    pub(crate) fn set(&mut self, key: &str, v: Value, cx: &mut Context<Self>) {
         self.menu = None;
         self.model.read(cx).backend.settings.set(key, v);
+        if key.starts_with("overlay") {
+            self.overlay_changed(cx);
+        }
         cx.notify();
     }
 
@@ -54,7 +57,7 @@ impl Settings {
     }
 
     /// One of a few values, from a list under its button.
-    fn choice(&self, key: &'static str, now: &Value, all: Vec<(Value, String)>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn choice(&self, key: &'static str, now: &Value, all: Vec<(Value, String)>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let label = all.iter().find(|a| a.0 == *now).map_or_else(|| now.to_string(), |a| a.1.clone());
         let options = all
             .into_iter()

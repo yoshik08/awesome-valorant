@@ -133,14 +133,8 @@ impl PcSettings {
             let me = me.clone();
             toggle(key, on, label, hint, window, cx, move |v, _, cx| me.update(cx, |s, cx| s.set(key, json!(v), cx)))
         };
-        let main = switch(
-            "stretchEnabled",
-            want.stretch,
-            "Stretched resolution",
-            "Your desktop changes while Valorant runs and goes back when it ends. Valorant’s own settings file is kept and put back when you switch this off.",
-            cx,
-        );
-        let native = switch("stretchNativeOnAltTab", want.native_on_alt_tab, "Native while alt-tabbed", "In another window your desktop has its normal size.", cx);
+        let main = switch("stretchEnabled", want.stretch, "Stretched resolution", "", cx);
+        let native = switch("stretchNativeOnAltTab", want.native_on_alt_tab, "Native while alt-tabbed", "", cx);
 
         let monitor = st.monitors.iter().find(|m| Some(&m.device) == want.device.as_ref()).or_else(|| st.monitors.iter().find(|m| m.primary));
         let is_available = |r: Res| monitor.is_none_or(|m| m.modes.iter().any(|x| x.res == r));
@@ -221,7 +215,7 @@ impl PcSettings {
                 div().flex().items_start().gap(px(12.0)).rounded(px(20.0)).bg(alpha(WARN, 0.08)).px(px(16.0)).py(px(12.0)).t_sm().text_color(alpha(INK, 0.9)).child(beta_mark().mt(px(1.0))).child(
                     div()
                         .min_w_0()
-                        .child("Stretch is in beta and doesn’t work reliably yet. If your display ends up on the wrong resolution, turn it off here or set it back in Windows’ display settings."),
+                        .child("Stretch is in beta and doesn’t work reliably yet. If your display ends up on the wrong resolution, turn it off here or set it back in Windows display settings."),
                 ),
             )
             .child(rows([Some(main), Some(sizes.into_any_element()), pick, Some(native)].into_iter().flatten()))
@@ -236,15 +230,7 @@ impl PcSettings {
         let me = cx.entity();
         let main = {
             let me = me.clone();
-            toggle(
-                "boostEnabled",
-                want.boost,
-                "Game boost",
-                "A few real Windows settings, each written down first and put back exactly as it was. Nothing touches Valorant itself.",
-                window,
-                cx,
-                move |v, _, cx| me.update(cx, |s, cx| s.set("boostEnabled", json!(v), cx)),
-            )
+            toggle("boostEnabled", want.boost, "Game boost", "", window, cx, move |v, _, cx| me.update(cx, |s, cx| s.set("boostEnabled", json!(v), cx)))
         };
         let list: Vec<AnyElement> = TWEAKS
             .iter()
@@ -265,8 +251,6 @@ impl PcSettings {
                         None => "Unknown",
                     };
                     format!("{now} now · takes effect after a restart")
-                } else if t.admin && s.error.is_none() && !s.applied {
-                    "Windows asks for an administrator once".into()
                 } else {
                     s.error.clone().unwrap_or_default()
                 };
@@ -310,6 +294,6 @@ impl Render for PcSettings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = if self.boost { self.boost_tab(window, cx) } else { self.stretch_tab(window, cx) };
         let dry = dry(&self.backend(cx));
-        body.max_w(px(820.0)).flex().flex_col().gap(px(24.0)).children(dry.map(|t| div().px(px(4.0)).t_xs().text_color(FAINT).child(t)))
+        body.flex().flex_col().gap(px(24.0)).children(dry.map(|t| div().px(px(4.0)).t_xs().text_color(FAINT).child(t)))
     }
 }

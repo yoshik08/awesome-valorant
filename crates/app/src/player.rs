@@ -264,7 +264,8 @@ impl VideoPlayer {
         let full = Full { player: cx.weak_entity(), window: window.window_handle(), own: self.focus.clone(), back: window.focused(cx) };
         cx.set_global(Screen(Some(full)));
         window.focus(&self.focus, cx);
-        if !window.is_fullscreen() {
+        // A check's window would jump from off-screen onto the real display.
+        if !window.is_fullscreen() && !crate::is_off_screen() {
             window.toggle_fullscreen();
         }
         self.poke(cx);

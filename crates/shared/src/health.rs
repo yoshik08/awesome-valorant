@@ -280,7 +280,8 @@ pub fn compute(h: &Input) -> Report {
 
     // Overall: what you are actually blocked by.
     let mut overall = items.iter().filter(|i| matches!(i.part, Part::Auth | Part::Storage)).map(|i| i.state).max().unwrap_or_default();
-    if overall == State::Healthy && items.iter().any(|i| i.state != State::Healthy) {
+    // Something on its way (the first snapshot, a store being read) is no trouble; SexyVal turns yellow for it.
+    if overall == State::Healthy && items.iter().any(|i| i.state > State::Connecting) {
         overall = State::Degraded;
     }
     // The first of the worst ones.
@@ -341,5 +342,11 @@ mod tests {
         assert_eq!((state(&r, Part::Proxy).unwrap().0, state(&r, Part::Events).unwrap().0, state(&r, Part::Vault).unwrap().0), (State::Error, State::Degraded, State::Healthy));
         assert!(r.items.iter().any(|i| i.detail == "Showing the store from 10 min ago. Riot’s store servers can’t be reached from this network."));
         assert_eq!(r.overall, State::Degraded);
+    }
+
+    #[test]
+    fn what_is_only_on_its_way_is_no_trouble() {
+        let r = compute(&Input { vault: Some(Vault { last: None, error: None }), store: StoreInput { state: StoreState::Loading, ..Default::default() }, ..good() });
+        assert_eq!((r.overall, r.summary.as_str()), (State::Healthy, "Everything is connected"));
     }
 }

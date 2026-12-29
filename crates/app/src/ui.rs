@@ -207,7 +207,7 @@ impl RenderOnce for Segmented {
 
 /// The small yellow mark on things that aren't finished.
 pub fn beta_mark() -> Div {
-    div().flex_none().rounded_full().bg(alpha(WARN, 0.16)).px(px(6.0)).py(px(1.0)).body(10.0, 14.0).semibold().text_color(WARN).child("BETA")
+    div().flex_none().rounded_full().bg(alpha(WARN, 0.16)).px(px(6.0)).py(px(1.0)).body(10.0, 14.0).semibold().text_color(WARN).child("Beta")
 }
 
 /// The iOS-style switch with its label.
