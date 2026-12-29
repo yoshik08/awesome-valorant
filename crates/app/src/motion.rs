@@ -1,0 +1,152 @@
+//! The app's one easing curve, and the two things built on it: values that glide to a new target, and scrolling that
+//! follows the wheel smoothly (GPUI jumps a line at a time).
+
+use gpui_kit::{App, Bounds, Context, ElementId, Pixels, Point, Render, ScrollDelta, ScrollHandle, ScrollEvent, Window, point, px};
+use std::time::{Duration, Instant};
+
+/// `cubic-bezier(0.23, 1, 0.32, 1)`: quick to answer, long to settle.
+pub fn ease_out(t: f32) -> f32 {
+    bezier(t, 0.23, 1.0, 0.32, 1.0)
+}
+/// `cubic-bezier(0.32, 0.72, 0, 1)`: sheets.
+pub fn ease_drawer(t: f32) -> f32 {
+    bezier(t, 0.32, 0.72, 0.0, 1.0)
+}
+
+fn bezier(t: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    if t <= 0.0 || t >= 1.0 {
+        return t.clamp(0.0, 1.0);
+    }
+    let at = |a: f32, b: f32, s: f32| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..14 {
+        let mid = (lo + hi) / 2.0;
+        if at(x1, x2, mid) < t { lo = mid } else { hi = mid }
+    }
+    at(y1, y2, lo)
+}
+
+struct Glide<const N: usize> {
+    from: [f32; N],
+    to: [f32; N],
+    start: Option<Instant>,
+}
+
+impl<const N: usize> Glide<N> {
+    fn now(&self, ms: u64) -> ([f32; N], bool) {
+        let Some(start) = self.start else { return (self.to, false) };
+        let t = start.elapsed().as_secs_f32() * 1000.0 / ms as f32;
+        if t >= 1.0 {
+            return (self.to, false);
+        }
+        let e = ease_out(t);
+        (std::array::from_fn(|i| self.from[i] + (self.to[i] - self.from[i]) * e), true)
+    }
+}
+
+/// Where a value that moves to `target` over `ms` is right now. The first target is taken at once; a new one starts from
+/// wherever the value is. Keeps frames coming only while something moves.
+pub fn glide<const N: usize>(id: impl Into<ElementId>, target: [f32; N], ms: u64, window: &mut Window, cx: &mut App) -> [f32; N] {
+    let state = window.use_keyed_state(id, cx, |_, _| Glide { from: target, to: target, start: None });
+    let still = cx.reduce_motion();
+    let (value, moving) = state.update(cx, |g, _| {
+        if g.to != target {
+            g.from = g.now(ms).0;
+            g.to = target;
+            g.start = (!still).then(Instant::now);
+        }
+        let (v, moving) = g.now(ms);
+        if !moving {
+            g.start = None;
+        }
+        (v, moving)
+    });
+    if moving {
+        window.request_animation_frame();
+    }
+    value
+}
+
+/// How far an entrance that began at `start` has come.
+pub fn entered(start: Instant, ms: u64, ease: fn(f32) -> f32, window: &Window, cx: &App) -> f32 {
+    let t = start.elapsed().as_secs_f32() * 1000.0 / ms as f32;
+    if t >= 1.0 || cx.reduce_motion() {
+        return 1.0;
+    }
+    window.request_animation_frame();
+    ease(t)
+}
+
+/// A wheel notch moves this many pixels, like Chromium at Windows' default of three lines.
+const NOTCH: f32 = 100.0;
+const LINES_PER_NOTCH: f32 = 3.0;
+/// Time constant of the approach: about 95 % there after 150 ms.
+const FOLLOW: f32 = 0.05;
+
+/// One scrolling area. The wheel moves a target; the page follows it.
+#[derive(Default)]
+pub struct Scroller {
+    pub handle: ScrollHandle,
+    target: Option<f32>,
+    last: Option<Instant>,
+}
+
+impl Scroller {
+    pub fn top(&self) -> f32 {
+        -f32::from(self.handle.offset().y)
+    }
+    pub fn limit(&self) -> f32 {
+        f32::from(self.handle.max_offset().y).abs()
+    }
+    pub fn view(&self) -> Bounds<Pixels> {
+        self.handle.bounds()
+    }
+    pub fn jump(&mut self, top: f32) {
+        self.target = None;
+        self.handle.set_offset(point(px(0.0), px(-top)));
+    }
+    /// True when the wheel did something here.
+    pub fn wheel(&mut self, e: &ScrollEvent) -> bool {
+        let limit = self.limit();
+        match e.delta {
+            // A touchpad is already smooth.
+            ScrollDelta::Pixels(d) => {
+                let to = (self.top() - f32::from(d.y)).clamp(0.0, limit);
+                self.jump(to);
+            }
+            ScrollDelta::Lines(Point { y, .. }) => {
+                let from = self.target.unwrap_or(self.top());
+                self.target = Some((from - y / LINES_PER_NOTCH * NOTCH).clamp(0.0, limit));
+            }
+        }
+        limit > 0.0
+    }
+    /// Moves one frame closer to the target. Call from `render`.
+    pub fn follow<V: Render>(&mut self, window: &Window, cx: &mut Context<V>) {
+        let Some(target) = self.target else { return };
+        let now = Instant::now();
+        let dt = self.last.replace(now).map_or(Duration::from_millis(8), |l| now - l).min(Duration::from_millis(50));
+        let gap = target - self.top();
+        if gap.abs() < 0.5 || cx.reduce_motion() {
+            self.jump(target);
+            self.last = None;
+            return;
+        }
+        let next = self.top() + gap * (1.0 - (-dt.as_secs_f32() / FOLLOW).exp());
+        self.handle.set_offset(point(px(0.0), px(-next)));
+        window.request_animation_frame();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn curves_start_and_end_where_they_should() {
+        for f in [ease_out, ease_drawer] {
+            assert_eq!((f(0.0), f(1.0)), (0.0, 1.0));
+            assert!(f(0.3) > 0.3 && f(0.3) < f(0.6));
+        }
+    }
+}

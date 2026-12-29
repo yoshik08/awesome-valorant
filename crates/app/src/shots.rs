@@ -1,0 +1,243 @@
+//! A script for the real window: go somewhere, wait, save what it shows. Input is sent through the same handlers a
+//! person's would reach. `AV_SCRIPT` holds the steps, one per line.
+
+use crate::collection::Collection;
+use crate::pictures::Pictures;
+use crate::shell::{OpenSkin, Shell, SkinContext, View};
+use crate::store::Tab;
+use gpui_kit::*;
+use std::time::{Duration, Instant};
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+
+fn memory() -> (f64, f64) {
+    let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
+    let size = size_of_val(&c) as u32;
+    _ = unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast(), size) };
+    (c.PrivateUsage as f64 / 1048576.0, c.WorkingSetSize as f64 / 1048576.0)
+}
+
+fn cpu() -> f64 {
+    let mut t = [windows::Win32::Foundation::FILETIME::default(); 4];
+    let [a, b, k, u] = &mut t;
+    _ = unsafe { GetProcessTimes(GetCurrentProcess(), a, b, k, u) };
+    [t[2], t[3]].iter().map(|f| ((u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)) as f64 / 1e7).sum()
+}
+
+/// Where the private memory is: Windows' heaps, and other blocks by size.
+fn map() -> String {
+    use std::collections::BTreeMap;
+    use windows::Win32::System::Memory::*;
+    let mut heaps = [windows::Win32::Foundation::HANDLE::default(); 64];
+    let n = unsafe { GetProcessHeaps(&mut heaps) } as usize;
+    let mut text = String::new();
+    for h in &heaps[..n.min(64)] {
+        let mut s = HEAP_SUMMARY { cb: size_of::<HEAP_SUMMARY>() as u32, ..Default::default() };
+        if unsafe { HeapSummary(*h, 0, &mut s) }.as_bool() && s.cbCommitted > 1 << 20 {
+            text += &format!("heap {:.1} used of {:.1}; ", s.cbAllocated as f64 / 1048576.0, s.cbCommitted as f64 / 1048576.0);
+        }
+    }
+    let mut blocks: BTreeMap<usize, usize> = BTreeMap::new();
+    let (mut at, mut b) = (0usize, MEMORY_BASIC_INFORMATION::default());
+    while unsafe { VirtualQuery(Some(at as *const _), &mut b, size_of_val(&b)) } > 0 {
+        if b.State == MEM_COMMIT && b.Type == MEM_PRIVATE {
+            *blocks.entry(b.AllocationBase as usize).or_default() += b.RegionSize;
+        }
+        at = b.BaseAddress as usize + b.RegionSize;
+    }
+    let mut sizes: Vec<usize> = blocks.into_values().collect();
+    sizes.sort_unstable_by(|a, b| b.cmp(a));
+    let big: Vec<String> = sizes.iter().take(24).map(|s| format!("{:.1}", *s as f64 / 1048576.0)).collect();
+    text + &format!("{} blocks, {:.1} MB, largest {}", sizes.len(), sizes.iter().sum::<usize>() as f64 / 1048576.0, big.join(" "))
+}
+
+/// CPU seconds of every thread of this process, by name.
+fn threads() -> Vec<(u32, String, f64)> {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    use windows::Win32::System::Threading::*;
+    let mut out = Vec::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return out };
+        let mut e = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut more = Thread32First(snap, &mut e).is_ok();
+        while more {
+            if e.th32OwnerProcessID == GetCurrentProcessId()
+                && let Ok(h) = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, e.th32ThreadID)
+            {
+                let mut t = [FILETIME::default(); 4];
+                let [a, b, k, u] = &mut t;
+                _ = GetThreadTimes(h, a, b, k, u);
+                let name = GetThreadDescription(h).ok().and_then(|n| n.to_string().ok()).unwrap_or_default();
+                let s = [t[2], t[3]].iter().map(|f| ((u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)) as f64 / 1e7).sum();
+                out.push((e.th32ThreadID, name, s));
+                _ = CloseHandle(h);
+            }
+            more = Thread32Next(snap, &mut e).is_ok();
+        }
+        _ = CloseHandle(snap);
+    }
+    out
+}
+
+fn say(s: String) {
+    eprintln!("[shots] {s}");
+}
+
+pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
+    let Ok(script) = std::env::var("AV_SCRIPT") else { return };
+    window
+        .spawn(cx, async move |cx| {
+            let started = Instant::now();
+            for line in script.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                let (verb, arg) = line.split_once(' ').unwrap_or((line, ""));
+                if verb == "wait" {
+                    cx.background_executor().timer(Duration::from_millis(arg.parse().unwrap_or(500))).await;
+                    continue;
+                }
+                if verb == "scroll" {
+                    scroll(&shell, arg.parse().unwrap_or(20), cx).await;
+                    continue;
+                }
+                if verb == "idle" {
+                    let (c, t, before) = (cpu(), Instant::now(), threads());
+                    cx.background_executor().timer(Duration::from_millis(arg.parse().unwrap_or(5000))).await;
+                    let wall = t.elapsed().as_secs_f64();
+                    let mut busy: Vec<(f64, String)> = threads().into_iter().map(|(id, name, s)| ((s - before.iter().find(|b| b.0 == id).map_or(0.0, |b| b.2)) / wall * 100.0, if name.is_empty() { id.to_string() } else { name })).filter(|b| b.0 > 0.3).collect();
+                    busy.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    let busy: Vec<String> = busy.iter().take(8).map(|(p, n)| format!("{n} {p:.1}")).collect();
+                    say(format!("idle: {:.2} % of one core ({})", (cpu() - c) / wall * 100.0, busy.join(", ")));
+                    continue;
+                }
+                let done = cx.update(|w, cx| step(&shell, verb, arg, started, w, cx));
+                if let Err(e) = done {
+                    say(format!("{line}: {e}"));
+                }
+            }
+            _ = cx.update(|_, cx| cx.quit());
+        })
+        .detach();
+}
+
+fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: &mut Window, cx: &mut App) {
+    match verb {
+        "go" => shell.update(cx, |s, cx| {
+            let (view, sub) = arg.split_once(':').unwrap_or((arg, ""));
+            match view {
+                "store" => {
+                    let tab = match sub {
+                        "bundles" => Tab::Bundles,
+                        "night" => Tab::Night,
+                        "past" => Tab::Past,
+                        _ => Tab::Daily,
+                    };
+                    s.store.update(cx, |p, cx| p.show(tab, cx));
+                    s.go(View::Store, cx);
+                }
+                "collection" => {
+                    s.collection.update(cx, |c, cx| c.show(sub.parse().unwrap_or(0), cx));
+                    s.go(View::Collection, cx);
+                }
+                "settings" => {
+                    s.settings.update(cx, |p, cx| p.show(if sub == "network" { crate::settings::NETWORK } else { crate::settings::ACCOUNTS }, cx));
+                    s.go(View::Settings, cx);
+                }
+                _ => s.go(View::Live, cx),
+            }
+        }),
+        "search" => shell.read(cx).collection.clone().update(cx, |c: &mut Collection, cx| c.set_search(arg, window, cx)),
+        "skin" => shell.update(cx, |s, cx| {
+            let m = crate::backend::AppModel::global(cx).0.read(cx);
+            let Some(k) = m.catalog.skins.iter().find(|k| k.name == arg) else { return say(format!("no skin {arg}")) };
+            let open = OpenSkin { skin: k.id.clone(), ctx: SkinContext::default() };
+            s.open_skin(open, window, cx);
+        }),
+        "map" => say(format!("{arg}: {}", map())),
+        "release-video" => sv_media::release_device(),
+        "close" => shell.update(cx, |s, cx| s.close_skin(cx)),
+        "video" => {
+            let Some(p) = shell.read(cx).sheet.as_ref().and_then(|s| s.read(cx).player.clone()) else { return say("no player".into()) };
+            let (verb, n) = arg.split_once(' ').unwrap_or((arg, ""));
+            p.update(cx, |p, cx| match verb {
+                "toggle" => p.toggle(cx),
+                "seek" => p.seek(n.parse().unwrap_or(0.0), cx),
+                _ => {}
+            });
+            say(format!("video: {:?}", p.read(cx).status()));
+        }
+        "sign-in" => shell.read(cx).settings.clone().update(cx, |s, cx| s.sign_in(None, false, cx)),
+        "consent" => shell.read(cx).settings.clone().update(cx, |s, cx| s.agree(cx)),
+        "turn-on" => shell.read(cx).settings.clone().update(cx, |s, cx| s.turn_on(cx)),
+        "pin" => shell.read(cx).settings.clone().update(cx, |s, cx| s.start_device(arg.into(), cx)),
+        "click" => {
+            let p: Vec<f32> = arg.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+            let at = point(px(p[0]), px(p[1]));
+            for e in [
+                PlatformInput::MouseMove(MouseMoveEvent { position: at, ..Default::default() }),
+                PlatformInput::MouseDown(MouseDownEvent { position: at, click_count: 1, ..Default::default() }),
+                PlatformInput::MouseUp(MouseUpEvent { position: at, click_count: 1, ..Default::default() }),
+            ] {
+                window.dispatch_event(e, cx);
+            }
+        }
+        "hover" => {
+            let p: Vec<f32> = arg.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: point(px(p[0]), px(p[1])), ..Default::default() }), cx);
+        }
+        "key" => {
+            if let Ok(k) = Keystroke::parse_with_os(arg, OperatingSystem::Windows) {
+                window.dispatch_keystroke(k, cx);
+            }
+        }
+        "shot" => {
+            let file = std::path::Path::new(&std::env::var("AV_SHOTS").unwrap_or("scratch/shots".into())).join(format!("{arg}.png"));
+            match window.render_to_image() {
+                Ok(i) => _ = i.save(&file).inspect_err(|e| say(format!("{}: {e}", file.display()))),
+                Err(e) => say(format!("shot: {e}")),
+            }
+        }
+        "memory" => {
+            let (private, working) = memory();
+            say(format!("{arg}: {private:.0} MB private, {working:.0} MB working set, {:.1} MB of pictures, {} players, {} ms since the window", cx.global::<Pictures>().held() as f64 / 1048576.0, sv_media::live_players(), started.elapsed().as_millis()));
+        }
+        "shop" => {
+            let m = crate::backend::AppModel::global(cx).0.read(cx);
+            say(format!("shop {:?}, {} skins, owned {}, trouble {:?}, val linked {}", m.shop.status, m.catalog.skins.len(), m.owned.as_ref().map_or(0, |o| o.sets.levels.len()), m.trouble, m.val.linked));
+        }
+        _ => say(format!("unknown step {verb}")),
+    }
+}
+
+/// Turns the wheel over the grid and times every frame.
+async fn scroll(shell: &Entity<Shell>, notches: usize, cx: &mut AsyncWindowContext) {
+    let frames = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Instant>::new()));
+    fn next(frames: std::rc::Rc<std::cell::RefCell<Vec<Instant>>>, on: std::rc::Rc<std::cell::Cell<bool>>, w: &mut Window) {
+        w.on_next_frame(move |w, _| {
+            frames.borrow_mut().push(Instant::now());
+            if on.get() {
+                next(frames, on, w);
+            }
+        });
+        w.refresh();
+    }
+    let on = std::rc::Rc::new(std::cell::Cell::new(true));
+    let (f, o) = (frames.clone(), on.clone());
+    _ = cx.update(|w, _| next(f, o, w));
+    let from = cpu();
+    let t = Instant::now();
+    for _ in 0..notches {
+        let c = shell.read_with(cx, |s, _| s.collection.clone());
+        c.update(cx, |c, cx| {
+            c.scroll.wheel(&ScrollEvent { delta: ScrollDelta::Lines(point(0.0, -3.0)), ..Default::default() });
+            cx.notify();
+        });
+        cx.background_executor().timer(Duration::from_millis(60)).await;
+    }
+    on.set(false);
+    let (busy, wall) = (cpu() - from, t.elapsed().as_secs_f64());
+    let f = frames.borrow();
+    let mut ms: Vec<f64> = f.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).collect();
+    ms.sort_by(f64::total_cmp);
+    let at = |p: f64| ms.get(((ms.len() as f64 * p) as usize).min(ms.len().saturating_sub(1))).copied().unwrap_or(0.0);
+    say(format!("scroll: {} frames in {wall:.1} s, median {:.1} ms, 95 % {:.1} ms, worst {:.1} ms, over 16.7 ms: {}, {:.0} % of one core", ms.len(), at(0.5), at(0.95), at(1.0), ms.iter().filter(|m| **m > 16.7).count(), busy / wall * 100.0));
+}

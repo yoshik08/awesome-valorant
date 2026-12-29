@@ -82,7 +82,7 @@ pub struct CatalogSkin {
     pub source: Option<SkinSource>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Hash, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExtraKind {
     Buddy,

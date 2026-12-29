@@ -14,6 +14,7 @@ use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TY
 use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAS_STILL_DRAWING;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows::core::{BSTR, Interface, Result, implement};
@@ -203,7 +204,7 @@ fn device() -> Result<Gpu> {
 
 fn new_device() -> Result<Gpu> {
     let mut last = None;
-    for (driver, flags) in [(D3D_DRIVER_TYPE_HARDWARE, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT), (D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_BGRA_SUPPORT)] {
+    for (driver, flags) in [(D3D_DRIVER_TYPE_HARDWARE, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS), (D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_BGRA_SUPPORT)] {
         let (mut device, mut context) = (None, None);
         match unsafe { D3D11CreateDevice(None, driver, HMODULE::default(), flags, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context)) } {
             Ok(()) => return Ok((device.expect("created"), context.expect("created"))),
@@ -243,23 +244,36 @@ impl Target {
         Ok(Self { width, height, gpu: make(D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_FLAG(0))?, cpu: make(D3D11_USAGE_STAGING, D3D11_BIND_FLAG(0), D3D11_CPU_ACCESS_READ)? })
     }
 
-    fn read(&self, engine: &IMFMediaEngine, context: &ID3D11DeviceContext) -> Result<Bitmap> {
+    /// Asks the graphics card for the current frame. `read` picks it up when it's there.
+    fn request(&self, engine: &IMFMediaEngine, context: &ID3D11DeviceContext) -> Result<()> {
         let all = RECT { left: 0, top: 0, right: self.width as i32, bottom: self.height as i32 };
-        let row = self.width as usize * 4;
-        let mut bgra = vec![0; row * self.height as usize];
-        // SAFETY: the mapping holds RowPitch * height readable bytes until Unmap, and RowPitch is at least one row.
         unsafe {
             engine.TransferVideoFrame(&self.gpu, None, &all, None)?;
             context.CopyResource(&self.cpu, &self.gpu);
+            context.Flush();
+        }
+        Ok(())
+    }
+
+    /// The frame asked for, or nothing while the card is still at it. Never waits: the driver waits by spinning.
+    fn read(&self, context: &ID3D11DeviceContext) -> Result<Option<Bitmap>> {
+        let row = self.width as usize * 4;
+        let mut bgra;
+        // SAFETY: the mapping holds RowPitch * height readable bytes until Unmap, and RowPitch is at least one row.
+        unsafe {
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            context.Map(&self.cpu, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            match context.Map(&self.cpu, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32, Some(&mut m)) {
+                Err(e) if e.code() == DXGI_ERROR_WAS_STILL_DRAWING => return Ok(None),
+                r => r?,
+            }
+            bgra = vec![0; row * self.height as usize];
             for (y, line) in bgra.chunks_exact_mut(row).enumerate() {
                 std::ptr::copy_nonoverlapping(m.pData.cast::<u8>().add(y * m.RowPitch as usize), line.as_mut_ptr(), row);
             }
             context.Unmap(&self.cpu, 0);
         }
         bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
-        Ok(Bitmap { width: self.width, height: self.height, bgra })
+        Ok(Some(Bitmap { width: self.width, height: self.height, bgra }))
     }
 }
 
@@ -303,9 +317,11 @@ fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, s
     let mut target: Option<Target> = None;
     // After a seek or a resize while paused, the picture still has to change once.
     let mut redraw = false;
+    // When the frame on its way from the graphics card was asked for.
+    let mut coming = None;
     loop {
         let state = shared.lock().unwrap().status.state;
-        let active = matches!(state, VideoState::Playing | VideoState::Loading) || redraw;
+        let active = matches!(state, VideoState::Playing | VideoState::Loading) || redraw || coming.is_some();
         let mut next = if active { inbox.try_recv().ok() } else { inbox.recv().ok() };
         let mut changed = false;
         while let Some(c) = next {
@@ -323,13 +339,17 @@ fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, s
                     Command::Pause => engine.Pause()?,
                     Command::Seek(t) => {
                         let end = engine.GetDuration();
-                        engine.SetCurrentTime(t.clamp(0.0, if end.is_finite() { end } else { 0.0 }))?;
+                        let t = t.clamp(0.0, if end.is_finite() { end } else { 0.0 });
+                        engine.SetCurrentTime(t)?;
+                        // Where it's going, not where it was: fetching that part of the clip can take a second.
+                        set(&|s| s.time = t);
                         redraw = true;
                     }
                     Command::Mute(m) => engine.SetMuted(m)?,
                     Command::Resize(w, h) => {
                         room = (w.max(2), h.max(2));
                         target = None;
+                        coming = None;
                         redraw = true;
                     }
                     Command::Event(e) => match e {
@@ -371,7 +391,20 @@ fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, s
             }
             next = inbox.try_recv().ok();
         }
-        if clip.0 > 0 {
+        if let (Some(t), Some(time)) = (&target, coming)
+            && let Some(frame) = t.read(&context)?
+        {
+            let mut s = shared.lock().unwrap();
+            s.frame = Some(frame);
+            s.status.started = true;
+            if let Some(time) = time {
+                s.status.time = time;
+                redraw = false;
+            }
+            coming = None;
+            changed = true;
+        }
+        if clip.0 > 0 && coming.is_none() {
             let mut pts = 0;
             // SAFETY: a plain call on a live engine. Called through the table because S_OK (a new frame) and S_FALSE
             // (none) both count as success.
@@ -382,14 +415,9 @@ fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, s
                     Some(t) => t,
                     None => target.insert(Target::new(&device, w, h)?),
                 };
-                let frame = t.read(engine, &context)?;
-                let time = unsafe { engine.GetCurrentTime() };
-                let mut s = shared.lock().unwrap();
-                s.frame = Some(frame);
-                s.status.started = true;
-                s.status.time = time;
-                redraw = false;
-                changed = true;
+                t.request(engine, &context)?;
+                let (time, seeking) = unsafe { (engine.GetCurrentTime(), engine.IsSeeking().as_bool()) };
+                coming = Some((!seeking).then_some(time));
             }
         }
         if changed {

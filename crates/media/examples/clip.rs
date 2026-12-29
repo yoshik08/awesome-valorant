@@ -6,7 +6,14 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 use sv_media::{Player, PlayerOptions, VideoState, live_players, release_device};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
-use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+
+fn cpu() -> f64 {
+    let mut t = [windows::Win32::Foundation::FILETIME::default(); 4];
+    let [a, b, k, u] = &mut t;
+    unsafe { GetProcessTimes(GetCurrentProcess(), a, b, k, u).expect("own process") };
+    [t[2], t[3]].iter().map(|f| ((u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)) as f64 / 1e7).sum()
+}
 
 fn private_mb() -> f64 {
     let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
@@ -35,19 +42,24 @@ fn main() {
     wait("first frame", &|| p.status().started);
     println!("first frame after {} ms, {:?}", t0.elapsed().as_millis(), p.status());
     let first = p.take_frame().expect("a frame");
-    let (mut frames, t) = (0, Instant::now());
+    let (mut frames, t, c) = (0, Instant::now(), cpu());
     while t.elapsed() < Duration::from_secs(3) {
         let _ = rx.recv_timeout(Duration::from_millis(50));
         frames += usize::from(p.take_frame().is_some());
     }
-    println!("{:.1} frames a second at {first:?}, {:.0} MB while playing", frames as f64 / 3.0, private_mb());
+    println!("{:.1} frames a second at {first:?}, {:.0} MB while playing, {:.0} % of one core", frames as f64 / 3.0, private_mb(), (cpu() - c) / 3.0 * 100.0);
     p.pause();
     wait("pause", &|| p.status().state == VideoState::Paused);
     let _ = p.take_frame();
     let to = p.status().duration / 2.0;
     p.seek(to);
-    let ms = wait("the frame after a seek while paused", &|| (p.status().time - to).abs() < 0.5);
-    let sought = p.take_frame();
+    let sought = std::cell::RefCell::new(None);
+    let ms = wait("the frame after a seek while paused", &|| {
+        let mut s = sought.borrow_mut();
+        *s = p.take_frame().or(s.take());
+        s.as_ref().is_some_and(|f| *f != first)
+    });
+    let sought = sought.take();
     println!("seek to {to:.1} s while paused: new frame in {ms} ms, different picture: {}", sought.is_some_and(|f| f != first));
     p.play();
     p.seek(p.status().duration - 0.4);

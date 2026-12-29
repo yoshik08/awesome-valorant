@@ -1,0 +1,359 @@
+//! SexyVal's controls (`components/ui.tsx`, `components/kit.tsx`), drawn to the same measures.
+
+use crate::motion::{ease_out, entered, glide};
+use crate::pictures::{Look, Picture, light, picture};
+use crate::theme::white;
+use crate::theme::*;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use std::rc::Rc;
+use std::time::Instant;
+use sv_shared::pricing::{PriceQuote, describe_quote};
+
+pub type Click = Rc<dyn Fn(&mut Window, &mut App)>;
+
+pub fn click(f: impl Fn(&mut Window, &mut App) + 'static) -> Click {
+    Rc::new(f)
+}
+
+/// A Phosphor icon: `icon("storefront-fill", 20.0, INK)`.
+pub fn icon(name: &'static str, size: f32, color: Rgba) -> Svg {
+    svg().path(format!("icons/{name}.svg")).size(px(size)).flex_none().text_color(color)
+}
+
+pub fn dot(size: f32, color: Rgba) -> Div {
+    div().size(px(size)).flex_none().rounded_full().bg(color)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Default,
+    Primary,
+    Danger,
+    Ghost,
+}
+
+/// The pill button.
+#[derive(IntoElement)]
+pub struct Btn {
+    id: ElementId,
+    label: SharedString,
+    icon: Option<(&'static str, f32)>,
+    tone: Tone,
+    small: bool,
+    disabled: bool,
+    on_click: Option<Click>,
+}
+
+pub fn btn(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Btn {
+    Btn { id: id.into(), label: label.into(), icon: None, tone: Tone::Default, small: false, disabled: false, on_click: None }
+}
+
+impl Btn {
+    pub fn tone(self, tone: Tone) -> Self {
+        Self { tone, ..self }
+    }
+    pub fn icon(self, name: &'static str, size: f32) -> Self {
+        Self { icon: Some((name, size)), ..self }
+    }
+    pub fn small(self) -> Self {
+        Self { small: true, ..self }
+    }
+    pub fn disabled(self, disabled: bool) -> Self {
+        Self { disabled, ..self }
+    }
+    pub fn on_click(self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        Self { on_click: Some(Rc::new(f)), ..self }
+    }
+}
+
+impl RenderOnce for Btn {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (bg, over, fg) = match self.tone {
+            Tone::Default => (white(0.1), white(0.16), INK),
+            Tone::Primary => (WHITE, white(0.9), BLACK),
+            Tone::Danger => (alpha(LOSS, 0.14), alpha(LOSS, 0.22), LOSS),
+            Tone::Ghost => (CLEAR, white(0.06), MUTED),
+        };
+        let focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+        let ghost = self.tone == Tone::Ghost;
+        div()
+            .id(self.id)
+            .track_focus(&focus)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(px(6.0))
+            .h(px(if self.small { 32.0 } else { 36.0 }))
+            .px(px(if self.small { 14.0 } else { 16.0 }))
+            .rounded_full()
+            .t_sm()
+            .medium()
+            .whitespace_nowrap()
+            .bg(bg)
+            .text_color(fg)
+            .border_2()
+            .border_color(CLEAR)
+            .focus_visible(|s| s.border_color(white(0.9)))
+            .when_some(self.icon, |d, (name, size)| d.child(icon(name, size, fg)))
+            .child(self.label)
+            .map(|d| match self.on_click.filter(|_| !self.disabled) {
+                Some(f) => d.hover(move |s| if ghost { s.bg(over).text_color(INK) } else { s.bg(over) }).active(|s| s.opacity(0.8)).on_click(move |_, w, cx| f(w, cx)),
+                None => d.opacity(0.4),
+            })
+    }
+}
+
+/// A round icon button.
+pub fn round_button(id: impl Into<ElementId>, name: &'static str, size: f32, tip: &'static str, on: Option<Click>) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .flex()
+        .flex_none()
+        .size(px(36.0))
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(white(0.08))
+        .child(icon(name, size, INK))
+        .tooltip(tooltip(tip))
+        .map(|d| match on {
+            Some(f) => d.hover(|s| s.bg(white(0.14))).active(|s| s.opacity(0.8)).on_click(move |_, w, cx| f(w, cx)),
+            None => d.opacity(0.4),
+        })
+}
+
+pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Tip(text.clone())).into()
+}
+
+struct Tip(SharedString);
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().pt(px(14.0)).child(div().max_w(px(320.0)).px(px(10.0)).py(px(6.0)).rounded(px(10.0)).bg(MENU).border_1().border_color(white(0.1)).t_xs().text_color(INK).child(self.0.clone()))
+    }
+}
+
+fn text_width(text: &str, size: f32, window: &Window) -> f32 {
+    let font = Font { weight: FontWeight::MEDIUM, ..font("SV Sans") };
+    let run = TextRun { len: text.len(), font, color: crate::theme::hsla(INK), background_color: None, underline: None, strikethrough: None };
+    f32::from(window.text_system().shape_line(text.to_owned().into(), px(size), &[run], None).width)
+}
+
+/// The sliding-thumb control: the thumb travels between options instead of recolouring them.
+#[derive(IntoElement)]
+pub struct Segmented {
+    id: ElementId,
+    options: Vec<SharedString>,
+    selected: usize,
+    small: bool,
+    on_change: Rc<dyn Fn(usize, &mut Window, &mut App)>,
+}
+
+pub fn segmented(id: impl Into<ElementId>, options: impl IntoIterator<Item = impl Into<SharedString>>, selected: usize, on_change: impl Fn(usize, &mut Window, &mut App) + 'static) -> Segmented {
+    Segmented { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected, small: false, on_change: Rc::new(on_change) }
+}
+
+impl Segmented {
+    pub fn small(self) -> Self {
+        Self { small: true, ..self }
+    }
+}
+
+impl RenderOnce for Segmented {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        const PAD: f32 = 14.0;
+        let widths: Vec<f32> = self.options.iter().map(|o| (text_width(o, 13.0, window) + PAD * 2.0).ceil()).collect();
+        let x: f32 = widths.iter().take(self.selected).sum();
+        let [x, w] = glide((self.id.clone(), "thumb"), [x, widths.get(self.selected).copied().unwrap_or_default()], 320, window, cx);
+        let h = if self.small { 32.0 } else { 36.0 };
+        let group = self.id.clone();
+        div()
+            .id(self.id)
+            .flex()
+            .flex_none()
+            .relative()
+            .h(px(h))
+            .p(px(3.0))
+            .rounded_full()
+            .bg(white(0.08))
+            .child(div().absolute().top(px(3.0)).left(px(3.0 + x)).w(px(w)).h(px(h - 6.0)).rounded_full().bg(white(0.16)))
+            .children(self.options.into_iter().enumerate().map(|(i, label)| {
+                let (on, f) = (i == self.selected, self.on_change.clone());
+                div()
+                    .id((group.clone(), i.to_string()))
+                    .relative()
+                    .flex()
+                    .w(px(widths[i]))
+                    .items_center()
+                    .justify_center()
+                    .t_sm()
+                    .medium()
+                    .whitespace_nowrap()
+                    .text_color(if on { INK } else { MUTED })
+                    .when(!on, |d| d.hover(|s| s.text_color(INK)))
+                    .child(label)
+                    .on_click(move |_, w, cx| f(i, w, cx))
+            }))
+    }
+}
+
+/// The iOS-style switch with its label.
+pub fn toggle(id: &'static str, on: bool, label: impl Into<SharedString>, hint: impl Into<SharedString>, window: &mut Window, cx: &mut App, change: impl Fn(bool, &mut Window, &mut App) + 'static) -> impl IntoElement {
+    let [t] = glide((ElementId::from(id), "knob"), [f32::from(u8::from(on))], 320, window, cx);
+    let track = Rgba { r: 1.0 + (WIN.r - 1.0) * t, g: 1.0 + (WIN.g - 1.0) * t, b: 1.0 + (WIN.b - 1.0) * t, a: 0.16 + 0.84 * t };
+    div()
+        .id(id)
+        .flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(px(24.0))
+        .py(px(14.0))
+        .child(div().min_w_0().child(div().t_base().text_color(INK).child(label.into())).child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint.into())))
+        .child(div().relative().flex_none().w(px(44.0)).h(px(26.0)).rounded_full().bg(track).child(div().absolute().top(px(2.0)).left(px(2.0 + 18.0 * t)).size(px(22.0)).rounded_full().bg(WHITE)))
+        .on_click(move |_, w, cx| change(!on, w, cx))
+}
+
+pub fn panel() -> Div {
+    div().rounded(px(20.0)).bg(SURFACE).border_1().border_color(white(0.07))
+}
+
+/// Rows of a panel with a hairline between them.
+pub fn rows(children: impl IntoIterator<Item = AnyElement>) -> Div {
+    panel().px(px(24.0)).children(children.into_iter().enumerate().map(|(i, c)| div().when(i > 0, |d| d.border_t_1().border_color(white(0.06))).child(c)))
+}
+
+pub fn heading(text: impl Into<SharedString>) -> Div {
+    div().mb(px(12.0)).px(px(4.0)).t_head(16.0).text_color(INK).child(text.into())
+}
+
+/// A boxed explanation; its first words stand out.
+pub fn note(lead: &str, rest: &str) -> Div {
+    let text = StyledText::new(format!("{lead}{rest}")).with_highlights([(0..lead.len(), HighlightStyle { color: Some(crate::theme::hsla(INK)), ..Default::default() })]);
+    div().rounded(px(28.0)).bg(white(0.05)).px(px(16.0)).py(px(12.0)).t_sm().text_color(MUTED).child(text)
+}
+
+pub fn error_note(text: impl Into<SharedString>) -> Div {
+    div().flex().items_start().gap(px(12.0)).rounded(px(28.0)).bg(alpha(LOSS, 0.1)).px(px(16.0)).py(px(12.0)).t_sm().text_color(alpha(INK, 0.9)).child(icon("warning-circle-fill", 18.0, LOSS)).child(div().min_w_0().child(text.into()))
+}
+
+/// A placeholder that breathes while something loads.
+pub fn skeleton(id: impl Into<ElementId>, radius: f32) -> impl IntoElement {
+    div().rounded(px(radius)).bg(white(0.05)).size_full().with_animation(id, Animation::new(std::time::Duration::from_millis(1600)).repeat_synced().with_max_fps(30.0), |d, t| d.opacity(0.6 + 0.4 * (t * std::f32::consts::TAU).cos().abs()))
+}
+
+/// The first of `sources` that is a real picture, filling the parent box of `width` x `height`.
+pub fn art(sources: &[String], width: f32, height: f32, look: Look, radius: f32, grow: f32, lift: f32, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    for s in sources {
+        match picture(s, px(width), px(height), look, window, cx) {
+            Picture::Missing => {}
+            Picture::Loading => return None,
+            Picture::Ready(d) => {
+                let o = d.opacity(window, cx);
+                return Some(div().absolute().size_full().opacity(o).child(d.element(px(radius), grow, lift)).into_any_element());
+            }
+        }
+    }
+    None
+}
+
+pub fn glow(width: f32, height: f32, fill: Rgba, color: Rgba, stage: bool, radius: f32, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    light(px(width), px(height), bytes(fill), bytes(color), stage, window, cx).element(px(radius), 1.0, 0.0)
+}
+
+pub fn owned_mark(size: f32) -> Div {
+    div().flex().flex_none().size(px(size)).items_center().justify_center().rounded_full().bg(WIN).child(icon("check-bold", size * 0.6, BLACK))
+}
+
+/// Known price, approximation (≈, muted), where it comes from, or why there is none.
+pub fn price_tag(q: Option<&PriceQuote>, size: f32) -> Div {
+    let d = describe_quote(q);
+    match q {
+        Some(PriceQuote::Exact { .. } | PriceQuote::Approx { .. }) => {
+            let color = if matches!(q, Some(PriceQuote::Approx { .. })) { MUTED } else { INK };
+            div().flex().items_baseline().gap(px(4.0)).whitespace_nowrap().child(div().t_num(size).text_color(color).child(d.primary)).children(d.secondary.map(|s| div().t_2xs().semibold().text_color(FAINT).child(s)))
+        }
+        // Tiles are narrow: say the kind ("Battle Pass"); the sheet spells it out.
+        _ => div().whitespace_nowrap().t_sm().medium().text_color(MUTED).child(d.short.filter(|_| size < 20.0).map_or(d.primary, Into::into)),
+    }
+}
+
+/// A menu that opens under its button.
+pub fn menu(width: f32, max_height: f32, opened: Instant, window: &Window, cx: &App, dismiss: impl Fn(&mut Window, &mut App) + 'static, body: impl IntoElement) -> impl IntoElement {
+    let t = entered(opened, 180, ease_out, window, cx);
+    deferred(
+        anchored().snap_to_window_with_margin(px(8.0)).child(
+            div().pt(px(8.0 - 4.0 * (1.0 - t))).opacity(t).child(
+                div()
+                    .id("menu")
+                    .occlude()
+                    .w(px(width))
+                    .max_h(px(max_height))
+                    .overflow_y_scroll()
+                    .rounded(px(28.0))
+                    .bg(MENU)
+                    .border_1()
+                    .border_color(white(0.1))
+                    .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.9)), offset: point(px(0.0), px(24.0)), blur_radius: px(60.0), spread_radius: px(-12.0), inset: false }])
+                    .p(px(6.0))
+                    .on_mouse_down_out(move |_, w, cx| dismiss(w, cx))
+                    .child(body),
+            ),
+        ),
+    )
+    .with_priority(2)
+}
+
+pub fn menu_row(id: impl Into<ElementId>, label: impl Into<SharedString>, hint: Option<SharedString>, checked: bool, on: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+    div()
+        .id(id.into())
+        .flex()
+        .w_full()
+        .items_center()
+        .gap(px(8.0))
+        .rounded(px(22.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .t_sm()
+        .text_color(INK)
+        .hover(|s| s.bg(white(0.1)))
+        .child(div().flex_1().min_w_0().truncate().child(label.into()))
+        .children(hint.map(|h| div().t_xs().tabular().text_color(FAINT).child(h)))
+        .when(checked, |d| d.child(icon("check-bold", 14.0, INK)))
+        .on_click(move |_, w, cx| on(w, cx))
+}
+
+/// The button a menu hangs from.
+pub fn menu_button(id: &'static str, label: impl Into<SharedString>, open: bool, on: impl Fn(&mut Window, &mut App) + 'static) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .h(px(36.0))
+        .items_center()
+        .gap(px(8.0))
+        .rounded_full()
+        .bg(white(if open { 0.14 } else { 0.08 }))
+        .pl(px(14.0))
+        .pr(px(10.0))
+        .t_sm()
+        .medium()
+        .text_color(INK)
+        .hover(|s| s.bg(white(0.12)))
+        .child(div().whitespace_nowrap().child(label.into()))
+        .child(icon("caret-down-bold", 13.0, MUTED).with_transformation(Transformation::rotate(radians(if open { std::f32::consts::PI } else { 0.0 }))))
+        .on_click(move |_, w, cx| on(w, cx))
+}
+
+/// The thin scrollbar of `styles.css`, for an area that scrolls through `motion::Scroller`.
+pub fn scrollbar(top: f32, limit: f32, height: f32) -> Option<Div> {
+    if limit <= 1.0 || height <= 1.0 {
+        return None;
+    }
+    let bar = (height * height / (height + limit)).max(24.0);
+    let y = (height - bar) * (top / limit).clamp(0.0, 1.0);
+    Some(div().absolute().right(px(3.0)).top(px(y + 2.0)).w(px(6.0)).h(px(bar - 4.0)).rounded_full().bg(white(0.14)))
+}

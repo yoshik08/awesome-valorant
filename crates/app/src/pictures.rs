@@ -1,0 +1,318 @@
+//! Pictures on screen: loaded off the main thread, decoded at the size they are shown, and kept in a cache that is capped
+//! in bytes. The least recently drawn go first, from the GPU's atlas too.
+
+use futures::channel::oneshot;
+use gpui_kit::{App, Bounds, Corners, Global, IntoElement, Pixels, RenderImage, Styled, Window, canvas, point, px, size};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+use sv_core::images::{ImageStore, NoPicture};
+use sv_media::{Bitmap, Fit, Light, Placed, Shadow};
+use tokio::sync::Semaphore;
+
+/// Pixels kept for pictures, whether on screen or not. A full Collection screen at 1920x1080 needs about 8 MB.
+const BUDGET: usize = 28 * 1024 * 1024;
+/// Decodes at a time: art arrives in bursts, and each full render takes a few MB while it is being scaled.
+const AT_ONCE: usize = 4;
+/// Not drawn for this many frames: scrolled past before it was loaded.
+const FORGOTTEN: u64 = 90;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Look {
+    /// A skin render with its soft shadow.
+    Render,
+    Contain,
+    Cover,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Art { url: String, width: u32, height: u32, look: Look },
+    Light { width: u32, height: u32, fill: [u8; 3], color: [u8; 3], stage: bool },
+}
+
+#[derive(Clone)]
+struct Ready {
+    image: Arc<RenderImage>,
+    bytes: usize,
+    /// Offset and size inside the box, in device pixels.
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    since: Instant,
+    /// Came straight from memory or was made at once: no fade.
+    instant: bool,
+}
+
+enum Slot {
+    Loading,
+    Ready(Ready),
+    Missing { again_after: Option<Instant> },
+}
+
+struct Entry {
+    slot: Slot,
+    drawn: Arc<AtomicU64>,
+}
+
+pub struct Pictures {
+    store: Arc<ImageStore>,
+    rt: tokio::runtime::Handle,
+    gate: Arc<Semaphore>,
+    entries: HashMap<Key, Entry>,
+    bytes: usize,
+    clock: Rc<Cell<u64>>,
+    /// When the screen last drew itself.
+    screen: u64,
+    shared_clock: Arc<AtomicU64>,
+}
+
+impl Global for Pictures {}
+
+/// What the caller should draw.
+pub enum Picture {
+    Loading,
+    /// No such picture: try the next one.
+    Missing,
+    Ready(Drawable),
+}
+
+#[derive(Clone)]
+pub struct Drawable(Ready);
+
+fn render_image(b: Bitmap) -> Arc<RenderImage> {
+    let buffer = image::RgbaImage::from_raw(b.width, b.height, b.bgra).expect("a bitmap's size matches its bytes");
+    Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
+}
+
+/// GPUI gives anything larger its own texture. At 60 frames a second that is 60 textures made and dropped, which the
+/// graphics driver answered by holding on to 60 MB. Pieces up to this size share one that stays.
+const PIECE: u32 = 512;
+
+/// A video frame, in pieces.
+pub struct Frame {
+    size: (u32, u32),
+    pieces: Vec<(u32, u32, Arc<RenderImage>)>,
+}
+
+impl Frame {
+    pub fn new(b: &Bitmap) -> Self {
+        let mut pieces = Vec::new();
+        for y in (0..b.height).step_by(PIECE as usize) {
+            for x in (0..b.width).step_by(PIECE as usize) {
+                let (w, h) = (PIECE.min(b.width - x), PIECE.min(b.height - y));
+                let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+                for row in y..y + h {
+                    let at = ((row * b.width + x) * 4) as usize;
+                    bgra.extend_from_slice(&b.bgra[at..at + (w * 4) as usize]);
+                }
+                pieces.push((x, y, render_image(Bitmap { width: w, height: h, bgra })));
+            }
+        }
+        Self { size: (b.width, b.height), pieces }
+    }
+
+    /// Centred in the box and as large as fits, on whole pixels so the pieces meet without a seam.
+    pub fn paint(&self, room: Bounds<Pixels>, window: &mut Window) {
+        let scale = window.scale_factor();
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let (rw, rh) = (f32::from(room.size.width) * scale, f32::from(room.size.height) * scale);
+        let r = (rw / w).min(rh / h);
+        // Frames come at the size asked for, so this is 1 but for the moment after a resize.
+        let r = if (r - 1.0).abs() < 0.01 { 1.0 } else { r };
+        let (left, top) = ((f32::from(room.left()) * scale + (rw - w * r) / 2.0).round(), (f32::from(room.top()) * scale + (rh - h * r) / 2.0).round());
+        let edge = |from: f32, v: u32| (from + v as f32 * r).round() / scale;
+        for (x, y, image) in &self.pieces {
+            let s = image.size(0);
+            let (x2, y2) = (x + s.width.0 as u32, y + s.height.0 as u32);
+            let at = Bounds::from_corners(point(px(edge(left, *x)), px(edge(top, *y))), point(px(edge(left, x2)), px(edge(top, y2))));
+            _ = window.paint_image(at, at, Corners::default(), image.clone(), 0, false);
+        }
+    }
+
+    pub fn drop_from(&self, cx: &mut App) {
+        for (.., image) in &self.pieces {
+            cx.drop_image(image.clone(), None);
+        }
+    }
+}
+
+impl Pictures {
+    pub fn new(store: Arc<ImageStore>, rt: tokio::runtime::Handle) -> Self {
+        Self { store, rt, gate: Arc::new(Semaphore::new(AT_ONCE)), entries: HashMap::new(), bytes: 0, clock: Rc::default(), screen: 0, shared_clock: Arc::default() }
+    }
+
+    /// Bytes of pixels held, for the diagnostics and measurements.
+    pub fn held(&self) -> usize {
+        self.bytes
+    }
+
+    fn insert(&mut self, key: Key, p: Placed, instant: bool) {
+        let bytes = p.bitmap.bytes();
+        let ready = Ready { bytes, x: p.x, y: p.y, width: p.bitmap.width, height: p.bitmap.height, image: render_image(p.bitmap), since: Instant::now(), instant };
+        self.bytes += bytes;
+        if let Some(e) = self.entries.get_mut(&key) {
+            e.slot = Slot::Ready(ready);
+        } else {
+            self.entries.insert(key, Entry { slot: Slot::Ready(ready), drawn: Arc::new(AtomicU64::new(self.clock.get())) });
+        }
+    }
+
+    /// Lets go of what hasn't been drawn for longest until the rest fits. Nothing on screen is ever dropped: a
+    /// screen that is reused from the last frame doesn't stamp its pictures, so its own last frame counts as well.
+    fn trim(&mut self) -> Vec<Arc<RenderImage>> {
+        let mut out = Vec::new();
+        if self.bytes <= BUDGET {
+            return out;
+        }
+        let now = self.clock.get();
+        let mut old: Vec<(u64, Key)> = self.entries.iter().filter(|(_, e)| matches!(e.slot, Slot::Ready(_))).map(|(k, e)| (e.drawn.load(Ordering::Relaxed), k.clone())).filter(|(d, _)| *d + 2 < now && *d < self.screen).collect();
+        old.sort_unstable_by_key(|(d, _)| *d);
+        for (_, k) in old {
+            if self.bytes <= BUDGET * 3 / 4 {
+                break;
+            }
+            if let Some(Entry { slot: Slot::Ready(r), .. }) = self.entries.remove(&k) {
+                self.bytes -= r.bytes;
+                out.push(r.image);
+            }
+        }
+        out
+    }
+}
+
+/// Call once per frame of the main window: the cache's sense of time.
+pub fn tick(cx: &mut App) {
+    let p = cx.global_mut::<Pictures>();
+    p.clock.set(p.clock.get() + 1);
+}
+
+/// Call when the screen draws itself anew, before it asks for pictures.
+pub fn screen_drawn(cx: &mut App) {
+    let p = cx.global_mut::<Pictures>();
+    p.screen = p.clock.get();
+    p.shared_clock.store(p.screen, Ordering::Relaxed);
+}
+
+/// Everything goes: the window went to the tray.
+pub fn clear(cx: &mut App) {
+    let p = cx.global_mut::<Pictures>();
+    p.bytes = 0;
+    let all: Vec<_> = p.entries.drain().filter_map(|(_, e)| if let Slot::Ready(r) = e.slot { Some(r.image) } else { None }).collect();
+    all.into_iter().for_each(|i| cx.drop_image(i, None));
+}
+
+fn device(v: Pixels, window: &Window) -> u32 {
+    (f32::from(v) * window.scale_factor()).round().max(1.0) as u32
+}
+
+/// The picture at `url` for a box of this size.
+pub fn picture(url: &str, width: Pixels, height: Pixels, look: Look, window: &mut Window, cx: &mut App) -> Picture {
+    let (scale, width, height) = (window.scale_factor(), device(width, window), device(height, window));
+    let key = Key::Art { url: url.into(), width, height, look };
+    let p = cx.global_mut::<Pictures>();
+    let now = p.clock.get();
+    if let Some(e) = p.entries.get(&key) {
+        e.drawn.store(now, Ordering::Relaxed);
+        match &e.slot {
+            Slot::Loading => return Picture::Loading,
+            Slot::Ready(r) => return Picture::Ready(Drawable(r.clone())),
+            Slot::Missing { again_after: None } => return Picture::Missing,
+            Slot::Missing { again_after: Some(t) } if *t > Instant::now() => return Picture::Missing,
+            Slot::Missing { .. } => {}
+        }
+    }
+    let drawn = Arc::new(AtomicU64::new(now));
+    p.entries.insert(key.clone(), Entry { slot: Slot::Loading, drawn: drawn.clone() });
+    let (tx, rx) = oneshot::channel::<Option<Result<Placed, NoPicture>>>();
+    let (store, gate, clock, url) = (p.store.clone(), p.gate.clone(), p.shared_clock.clone(), url.to_owned());
+    p.rt.spawn(async move {
+        let _turn = gate.acquire().await;
+        // Scrolled away while it waited: don't load what nobody sees.
+        if clock.load(Ordering::Relaxed).saturating_sub(drawn.load(Ordering::Relaxed)) > FORGOTTEN {
+            _ = tx.send(None);
+            return;
+        }
+        let got = match store.bytes(&url).await {
+            Err(e) => Err(e),
+            Ok(bytes) => tokio::task::spawn_blocking(move || {
+                let shadow = (look == Look::Render).then(|| Shadow { dy: 16.0 * scale, blur: 24.0 * scale, alpha: 0.55 });
+                sv_media::art(&bytes, width, height, if look == Look::Cover { Fit::Cover } else { Fit::Contain }, shadow)
+            })
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(NoPicture::Refused),
+        };
+        _ = tx.send(Some(got));
+    });
+    let view = window.current_view();
+    cx.spawn(async move |cx| {
+        let got = rx.await.ok().flatten();
+        cx.update(|cx| {
+            let p = cx.global_mut::<Pictures>();
+            match got {
+                Some(Ok(placed)) => p.insert(key, placed, false),
+                None => _ = p.entries.remove(&key),
+                Some(Err(e)) => {
+                    let again_after = (e == NoPicture::Unavailable).then(|| Instant::now() + std::time::Duration::from_secs(20));
+                    if let Some(e) = p.entries.get_mut(&key) {
+                        e.slot = Slot::Missing { again_after };
+                    }
+                }
+            }
+            for old in cx.global_mut::<Pictures>().trim() {
+                cx.drop_image(old, None);
+            }
+            cx.notify(view);
+        });
+    })
+    .detach();
+    Picture::Loading
+}
+
+/// The soft light a skin stands on, in its tier's colour. Made at once: a tile's is about a millisecond's work.
+pub fn light(width: Pixels, height: Pixels, fill: [u8; 3], color: [u8; 3], stage: bool, window: &mut Window, cx: &mut App) -> Drawable {
+    let key = Key::Light { width: device(width, window), height: device(height, window), fill, color, stage };
+    let p = cx.global_mut::<Pictures>();
+    if !p.entries.contains_key(&key) {
+        let Key::Light { width, height, .. } = key else { unreachable!("made above") };
+        let bitmap = sv_media::light(width, height, fill, color, if stage { Light::STAGE } else { Light::TILE });
+        p.insert(key.clone(), Placed { bitmap, x: 0, y: 0 }, true);
+    }
+    let e = &p.entries[&key];
+    e.drawn.store(p.clock.get(), Ordering::Relaxed);
+    let Slot::Ready(r) = &e.slot else { unreachable!("lights are never loading") };
+    Drawable(r.clone())
+}
+
+impl Drawable {
+    /// How visible it is: pictures that had to load fade in over 240 ms.
+    pub fn opacity(&self, window: &Window, cx: &App) -> f32 {
+        if self.0.instant { 1.0 } else { crate::motion::entered(self.0.since, 240, crate::motion::ease_out, window, cx) }
+    }
+
+    /// Fills the parent (the box it was asked for). `grow` scales it around the middle, `lift` moves it up.
+    pub fn element(self, radius: Pixels, grow: f32, lift: f32) -> impl IntoElement {
+        let r = self.0;
+        canvas(
+            |_, _, _| {},
+            move |b: Bounds<Pixels>, (), window, _| {
+                let s = window.scale_factor();
+                let at = |v: i32| px(v as f32 / s);
+                let own = Bounds { origin: b.origin + point(at(r.x), at(r.y)), size: size(at(r.width as i32), at(r.height as i32)) };
+                let c = b.center() - point(px(0.0), px(lift));
+                let grown = Bounds { origin: point(c.x + (own.origin.x - b.center().x) * grow, c.y + (own.origin.y - b.center().y) * grow), size: size(own.size.width * grow, own.size.height * grow) };
+                if let Err(e) = window.paint_image(grown, grown, Corners::all(radius), r.image, 0, false) {
+                    log::warn!("picture: {e}");
+                }
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+}
