@@ -4,6 +4,7 @@
 //! cookies), have no `Debug` output, and never reach a log line.
 
 pub mod accounts;
+pub mod career;
 pub mod catalog;
 pub mod clips;
 pub mod disk_cache;
@@ -11,7 +12,9 @@ pub mod files;
 pub mod http;
 pub mod images;
 pub mod jar;
+pub mod limiter;
 pub mod live;
+pub mod players;
 pub mod riot;
 pub mod saved;
 pub mod shop;

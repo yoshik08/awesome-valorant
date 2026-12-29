@@ -345,3 +345,97 @@ impl Details {
         self.rounds.is_none() && self.round_results.len() >= 3
     }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Outcome {
+    #[serde(rename = "W")]
+    Won,
+    #[serde(rename = "L")]
+    Lost,
+    #[serde(rename = "D")]
+    Draw,
+    /// No teams (deathmatch).
+    #[default]
+    #[serde(rename = "-")]
+    None,
+}
+
+/// One player's line in one match (`summarizeMatch`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Summary {
+    pub match_id: String,
+    pub start_time: i64,
+    pub result: Outcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub character_id: Option<String>,
+    pub kills: i64,
+    pub deaths: i64,
+    pub assists: i64,
+    /// 0 where a match counts as one round (deathmatch).
+    pub acs: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queue_id: Option<String>,
+    pub score: String,
+    pub rounds: i64,
+    pub adr: Option<f64>,
+    pub hs_pct: Option<f64>,
+    pub first_bloods: Option<f64>,
+    /// ≈ Tracker Score, rating and swing, with round data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trs: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swing: Option<f64>,
+}
+
+impl Details {
+    /// Everyone's line. The rounds are replayed once for all of them.
+    pub fn summaries(&self) -> Vec<(String, Summary)> {
+        let lines = crate::rounds::analyze_match(self, &crate::rounds::PRIOR).map(|a| a.players);
+        self.players
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let sides = matches!(p.team_id.as_str(), "Red" | "Blue");
+                let mine = self.teams.iter().find(|t| sides && t.team_id == p.team_id);
+                let other = self.teams.iter().find(|t| sides && t.team_id != p.team_id);
+                let by_round = p.rounds_played >= 3;
+                let line = lines.as_ref().filter(|_| by_round).map(|l| &l[i]);
+                let s = Summary {
+                    match_id: self.match_id.clone(),
+                    start_time: self.start_time,
+                    result: match (mine, other) {
+                        (None, _) => Outcome::None,
+                        (Some(m), _) if m.won => Outcome::Won,
+                        (Some(m), Some(o)) if !o.won && m.rounds_won == o.rounds_won => Outcome::Draw,
+                        _ => Outcome::Lost,
+                    },
+                    character_id: p.character_id.clone(),
+                    kills: p.kills,
+                    deaths: p.deaths,
+                    assists: p.assists,
+                    acs: if by_round { crate::rounds::round(p.score / p.rounds_played as f64) as i64 } else { 0 },
+                    map_id: self.map_id.clone(),
+                    queue_id: self.queue_id.clone(),
+                    score: mine.zip(other).map_or("-".into(), |(a, b)| format!("{}-{}", a.rounds_won, b.rounds_won)),
+                    rounds: if by_round { p.rounds_played } else { 0 },
+                    adr: p.adr,
+                    hs_pct: p.hs_pct,
+                    first_bloods: p.first_bloods,
+                    trs: line.map(|l| l.trs),
+                    rating: line.map(|l| crate::rounds::round(l.rating * 100.0) / 100.0),
+                    swing: line.map(|l| l.swing),
+                };
+                (p.subject.clone(), s)
+            })
+            .collect()
+    }
+
+    pub fn summary(&self, who: &str) -> Option<Summary> {
+        self.summaries().into_iter().find(|s| s.0 == who).map(|s| s.1)
+    }
+}

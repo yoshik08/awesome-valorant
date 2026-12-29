@@ -3,8 +3,11 @@
 
 mod assets;
 mod backend;
+mod career;
+mod charts;
 mod collection;
 mod live;
+mod match_sheet;
 mod motion;
 mod pictures;
 mod player;
@@ -20,6 +23,7 @@ mod theme;
 mod tile;
 mod tray;
 mod ui;
+mod when;
 
 use futures::StreamExt;
 use gpui_kit::component::{Theme, ThemeMode};

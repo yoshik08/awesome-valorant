@@ -7,7 +7,9 @@ pub use local::{Lockfile, SessionInfo, parse_lockfile, parse_shooter_log, parse_
 pub use session::{AccountMode, Session, SessionOptions, SessionState, Waiting};
 
 use crate::http::{NoAnswer, Request, Response};
+use crate::limiter::retry_after;
 use serde_json::{Value, json};
+use std::time::Duration;
 use sv_shared::types::ShopView;
 
 pub mod item_types {
@@ -40,79 +42,125 @@ impl From<Waiting> for RiotError {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+    /// Players, stores, matches.
+    Pd,
+    /// The running game and the party.
+    Glz,
+}
+
+/// Where a request goes in the queue, and how often it is tried again.
+#[derive(Clone, Copy)]
+struct Turn {
+    priority: f64,
+    retries: u32,
+}
+
 impl Session {
-    /// A call for the active account, `make` giving it from the base address. Tokens Riot turns down are replaced once.
-    async fn call(&self, owner: &str, glz: bool, make: impl Fn(&str) -> Request) -> Result<Response, RiotError> {
-        for attempt in 0..2 {
-            let (headers, pd) = self.request_parts(owner)?;
-            let base = if glz { self.glz_base()? } else { pd };
-            let r = headers.iter().fold(make(&base), |r, (k, v)| r.header(k, v.clone()));
-            let res = self.http().send(r).await?;
-            if attempt == 0 && matches!(res.status, 400 | 401) {
-                self.refresh_tokens().await;
-                continue;
+    /// A call for the active account, `make` giving it from the base address. It waits its turn; a 429 holds everyone for
+    /// as long as Riot asks, a 5xx is tried again, and tokens Riot turns down are replaced once.
+    async fn call(&self, owner: &str, host: Host, turn: Turn, path: &str, make: impl Fn(&str) -> Request) -> Result<Response, RiotError> {
+        let limiter = if host == Host::Pd { &self.pd } else { &self.glz };
+        let (mut refreshed, mut tries) = (false, 0);
+        loop {
+            let backoff = Duration::from_millis(500 << tries);
+            // Who is signed in is checked when it is really sent: it may have waited for minutes.
+            let send = async {
+                let (headers, pd) = self.request_parts(owner)?;
+                let base = if host == Host::Glz { self.glz_base()? } else { pd };
+                let r = headers.iter().fold(make(&format!("{base}{path}")), |r, (k, v)| r.header(k, v.clone()));
+                let res = self.http().send(r).await?;
+                if res.status == 429 {
+                    limiter.pause(retry_after(res.header("retry-after"), self.now()).unwrap_or(backoff));
+                }
+                Ok::<_, RiotError>(res)
+            };
+            let res = limiter.run(turn.priority, path, send).await?;
+            let wrong_player = res.status == 403 && res.json()["errorCode"] == "NONSELF_OPERATION";
+            match res.status {
+                200..300 => return Ok(res),
+                _ if !refreshed && (matches!(res.status, 400 | 401) || wrong_player) => {
+                    refreshed = true;
+                    self.refresh_tokens().await;
+                }
+                429 if tries < turn.retries => tries += 1,
+                500..600 if tries < turn.retries => {
+                    tokio::time::sleep(backoff).await;
+                    tries += 1;
+                }
+                s => return Err(RiotError::Http(s)),
             }
-            return if res.is_success() { Ok(res) } else { Err(RiotError::Http(res.status)) };
         }
-        unreachable!("the second attempt always returns")
     }
 
-    async fn pd(&self, owner: &str, make: impl Fn(&str) -> (Option<Value>, String)) -> Result<Response, RiotError> {
-        let (body, path) = make(owner);
-        self.call(owner, false, |base| match &body {
-            Some(b) => Request::post(format!("{base}{path}"), b.clone()),
-            None => Request::get(format!("{base}{path}")),
-        })
-        .await
+    /// Someone looks at this now: a request still waiting moves up.
+    pub fn raise(&self, path: &str, priority: f64) {
+        self.pd.raise(path, priority);
+    }
+
+    pub async fn pd_get(&self, owner: &str, path: &str, priority: f64) -> Result<Value, RiotError> {
+        Ok(self.call(owner, Host::Pd, Turn { priority, retries: 3 }, path, |u| Request::get(u)).await?.json())
+    }
+
+    /// `None`: Riot has nothing there.
+    pub async fn pd_find(&self, owner: &str, path: &str, priority: f64) -> Result<Option<Value>, RiotError> {
+        found(self.pd_get(owner, path, priority).await)
+    }
+
+    /// A change the user asked for with a button. Never tried twice.
+    pub async fn pd_send(&self, owner: &str, put: bool, path: &str, body: Value) -> Result<Value, RiotError> {
+        Ok(self.call(owner, Host::Pd, Turn { priority: 0.0, retries: 0 }, path, |u| if put { Request::put(u, body.clone()) } else { Request::post(u, body.clone()) }).await?.json())
     }
 
     /// A read about the running game; `None`: not in one.
     pub async fn glz(&self, owner: &str, path: String) -> Result<Option<Value>, RiotError> {
-        match self.call(owner, true, |base| Request::get(format!("{base}{path}"))).await {
-            Ok(r) => Ok(Some(r.json()).filter(|j| !j.is_null())),
-            Err(RiotError::Http(404)) => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
-
-    /// Anyone's rank history, asked as `owner`.
-    pub async fn mmr(&self, owner: &str, who: &str) -> Result<Value, RiotError> {
-        Ok(self.pd(owner, |_| (None, format!("/mmr/v1/players/{who}"))).await?.json())
-    }
-
-    /// The five newest matches of anyone, by id.
-    pub async fn history(&self, owner: &str, who: &str) -> Result<Value, RiotError> {
-        Ok(self.pd(owner, |_| (None, format!("/match-history/v1/history/{who}?startIndex=0&endIndex=5"))).await?.json())
-    }
-
-    /// `None`: Riot no longer has it.
-    pub async fn match_details(&self, owner: &str, id: &str) -> Result<Option<Value>, RiotError> {
-        match self.pd(owner, |_| (None, format!("/match-details/v1/matches/{id}"))).await {
-            Ok(r) => Ok(Some(r.json()).filter(|j| j["players"].is_array())),
-            Err(RiotError::Http(404)) => Ok(None),
-            Err(e) => Err(e),
-        }
+        found(self.call(owner, Host::Glz, Turn { priority: 0.0, retries: 1 }, &path, |u| Request::get(u)).await.map(|r| r.json()))
     }
 
     pub async fn names(&self, owner: &str, who: &[String]) -> Result<Value, RiotError> {
-        Ok(self.call(owner, false, |base| Request::put(format!("{base}/name-service/v2/players"), json!(who))).await?.json())
+        Ok(self.call(owner, Host::Pd, Turn { priority: crate::players::priority::LIVE_RANK, retries: 3 }, "/name-service/v2/players", |u| Request::put(u, json!(who))).await?.json())
+    }
+
+    /// `None`: Riot no longer has it, or not yet.
+    pub async fn match_details(&self, owner: &str, id: &str, priority: f64) -> Result<Option<Value>, RiotError> {
+        Ok(self.pd_find(owner, &format!("/match-details/v1/matches/{id}"), priority).await?.filter(|j| j["players"].is_array()))
+    }
+
+    /// What you have equipped. Riot moved it to v3; some places still answer v2.
+    pub async fn loadout(&self, puuid: &str) -> Result<(Value, &'static str), RiotError> {
+        for v in ["v3", "v2"] {
+            if let Some(j) = self.pd_find(puuid, &format!("/personalization/{v}/players/{puuid}/playerloadout"), 0.0).await? {
+                return Ok((j, v));
+            }
+        }
+        Err(RiotError::Http(404))
     }
 
     /// `POST /store/v3/storefront` (what the game calls), then the older GET.
     pub async fn storefront(&self, puuid: &str) -> Result<(Value, &'static str), RiotError> {
-        match self.pd(puuid, |p| (Some(json!({})), format!("/store/v3/storefront/{p}"))).await {
+        let turn = Turn { priority: 0.0, retries: 3 };
+        match self.call(puuid, Host::Pd, turn, &format!("/store/v3/storefront/{puuid}"), |u| Request::post(u, json!({}))).await {
             Ok(r) => Ok((r.json(), "v3 POST")),
-            Err(RiotError::Http(_)) => Ok((self.pd(puuid, |p| (None, format!("/store/v2/storefront/{p}"))).await?.json(), "v2 GET")),
+            Err(RiotError::Http(_)) => Ok((self.pd_get(puuid, &format!("/store/v2/storefront/{puuid}"), 0.0).await?, "v2 GET")),
             Err(e) => Err(e),
         }
     }
 
     pub async fn wallet(&self, puuid: &str) -> Result<Value, RiotError> {
-        Ok(self.pd(puuid, |p| (None, format!("/store/v1/wallet/{p}"))).await?.json())
+        self.pd_get(puuid, &format!("/store/v1/wallet/{puuid}"), 0.0).await
     }
 
     pub async fn owned_items(&self, puuid: &str, item_type: &str) -> Result<Value, RiotError> {
-        Ok(self.pd(puuid, |p| (None, format!("/store/v1/entitlements/{p}/{item_type}"))).await?.json())
+        self.pd_get(puuid, &format!("/store/v1/entitlements/{puuid}/{item_type}"), 0.0).await
+    }
+}
+
+fn found(r: Result<Value, RiotError>) -> Result<Option<Value>, RiotError> {
+    match r {
+        Ok(j) => Ok(Some(j).filter(|j| !j.is_null())),
+        Err(RiotError::Http(404)) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 

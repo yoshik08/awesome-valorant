@@ -1,8 +1,10 @@
 //! The window (`App.tsx`): sidebar, title bar, the screen on show, the skin sheet and toasts.
 
 use crate::backend::{Level, Model};
+use crate::career::Career;
 use crate::collection::Collection;
 use crate::live::LiveScreen;
+use crate::match_sheet::MatchSheet;
 use crate::motion::{ease_out, entered, glide};
 use crate::pictures;
 use crate::settings::Settings;
@@ -91,7 +93,12 @@ pub struct Shell {
     model: Entity<Model>,
     pub view: View,
     since: Instant,
-    live: Entity<LiveScreen>,
+    pub live: Entity<LiveScreen>,
+    pub career: Entity<Career>,
+    pub match_sheet: Option<Entity<MatchSheet>>,
+    /// Where you came from: screens, and whose Career.
+    trail: Vec<(View, Option<String>)>,
+    player: Option<String>,
     pub store: Entity<Store>,
     pub collection: Entity<Collection>,
     pub settings: Entity<Settings>,
@@ -119,20 +126,66 @@ impl Shell {
     pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let me = cx.weak_entity();
         let store = cx.new(|cx| Store::new(model.clone(), me.clone(), cx));
-        let collection = cx.new(|cx| Collection::new(model.clone(), me, window, cx));
-        let live = cx.new(|cx| LiveScreen::new(model.clone(), cx));
+        let collection = cx.new(|cx| Collection::new(model.clone(), me.clone(), window, cx));
+        let live = cx.new(|cx| LiveScreen::new(model.clone(), me.clone(), cx));
+        let career = cx.new(|cx| Career::new(model.clone(), me, window, cx));
         let settings = cx.new(|cx| Settings::new(model.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
-        Self { model, view: View::Store, since: Instant::now(), live, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
+        Self { model, view: View::Store, since: Instant::now(), live, career, match_sheet: None, trail: Vec::new(), player: None, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
+    /// A screen picked in the sidebar: Career is yours there.
     pub fn go(&mut self, v: View, cx: &mut Context<Self>) {
+        self.player = None;
+        self.trail.clear();
+        self.turn_to(v, cx);
+    }
+
+    /// Someone's Career. Back returns to where you were.
+    pub fn open_player(&mut self, who: String, cx: &mut Context<Self>) {
+        self.trail.push((self.view, self.player.take()));
+        self.player = Some(who);
+        self.turn_to(View::Career, cx);
+    }
+
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        if let Some((v, who)) = self.trail.pop() {
+            self.player = who;
+            self.turn_to(v, cx);
+        }
+    }
+
+    pub fn open_match(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.returned_to = window.focused(cx);
+        let (model, me) = (self.model.clone(), cx.weak_entity());
+        self.match_sheet = Some(cx.new(|cx| MatchSheet::new(model, me, id, window, cx)));
+        cx.notify();
+    }
+
+    pub fn close_match(&mut self, cx: &mut Context<Self>) {
+        self.match_sheet = None;
+        self.give_focus_back(cx);
+    }
+
+    fn give_focus_back(&mut self, cx: &mut Context<Self>) {
+        let back = self.returned_to.take().unwrap_or(self.focus.clone());
+        let window = self.window;
+        cx.defer(move |cx| _ = window.update(cx, |_, window, cx| back.focus(window, cx)));
+        cx.notify();
+    }
+
+    fn turn_to(&mut self, v: View, cx: &mut Context<Self>) {
         // Where a window opened from the tray starts.
         cx.default_global::<crate::Main>().view = Some(v);
         crate::preview::block(false, cx);
         self.sheet = None;
+        self.match_sheet = None;
+        if v == View::Career {
+            let who = self.player.clone();
+            self.career.update(cx, |c, cx| c.show(who, cx));
+        }
         if self.view != v {
             self.view = v;
             self.since = Instant::now();
@@ -152,16 +205,17 @@ impl Shell {
     pub fn close_skin(&mut self, cx: &mut Context<Self>) {
         crate::preview::block(false, cx);
         self.sheet = None;
-        let back = self.returned_to.take().unwrap_or(self.focus.clone());
-        let window = self.window;
-        cx.defer(move |cx| _ = window.update(cx, |_, window, cx| back.focus(window, cx)));
-        cx.notify();
+        self.give_focus_back(cx);
     }
 
     fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         if k.key == "escape" && self.view == View::Collection {
             return self.collection.update(cx, |c, cx| c.close_menu(cx));
+        }
+        if k.modifiers.alt && k.key == "left" {
+            cx.stop_propagation();
+            return self.back(cx);
         }
         if !k.modifiers.control || k.modifiers.alt {
             return;
@@ -341,6 +395,7 @@ impl Render for Shell {
         let full = StyleRefinement::default().size_full();
         let screen = match self.view {
             View::Live => self.live.clone().cached(full).into_any_element(),
+            View::Career => self.career.clone().cached(full).into_any_element(),
             View::Store => self.store.clone().cached(full).into_any_element(),
             View::Collection => self.collection.clone().cached(full).into_any_element(),
             View::Settings => self.settings.clone().cached(full).into_any_element(),
@@ -365,6 +420,7 @@ impl Render for Shell {
             .child(sidebar)
             .child(div().relative().flex_1().min_w_0().h_full().pt(px(40.0)).child(div().size_full().relative().top(px(4.0 * (1.0 - t))).opacity(t.max(0.001)).child(screen)))
             .children(self.sheet.clone())
+            .children(self.match_sheet.clone())
             .child(bar)
             .child(toasts)
     }

@@ -9,11 +9,11 @@
 //! "≈" everywhere.
 
 use crate::matches::{Details, RoundKill, RoundRecord};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 /// `Math.round`.
-pub(crate) fn round(x: f64) -> f64 {
+pub fn round(x: f64) -> f64 {
     (x + 0.5).floor() + 0.0
 }
 
@@ -512,7 +512,7 @@ fn analyze_round(r: &RoundRecord, idx: usize, attackers: &str, ros: &Roster, mod
 }
 
 /// A plain reason with its numbers. Positive is praise, negative blame; the size orders them.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reason {
     pub weight: f64,
     pub text: String,
@@ -835,7 +835,7 @@ fn story(rounds: &[RoundAnalysis], t: &str) -> Vec<Reason> {
 }
 
 /// One player's matches folded into strengths and weaknesses.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Form {
     pub matches: usize,

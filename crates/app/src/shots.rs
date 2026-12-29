@@ -250,6 +250,10 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                     }, cx));
                     s.go(View::Settings, cx);
                 }
+                "career" => {
+                    s.go(View::Career, cx);
+                    s.career.update(cx, |c, cx| c.tab(sub.parse().unwrap_or(0), cx));
+                }
                 _ => s.go(View::Live, cx),
             }
         }),
@@ -285,6 +289,21 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
             };
             say(format!("live {arg}: {} {rows} (players, named, ranked)", l.phase().label()));
         }
+        "open-player" => shell.update(cx, |s, cx| s.open_player(arg.into(), cx)),
+        "back" => shell.update(cx, |s, cx| s.back(cx)),
+        // The newest match in Career.
+        "open-match" => shell.update(cx, |s, cx| {
+            if let Some(id) = s.career.read(cx).newest() {
+                s.open_match(id, window, cx);
+            }
+        }),
+        "match-round" => {
+            let (n, top) = arg.split_once(' ').unwrap_or((arg, "0"));
+            if let Some(m) = shell.read(cx).match_sheet.clone() {
+                m.update(cx, |m, cx| m.show_round(n.parse().unwrap_or(0), top.parse().unwrap_or(0.0), cx));
+            }
+        }
+        "career" => say(format!("career {arg}: {}", shell.read(cx).career.read(cx).summary())),
         "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),
         "release-video" => sv_media::release_device(),

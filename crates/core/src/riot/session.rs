@@ -5,6 +5,7 @@ use super::RiotError;
 use super::local::{Lockfile, parse_lockfile, parse_shooter_log, parse_valorant_session};
 use crate::accounts::Accounts;
 use crate::files;
+use crate::limiter::{Limiter, LimiterOptions};
 use crate::http::{Http, NoAnswer, Request, Response};
 use crate::time::Time;
 use base64::Engine;
@@ -115,15 +116,25 @@ pub struct Session {
     state: Mutex<State>,
     /// One `ensure` or refresh at a time.
     busy: tokio::sync::Mutex<()>,
+    /// Whose turn it is at Riot.
+    pub(super) pd: Arc<Limiter>,
+    pub(super) glz: Arc<Limiter>,
 }
 
 impl Session {
     pub fn new(o: SessionOptions) -> Self {
-        Self { o, state: Mutex::default(), busy: tokio::sync::Mutex::default() }
+        Self { o, state: Mutex::default(), busy: tokio::sync::Mutex::default(),
+            pd: Limiter::new(LimiterOptions { concurrency: 4, adaptive: true, background: 2, stuck: Some(Duration::from_secs(3)) }),
+            glz: Limiter::new(LimiterOptions { concurrency: 2, adaptive: false, background: 2, stuck: None }),
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn now(&self) -> i64 {
+        self.o.time.wall_ms()
     }
 
     pub(super) fn http(&self) -> &Arc<dyn Http> {
@@ -368,10 +379,15 @@ impl Session {
         self.o.override_glz.clone().or_else(real).ok_or_else(|| RiotError::Waiting("Region not resolved".into()))
     }
 
-    /// The Riot Client's friends list, you included.
-    pub async fn presences(&self) -> Option<Value> {
+    /// An answer of the Riot Client on this PC; `None` when it isn't running.
+    pub async fn client_get(&self, path: &str) -> Option<Value> {
         let lock = self.state().lock.clone()?;
-        self.local(&lock, "/chat/v4/presences").await.ok().filter(|r| r.status == 200).map(|r| r.json())
+        self.local(&lock, path).await.ok().filter(|r| r.status == 200).map(|r| r.json())
+    }
+
+    /// Everyone in the Riot Client's friends list who is online, you included.
+    pub async fn presences(&self) -> Option<Value> {
+        self.client_get("/chat/v4/presences").await
     }
 
     fn pd_base(&self, shard: &str) -> String {

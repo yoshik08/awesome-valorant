@@ -5,6 +5,7 @@
 
 pub mod authorize;
 pub mod cache;
+pub mod career;
 pub mod catalog_build;
 pub mod collection;
 pub mod connection;

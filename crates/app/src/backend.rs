@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use sv_core::accounts::{AccountEvent, Accounts, AccountsOptions, SignIn};
+use sv_core::career::CareerService;
 use sv_core::catalog::CatalogService;
 use sv_core::clips::{ClipOptions, Clips};
 use sv_core::disk_cache::{CacheStats, DiskCache};
@@ -21,6 +22,7 @@ use sv_core::http::{Http, Net, Request};
 use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
 use sv_core::live::LiveService;
+use sv_core::players::Players;
 use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
 use sv_core::saved::{LastAccount, SavedStores, SavedViews};
 use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
@@ -67,6 +69,8 @@ pub enum Event {
     Catalog(Arc<Catalog>, Arc<HashMap<String, usize>>),
     /// The game now, and what is known about you.
     Live(Box<Live>, Option<Box<Row>>),
+    /// A name or rank arrived for someone who isn't in the game.
+    Players,
     Accounts,
     Val,
     Toast(Level, SharedString),
@@ -193,6 +197,8 @@ pub struct Backend {
     catalog: Mutex<Arc<Catalog>>,
     pub catalogs: CatalogService,
     live: Arc<LiveService>,
+    pub players: Arc<Players>,
+    pub career: Arc<CareerService>,
     live_changed: Arc<tokio::sync::Notify>,
 }
 
@@ -269,11 +275,14 @@ impl Backend {
         );
         let live_changed = Arc::new(tokio::sync::Notify::new());
         let poke = live_changed.clone();
-        let live = LiveService::new(session.clone(), time.clone(), SavedViews::new(d, index.clone()), move || poke.notify_one());
+        let news = live_changed.clone();
+        let players = Players::new(session.clone(), time.clone(), d.join("matches"), move || news.notify_one());
+        let live = LiveService::new(players.clone(), time.clone(), move || poke.notify_one());
+        let career = CareerService::new(players.clone(), d.clone(), index.clone(), time.clone());
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, live, live_changed });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, live, players, career, live_changed });
         (b, images, inbox)
     }
 
@@ -309,7 +318,7 @@ impl Backend {
     async fn adopt(&self, c: Catalog) {
         if let Some(b) = self.me.upgrade() {
             // Agents, maps and ranks for the Live screen: written together with the catalog.
-            tokio::task::spawn_blocking(move || b.live.set_names(Names::read(&b.catalogs.browse())));
+            tokio::task::spawn_blocking(move || b.players.set_content(Names::read(&b.catalogs.browse())));
         }
         let made = tokio::task::spawn_blocking(move || {
             let at = sv_shared::collection::skin_index(&c.skins);
@@ -317,6 +326,7 @@ impl Backend {
         });
         if let Ok((c, at)) = made.await {
             *self.catalog.lock().unwrap() = c.clone();
+            self.career.set_catalog(c.clone());
             self.say(Event::Catalog(c, at));
         }
     }
@@ -356,6 +366,7 @@ impl Backend {
                 while tokio::time::timeout_at(until, changed.notified()).await.is_ok() {
                     tokio::time::sleep(Duration::from_millis(80)).await;
                     b.say(Event::Live(Box::new(b.live.view()), b.live.me().map(Box::new)));
+                    b.say(Event::Players);
                 }
             }
         });
@@ -865,6 +876,7 @@ impl Model {
                 self.live = Arc::new(*l);
                 self.me = me;
             }
+            Event::Players => {}
             Event::Accounts => self.accounts = self.backend.accounts.list(),
             Event::Val => self.val = self.backend.val.status(),
             Event::Toast(level, text) => return self.toast(level, text, cx),
@@ -897,6 +909,11 @@ impl Model {
     pub fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
         self.toasts.retain(|t| t.id != id);
         cx.notify();
+    }
+
+    /// The account on screen: signed in, or the last one while nobody is.
+    pub fn whose(&self) -> Option<String> {
+        self.session.as_ref().and_then(|s| s.puuid.clone()).or_else(|| self.last.as_ref().map(|l| l.puuid.clone()))
     }
 
     pub fn is_connected(&self) -> bool {

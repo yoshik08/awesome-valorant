@@ -358,3 +358,54 @@ pub fn scrollbar(top: f32, limit: f32, height: f32) -> Option<Div> {
     let y = (height - bar) * (top / limit).clamp(0.0, 1.0);
     Some(div().absolute().right(px(3.0)).top(px(y + 2.0)).w(px(6.0)).h(px(bar - 4.0)).rounded_full().bg(white(0.14)))
 }
+
+/// A button with the choices hanging under it. `open`: since when they show.
+pub struct Select {
+    pub id: &'static str,
+    pub label: SharedString,
+    pub width: f32,
+    pub open: Option<Instant>,
+    /// Name, small print, chosen, and what picking it does.
+    pub options: Vec<(SharedString, Option<SharedString>, bool, Click)>,
+}
+
+impl Select {
+    pub fn show(self, toggle: impl Fn(&mut Window, &mut App) + 'static, close: impl Fn(&mut Window, &mut App) + 'static, window: &Window, cx: &App) -> Div {
+        let open = self.open.is_some();
+        // The click that closes it must not reach the list's own "clicked elsewhere".
+        let button = menu_button(self.id, self.label, open, toggle).when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()));
+        let list = self.open.map(|at| {
+            let rows = self.options.into_iter().enumerate().map(|(i, (label, hint, on, pick))| menu_row((self.id, i), label, hint, on, move |w, cx| pick(w, cx)));
+            menu(self.width, 330.0, at, window, cx, close, div().children(rows))
+        });
+        div().flex().flex_col().flex_none().child(button).children(list)
+    }
+}
+
+/// A picture in a rounded box: agents, cards. Empty while it loads.
+pub fn face(icon: Option<&String>, size: f32, radius: f32, window: &mut Window, cx: &mut App) -> Div {
+    let picture = icon.and_then(|i| art(std::slice::from_ref(i), size, size, Look::Cover, radius, 1.0, 0.0, window, cx));
+    div().relative().size(px(size)).flex_none().rounded(px(radius)).bg(white(0.05)).children(picture)
+}
+
+/// A rank's icon; an empty ring without one.
+pub fn rank_icon(icon: Option<&String>, size: f32, window: &mut Window, cx: &mut App) -> Div {
+    let picture = icon.and_then(|i| art(std::slice::from_ref(i), size, size, Look::Contain, 0.0, 1.0, 0.0, window, cx));
+    div().relative().size(px(size)).flex_none().when(icon.is_none(), |d| d.rounded_full().border_1().border_color(white(0.15))).children(picture)
+}
+
+/// "DIAMOND 1" -> "Diamond 1".
+pub fn title_case(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c.flat_map(char::to_lowercase)).collect()).unwrap_or_default()
+}
+
+/// Small label over a number.
+pub fn stat(label: impl Into<SharedString>, value: impl Into<SharedString>, color: Rgba) -> Div {
+    div().min_w_0().child(div().t_2xs().text_color(FAINT).child(label.into())).child(div().mt(px(2.0)).t_num(15.0).text_color(color).child(value.into()))
+}
+
+/// Shown from the last time, until Riot answers.
+pub fn saved_note(at: i64, now: i64) -> Div {
+    div().t_xs().text_color(WARN).child(format!("Saved copy, {}", sv_shared::format::cache_label(Some(at), now).to_lowercase()))
+}
