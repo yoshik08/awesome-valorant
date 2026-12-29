@@ -26,11 +26,6 @@ pub struct PcSettings {
     _subs: [Subscription; 3],
 }
 
-/// The small yellow mark on things that aren't finished.
-pub fn beta() -> Div {
-    div().rounded_full().bg(alpha(WARN, 0.16)).px(px(6.0)).py(px(1.0)).body(10.0, 14.0).semibold().text_color(WARN).child("BETA")
-}
-
 fn chip(id: impl Into<ElementId>, on: bool, dim: bool, text: impl Into<SharedString>, click: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
     div()
         .id(id.into())
@@ -223,7 +218,7 @@ impl PcSettings {
         let line = if want.stretch && st.phase == Phase::Idle && st.error.is_none() { format!("{} · {} when Valorant starts", st.line, want.res) } else { st.line };
         div()
             .child(
-                div().flex().items_start().gap(px(12.0)).rounded(px(20.0)).bg(alpha(WARN, 0.08)).px(px(16.0)).py(px(12.0)).t_sm().text_color(alpha(INK, 0.9)).child(beta().mt(px(1.0))).child(
+                div().flex().items_start().gap(px(12.0)).rounded(px(20.0)).bg(alpha(WARN, 0.08)).px(px(16.0)).py(px(12.0)).t_sm().text_color(alpha(INK, 0.9)).child(beta_mark().mt(px(1.0))).child(
                     div()
                         .min_w_0()
                         .child("Stretch is in beta and doesn’t work reliably yet. If your display ends up on the wrong resolution, turn it off here or set it back in Windows’ display settings."),

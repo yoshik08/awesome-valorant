@@ -14,6 +14,12 @@ Worked on Linux. **The app also runs there under Wine** (`tools/linux/`: `setup.
 | Network: store proxy (direct, fallback, proxy only), test, sync status of every account, Sync now | yes | tests with a small SOCKS5 proxy of their own; on the mock in Wine. **Screen not seen yet** |
 | Cloudflare WARP in the sidebar: state, on and off, its installer | yes, **only its state** outside the mock | 6 tests against a pretend PC. **Row not seen yet**. Never touched a real WARP |
 | Performance: lightweight mode (animations off, lower priority, background work waits), this app's processor and memory | yes | on the mock in Wine. **Screen not seen yet**. The effect on a real game was never measured |
+| General: notifications, poll rate, history queue, platform, app icon (tray and window), Riot connection facts, Refresh now, mock controls | yes | every menu clicked on the mock in Wine. **Screen not seen yet** |
+| Launch at startup | written, **switched off** until the owner's yes: the row says "Not yet" | a test that it leaves Windows' list alone |
+| Diagnostics: Riot's last answers, new fields, the log, all without secrets | yes | unit tests; on the mock in Wine. **Screen not seen yet** |
+| Tray menu: the overlay's switch, connection in the tip, a click shows or hides | yes | **never seen**: checks run without an icon |
+
+**The Windows job is green** since 5be6545: format, lint and 275 tests on a real Windows machine; one test is skipped there because it needs that day's lists from valorant-api.com (`tools/record-catalog.mjs`), as it always said.
 
 `sv_core::pc::REAL` is `false`: until the owner says yes, displays are only read, Boost's commands go to a pretend Windows and Valorant's own files are left alone. The tabs say so.
 

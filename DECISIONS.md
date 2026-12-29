@@ -12,6 +12,8 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **Each store request chooses its way by itself**, not a whole refresh at once: a proxy that dies in the middle costs one request. What counts as "blocked" is silence; any answer from Riot, a refusal too, never starts the proxy.
 - **WARP's installer is told apart by its first bytes**, not by the name Cloudflare sends. It is opened only with Cloudflare's own signature on it.
 - **Lightweight mode is GPUI's own "reduce motion"** plus below-normal priority. The list in Settings names only what this app really does.
+- **Diagnostics keeps answers as text, already without secrets**, at most 200 KB each and only in memory. Match details aren't among them: they are large and hold nothing new.
+- **"Refresh now" asks Riot for the same five things as SexyVal** (profile, missions, loadout, store, collection) and says how many came.
 - **Screens can be checked on Linux.** `tools/linux` builds for Windows with MinGW and runs under Wine, with two small changes to GPUI that only that build uses. It saves GitHub minutes; it doesn't replace a look on Windows.
 - **Ranks live in `browse.json`** beside agents and maps, not in a `competitivetiers` file of their own. `checked.json` holds a number that forces a rebuild when that file gains a list.
 - **A clip that is still arriving plays from an address on this PC** (`http://127.0.0.1:<port>/<secret>/<n>.mp4`), a whole one from its file. Windows' player can't read a growing file, and this way the preview, the big player and the saved copy share one download. The address holds a random secret, exists only while the clip plays, and only gives out clips from Riot's video hosts.

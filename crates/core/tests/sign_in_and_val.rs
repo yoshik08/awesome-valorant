@@ -134,6 +134,7 @@ fn open(mock: &Mock, val_base: &str, linked: bool) -> App {
         time: time.clone(),
         accounts: Some(accounts.clone()),
         mode: Box::new(|| AccountMode::Follow),
+        platform: Box::new(|| "PC".into()),
     });
     App { accounts, session, host, val: svc, http, time }
 }

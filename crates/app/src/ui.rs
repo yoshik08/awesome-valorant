@@ -139,16 +139,22 @@ pub struct Segmented {
     selected: usize,
     small: bool,
     tiny: bool,
+    /// The option that isn't finished.
+    beta: Option<usize>,
     on_change: Rc<dyn Fn(usize, &mut Window, &mut App)>,
 }
 
 pub fn segmented(id: impl Into<ElementId>, options: impl IntoIterator<Item = impl Into<SharedString>>, selected: usize, on_change: impl Fn(usize, &mut Window, &mut App) + 'static) -> Segmented {
-    Segmented { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected, small: false, tiny: false, on_change: Rc::new(on_change) }
+    Segmented { id: id.into(), options: options.into_iter().map(Into::into).collect(), selected, small: false, tiny: false, beta: None, on_change: Rc::new(on_change) }
 }
 
 impl Segmented {
     pub fn small(self) -> Self {
         Self { small: true, ..self }
+    }
+    /// Puts the "Beta" mark on one option.
+    pub fn beta(self, option: usize) -> Self {
+        Self { beta: Some(option), ..self }
     }
     /// For the sidebar.
     pub fn tiny(self) -> Self {
@@ -163,7 +169,8 @@ impl RenderOnce for Segmented {
             (_, true) => (14.0, 13.0, 32.0),
             _ => (14.0, 13.0, 36.0),
         };
-        let widths: Vec<f32> = self.options.iter().map(|o| (text_width(o, letters, window) + pad * 2.0).ceil()).collect();
+        let mark = text_width("BETA", 10.0, window).ceil() + 12.0 + 6.0;
+        let widths: Vec<f32> = self.options.iter().enumerate().map(|(i, o)| (text_width(o, letters, window) + pad * 2.0 + if self.beta == Some(i) { mark } else { 0.0 }).ceil()).collect();
         let x: f32 = widths.iter().take(self.selected).sum();
         let [x, w] = glide((self.id.clone(), "thumb"), [x, widths.get(self.selected).copied().unwrap_or_default()], 320, window, cx);
         let group = self.id.clone();
@@ -192,9 +199,15 @@ impl RenderOnce for Segmented {
                     .text_color(if on { INK } else { MUTED })
                     .when(!on, |d| d.hover(|s| s.text_color(INK)))
                     .child(label)
+                    .when(self.beta == Some(i), |d| d.child(beta_mark().ml(px(6.0))))
                     .on_click(move |_, w, cx| f(i, w, cx))
             }))
     }
+}
+
+/// The small yellow mark on things that aren't finished.
+pub fn beta_mark() -> Div {
+    div().flex_none().rounded_full().bg(alpha(WARN, 0.16)).px(px(6.0)).py(px(1.0)).body(10.0, 14.0).semibold().text_color(WARN).child("BETA")
 }
 
 /// The iOS-style switch with its label.

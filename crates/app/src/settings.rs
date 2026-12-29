@@ -1,5 +1,5 @@
-//! Settings: the Accounts tab and the web store part of Network (`Settings.tsx`, `PhoenixSettings.tsx`). The other tabs
-//! are not built yet and say so.
+//! Settings: the tabs, Accounts, the offline cache, Overlays and the web store part of Network (`Settings.tsx`,
+//! `PhoenixSettings.tsx`). The rest of General is in `general.rs`; the other tabs have files of their own.
 
 use crate::backend::{Level, Model};
 use crate::motion::Scroller;
@@ -53,7 +53,7 @@ enum Ask {
 }
 
 pub struct Settings {
-    model: Entity<Model>,
+    pub(crate) model: Entity<Model>,
     pub tab: usize,
     scroll: Scroller,
     busy: bool,
@@ -66,7 +66,11 @@ pub struct Settings {
     ask: Option<Ask>,
     cache: Option<CacheStats>,
     cache_busy: bool,
-    cache_message: Option<(String, Rgba)>,
+    pub(crate) cache_message: Option<(String, Rgba)>,
+    pub(crate) refreshing: bool,
+    /// The list of choices that is open, and since when.
+    pub(crate) menu: Option<(&'static str, Instant)>,
+    diagnostics: Entity<crate::diagnostics::Diagnostics>,
     limits: Option<Instant>,
     pub recovery: Entity<crate::recovery::Recovery>,
     pub pc: Entity<crate::pc_settings::PcSettings>,
@@ -97,11 +101,11 @@ fn server_line(r: &ServerRefresh, now: i64) -> String {
     }
 }
 
-fn split(left: impl IntoElement, right: impl IntoElement) -> Div {
+pub(crate) fn split(left: impl IntoElement, right: impl IntoElement) -> Div {
     div().flex().items_center().justify_between().gap(px(24.0)).py(px(14.0)).child(div().min_w_0().flex_1().child(left)).child(div().flex().flex_none().gap(px(8.0)).child(right))
 }
 
-fn words(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
+pub(crate) fn words(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
     div().child(div().t_base().text_color(INK).child(title.into())).child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint.into()))
 }
 
@@ -111,6 +115,7 @@ impl Settings {
         let recovery = cx.new(|_| crate::recovery::Recovery::new(model.clone()));
         let pc = cx.new(|cx| crate::pc_settings::PcSettings::new(model.clone(), window, cx));
         let net = cx.new(|cx| crate::network::Network::new(model.clone(), window, cx));
+        let diagnostics = cx.new(|_| crate::diagnostics::Diagnostics::new(model.clone()));
         let perf = cx.new(|cx| crate::performance::Performance::new(model.clone(), cx));
         Self {
             model,
@@ -131,6 +136,9 @@ impl Settings {
             cache: None,
             cache_busy: false,
             cache_message: None,
+            refreshing: false,
+            menu: None,
+            diagnostics,
             limits: None,
             overlay: None,
             _subs: subs,
@@ -149,7 +157,9 @@ impl Settings {
         if tab == DATA {
             self.recovery.update(cx, |r, cx| r.read(cx));
         }
+        self.menu = None;
         self.perf.update(cx, |p, cx| if tab == PERFORMANCE { p.show(cx) } else { p.hide() });
+        self.diagnostics.update(cx, |p, cx| if tab == DIAGNOSTICS { p.show(cx) } else { p.hide() });
         if tab == NETWORK {
             self.net.update(cx, |n, cx| n.show(cx));
         }
@@ -165,12 +175,14 @@ impl Settings {
     /// Another screen came up.
     pub fn hide(&mut self, cx: &mut Context<Self>) {
         self.perf.update(cx, |p, _| p.hide());
+        self.diagnostics.update(cx, |p, _| p.hide());
     }
 
     /// Escape: whatever is open over the page.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.ask = None;
         self.limits = None;
+        self.menu = None;
         self.recovery.update(cx, |r, cx| r.close(cx));
         self.pc.update(cx, |p, cx| p.close(cx));
         cx.notify();
@@ -486,20 +498,17 @@ impl Settings {
                 s.cache_busy = false;
                 match r {
                     Ok(stats) => {
-                        s.cache_message = clear.map(|c| match stats.kept {
-                            Some((files, bytes)) if bytes > 0 => {
-                                let what = if c == "all" { "Cache" } else { c };
-                                (
-                                    format!(
-                                        "{what} partly cleared. {files} file{} in use ({}). Close the skin or video that’s open and clear again.",
-                                        if files == 1 { " is" } else { "s are" },
-                                        fmt_bytes(bytes)
-                                    ),
-                                    WARN,
-                                )
-                            }
-                            _ => ("Cache cleared. Open screens may still show loaded data.".into(), WIN),
-                        });
+                        // A plain look leaves what "Refresh now" just said.
+                        if let Some(c) = clear {
+                            s.cache_message = Some(match stats.kept {
+                                Some((files, bytes)) if bytes > 0 => {
+                                    let what = if c == "all" { "Cache" } else { c };
+                                    let files = if files == 1 { "1 file is".to_owned() } else { format!("{files} files are") };
+                                    (format!("{what} partly cleared. {files} in use ({}). Close the skin or video that’s open and clear again.", fmt_bytes(bytes)), WARN)
+                                }
+                                _ => ("Cache cleared. Open screens may still show loaded data.".into(), WIN),
+                            });
+                        }
                         s.cache = Some(stats);
                     }
                     Err(_) => s.cache_message = Some(("Could not read cache storage.".into(), WARN)),
@@ -601,14 +610,29 @@ impl Settings {
                 .child(div().tabular().text_color(MUTED).child(fmt_bytes(bytes)))
                 .child(btn(SharedString::from(format!("clear-{g}")), "Clear").small().tone(Tone::Ghost).disabled(busy || bytes == 0).on_click(ask(g)))
         }));
-        let (text, color) = if busy { ("Checking…".into(), MUTED) } else { self.cache_message.clone().unwrap_or((String::new(), MUTED)) };
+        let (text, color) = if self.refreshing {
+            ("Asking Riot for your profile, missions, loadout, store and collection…".into(), MUTED)
+        } else if busy {
+            ("Checking…".into(), MUTED)
+        } else {
+            self.cache_message.clone().unwrap_or(("Refresh your profile, missions, loadout, store and collection.".into(), MUTED))
+        };
+        let again = me.clone();
         let all = div()
             .py(px(16.0))
-            .flex()
-            .items_center()
-            .gap(px(16.0))
-            .child(btn("clear-all", "Clear all cache").small().tone(Tone::Danger).disabled(busy || total == 0).on_click(ask("all")))
-            .child(div().min_w_0().t_xs().text_color(color).child(text));
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(
+                        btn("refresh-all", if self.refreshing { "Refreshing…" } else { "Refresh now" })
+                            .small()
+                            .disabled(busy || self.refreshing)
+                            .on_click(move |_, cx| again.update(cx, |s, cx| s.refresh_all(cx))),
+                    )
+                    .child(btn("clear-all", "Clear all cache").small().tone(Tone::Danger).disabled(busy || self.refreshing || total == 0).on_click(ask("all"))),
+            )
+            .child(div().mt(px(8.0)).t_xs().text_color(color).child(text));
         let cache = div()
             .child(heading("Offline cache"))
             .child(rows([Some(used), (total > 0).then_some(list), Some(all)].into_iter().flatten().map(IntoElement::into_any_element)))
@@ -623,7 +647,6 @@ impl Settings {
             })
             .into_any_element()
         };
-        let tray = switch("closeToTray", true, "Close to tray", "Closing the window keeps Awesome Valorant running in the tray.", cx);
         let videos = [
             switch("soundOn", true, "Play with sound", "Skin videos in the detail view start with their weapon audio.", cx),
             switch("hoverPreviews", true, "Hover previews", "Point at a skin to play its highest level, muted. While Valorant runs this works only with Awesome Valorant in front.", cx),
@@ -634,13 +657,12 @@ impl Settings {
             .child(heading("Skin videos"))
             .child(rows(videos))
             .child(foot("Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time."));
-        let wait = foot("Not built yet: launch at startup, Windows notifications, updates, and refreshing the saved data by hand.");
+        let live = self.live_group(window, cx);
+        let (app, look, connection, mock) = (self.app_group(window, cx), self.look_group(cx), self.connection_group(cx), self.mock_group(cx));
+        let column = || div().flex_1().min_w_0().flex().flex_col().gap(px(36.0));
         div()
-            .flex()
-            .items_start()
-            .gap(px(32.0))
-            .child(div().flex_1().min_w_0().child(div().mb(px(36.0)).child(heading("App")).child(rows([tray]))).child(cache))
-            .child(div().flex_1().min_w_0().child(videos).child(wait))
+            .child(div().flex().items_start().gap(px(32.0)).child(column().child(app).child(cache).child(connection)).child(column().child(videos).child(live).child(look).children(mock)))
+            .child(Self::small_print())
     }
 
     fn overlays(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -1067,7 +1089,7 @@ impl Render for Settings {
             ACCOUNTS => self.accounts(cx).into_any_element(),
             NETWORK => div().flex().flex_col().gap(px(24.0)).child(self.net.clone()).child(self.web_store(window, cx)).into_any_element(),
             PERFORMANCE => self.perf.clone().into_any_element(),
-            t => not_built(TABS[t]).into_any_element(),
+            _ => self.diagnostics.clone().into_any_element(),
         };
         let page = div()
             .w_full()
@@ -1077,7 +1099,7 @@ impl Render for Settings {
             .pt(px(24.0))
             .pb(px(80.0))
             .child(div().mb(px(24.0)).t_page(win).text_color(INK).child("Settings"))
-            .child(div().mb(px(32.0)).flex().child(segmented("settings-tabs", TABS, self.tab, move |i, _, cx| me.update(cx, |s, cx| s.show(i, cx)))))
+            .child(div().mb(px(32.0)).flex().child(segmented("settings-tabs", TABS, self.tab, move |i, _, cx| me.update(cx, |s, cx| s.show(i, cx))).beta(STRETCH)))
             .child(body);
         let height = f32::from(self.scroll.view().size.height);
         let bar = scrollbar(self.scroll.top(), self.scroll.limit(), height);
@@ -1101,22 +1123,4 @@ impl Render for Settings {
             .children(bar)
             .children(question)
     }
-}
-
-/// A tab that exists in SexyVal and not here yet. Says so instead of pretending.
-fn not_built(what: &str) -> Div {
-    div()
-        .mt(px(24.0))
-        .flex()
-        .flex_col()
-        .items_center()
-        .rounded(px(28.0))
-        .bg(SURFACE)
-        .border_1()
-        .border_color(white(0.06))
-        .px(px(32.0))
-        .py(px(80.0))
-        .child(icon("hourglass-duotone", 36.0, FAINT))
-        .child(div().mt(px(16.0)).t_head(20.0).text_color(INK).child(format!("{what} isn’t built yet")))
-        .child(div().mt(px(6.0)).max_w(px(400.0)).text_center().t_sm().text_color(MUTED).child("It still lives in SexyVal. This is the first piece of the Rust version."))
 }

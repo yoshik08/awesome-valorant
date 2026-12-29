@@ -372,7 +372,7 @@ impl Backend {
             host,
         });
         _ = val.set(sync.clone());
-        let modes = settings.clone();
+        let (modes, platforms) = (settings.clone(), settings.clone());
         let (way, news) = (settings.clone(), events.clone());
         let route = Arc::new(Router::new(
             http.clone(),
@@ -395,6 +395,7 @@ impl Backend {
             time: time.clone(),
             accounts: Some(accounts.clone()),
             mode: Box::new(move || if modes.text("accountMode").as_deref() == Some("pinned") { AccountMode::Pinned } else { AccountMode::Follow }),
+            platform: Box::new(move || platforms.text("platformType").filter(|p| matches!(p.as_str(), "xbox" | "playstation")).unwrap_or("PC".into())),
         }));
         let quiet = Arc::new(AtomicBool::new(false));
         let (saving, max, lite, game, out_of_the_way) = (settings.clone(), settings.clone(), settings.clone(), session.clone(), quiet.clone());
@@ -522,6 +523,8 @@ impl Backend {
                 k if k.starts_with("stretch") || k.starts_with("boost") => b.pc.settings_changed(),
                 "netMode" | "proxyUrl" => b.route.forget(),
                 "perfMode" => b.apply_lite(),
+                "platformType" => b.check_now(),
+                "launchAtStartup" => sv_core::pc::startup::sync(b.settings.bool("launchAtStartup", true)),
                 _ => {}
             }
         }));
@@ -1030,7 +1033,7 @@ impl Backend {
                     }
                     if let Some(p) = s.puuid.filter(|_| trouble.is_none()) {
                         b.val.on_account_active(&p);
-                        let (shop, ()) = tokio::join!(b.load_shop(&p), b.load_owned(&p));
+                        let (shop, _) = tokio::join!(b.load_shop(&p), b.load_owned(&p));
                         failed_at = (!shop).then(Instant::now);
                     }
                 }
@@ -1151,7 +1154,8 @@ impl Backend {
         (b.name, b.icon) = found;
     }
 
-    async fn load_owned(&self, puuid: &str) {
+    /// Says whether Riot answered.
+    async fn load_owned(&self, puuid: &str) -> bool {
         let generation = self.session.generation();
         const TYPES: [(&str, Option<ExtraKind>); 6] = [
             (item_types::SKINS, None),
@@ -1163,7 +1167,7 @@ impl Backend {
         ];
         let got = futures::future::join_all(TYPES.map(|(t, _)| self.session.owned_items(puuid, t))).await;
         if self.session.generation() != generation {
-            return;
+            return false;
         }
         let mut o = Owned::default();
         let mut failed = 0;
@@ -1186,7 +1190,8 @@ impl Backend {
             }
         }
         if failed == TYPES.len() {
-            return self.say(Event::OwnedFailed("Riot didn’t say what you own. Try Refresh in a moment.".into()));
+            self.say(Event::OwnedFailed("Riot didn’t say what you own. Try Refresh in a moment.".into()));
+            return false;
         }
         self.say(Event::Owned(o.clone(), false));
         // Only a whole answer is worth keeping.
@@ -1194,10 +1199,10 @@ impl Backend {
             let key = puuid.to_owned();
             _ = tokio::task::spawn_blocking(move || b.views.keep("Collection", &key, &o)).await;
         }
+        failed == 0
     }
 
-    /// For the checks: the mock's own controls.
-    #[cfg(feature = "shots")]
+    /// The mock's own controls: Settings › General shows them on mock runs.
     pub fn ask(self: &Arc<Self>, url: String) {
         let b = self.clone();
         self.rt.spawn(async move { _ = b.http.send(Request::get(url)).await });
@@ -1213,8 +1218,32 @@ impl Backend {
         });
     }
 
+    /// Settings › General: your profile, missions, loadout, store and collection from Riot, now. How many of the five came.
+    pub fn refresh_all(self: &Arc<Self>) -> tokio::task::JoinHandle<Result<usize, String>> {
+        let b = self.clone();
+        self.rt.spawn(async move {
+            let who = b.session.snapshot().puuid.ok_or("Reconnect to refresh.")?;
+            let queue = sv_shared::career::career_queue(b.settings.text("historyQueue").as_deref());
+            let missions = async {
+                let (p, v) = b.progression.read().await.ok()?;
+                b.keep_view("Missions", "missions", p, v).await;
+                Some(())
+            };
+            let loadout = async {
+                let (p, v) = b.loadout.read().await.ok()?;
+                b.keep_view("Collection", "loadout", p, v).await;
+                Some(())
+            };
+            let (profile, missions, loadout, store, owned) = tokio::join!(b.career.open(&who, &queue, |_| {}), missions, loadout, b.load_shop(&who), b.load_owned(&who));
+            if b.session.snapshot().puuid.as_ref() != Some(&who) {
+                return Err("Account changed.".into());
+            }
+            Ok([profile.is_ok(), missions.is_some(), loadout.is_some(), store, owned].into_iter().filter(|x| *x).count())
+        })
+    }
+
     pub fn refresh_owned(self: &Arc<Self>) {
-        self.for_me(|b, p| async move { b.load_owned(&p).await });
+        self.for_me(|b, p| async move { _ = b.load_owned(&p).await });
     }
 
     fn for_me<F: Future<Output = ()> + Send + 'static>(self: &Arc<Self>, job: impl FnOnce(Arc<Self>, String) -> F) {

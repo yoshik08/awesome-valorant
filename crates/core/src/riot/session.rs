@@ -72,6 +72,8 @@ pub struct SessionOptions {
     pub time: Arc<dyn Time>,
     pub accounts: Option<Arc<Accounts>>,
     pub mode: Box<dyn Fn() -> AccountMode + Send + Sync>,
+    /// "PC", or what Settings say instead: only a header.
+    pub platform: Box<dyn Fn() -> String + Send + Sync>,
 }
 
 #[derive(Clone)]
@@ -112,6 +114,9 @@ pub struct SessionState {
     pub riot_client_up: bool,
     pub valorant_running: bool,
     pub region: Option<String>,
+    pub shard: Option<String>,
+    /// The game's version, as Riot is told.
+    pub version: Option<String>,
     pub generation: u64,
 }
 
@@ -167,6 +172,8 @@ impl Session {
             riot_client_up: s.client_up,
             valorant_running: s.game.is_some(),
             region: s.region.as_ref().map(|r| r.0.clone()),
+            shard: s.region.as_ref().map(|r| r.1.clone()),
+            version: s.version.as_ref().map(|v| v.0.clone()),
             generation: s.generation,
         }
     }
@@ -382,7 +389,7 @@ impl Session {
     async fn has_agents_on(&self, shard: String) -> bool {
         let (headers, puuid) = {
             let s = self.state();
-            match (headers(&s), &s.active) {
+            match (headers(&s, &(self.o.platform)()), &s.active) {
                 (Some(h), Some(a)) => (h, a.subject.clone()),
                 _ => return false,
             }
@@ -434,7 +441,7 @@ impl Session {
             Some(a) if a.subject != owner => return Err(RiotError::AccountChanged),
             _ => {}
         }
-        let (Some(h), Some(r)) = (headers(&s), &s.region) else {
+        let (Some(h), Some(r)) = (headers(&s, &(self.o.platform)()), &s.region) else {
             return Err(RiotError::Waiting("Region not resolved".into()));
         };
         Ok((h, self.pd_base(&r.1)))
@@ -448,19 +455,19 @@ impl Session {
         let (Some((version, _)), Some(shard)) = (&s.version, sv_shared::connection::shard_for(region)) else {
             return Err(RiotError::Waiting("Region not resolved".into()));
         };
-        Ok((headers_with(&t.access_token, &t.entitlement, version), self.pd_base(shard)))
+        Ok((headers_with(&t.access_token, &t.entitlement, version, &(self.o.platform)()), self.pd_base(shard)))
     }
 }
 
 type Headers = Vec<(&'static str, String)>;
 
-fn headers(s: &State) -> Option<Headers> {
+fn headers(s: &State, platform: &str) -> Option<Headers> {
     let (a, (version, _)) = (s.active.as_ref()?, s.version.as_ref()?);
-    Some(headers_with(&a.access_token, &a.entitlement, version))
+    Some(headers_with(&a.access_token, &a.entitlement, version, platform))
 }
 
-fn headers_with(access_token: &str, entitlement: &str, version: &str) -> Headers {
-    let platform: Value = json!({ "platformType": "PC", "platformOS": "Windows", "platformOSVersion": "10.0.19042.1.256.64bit", "platformChipset": "Unknown" });
+fn headers_with(access_token: &str, entitlement: &str, version: &str, platform: &str) -> Headers {
+    let platform: Value = json!({ "platformType": platform, "platformOS": "Windows", "platformOSVersion": "10.0.19042.1.256.64bit", "platformChipset": "Unknown" });
     vec![
         ("Authorization", format!("Bearer {access_token}")),
         ("X-Riot-Entitlements-JWT", entitlement.to_owned()),

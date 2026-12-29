@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 671 built, 146 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 704 built, 110 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -595,11 +595,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
 | Settings-1 | 47 | part | PageHeader: Settings | built | mock |
-| Settings-2 | 48 | control | Segmented: | built | side by side with 24-settings-accounts; six of nine tabs are not built and say so, no Beta mark |
+| Settings-2 | 48 | control | Segmented: | built | nine tabs, the Beta mark on Stretch; mock in Wine; screen not seen yet |
 | Settings-3 | 111 | part | Group: Offline cache · All accounts share the limit. Half is reserved for videos, a quarter for images and a quarter for data. Your archive, match records, presets and Va | built | mock, off-screen, screenshots; limit, use per kind, last sync; no "Refresh now" yet |
-| Settings-4 | 115 | control | Select: | missing | |
-| Settings-5 | 125 | control | Btn: Clear | missing | |
-| Settings-6 | 131 | control | Btn: Refreshing… / Refresh now | missing | |
+| Settings-4 | 115 | control | Select: | built | mock in Wine; screen not seen yet |
+| Settings-5 | 125 | control | Btn: Clear | built | mock in Wine; screen not seen yet |
+| Settings-6 | 131 | control | Btn: Refreshing… / Refresh now | built | mock in Wine; screen not seen yet |
 | Settings-7 | 132 | control | Btn: Clear all cache | built | mock: files gone, catalog rebuilt at the next start |
 | Settings-8 | 190 | part | Group: Updates | missing | |
 | Settings-9 | 192 | part | Row: Debug build / Portable build · This build can't update itself. | missing | |
@@ -609,9 +609,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-13 | 208 | part | Row: Version · … → … · … (…%) · checked … … | missing | |
 | Settings-14 | 222 | control | Btn: Update now | missing | |
 | Settings-15 | 226 | control | Btn: Check now | missing | |
-| Settings-16 | 255 | control | Toggle: Notifications · A skin on your watchlist is in your store, a new bundle is out, a friend you watch comes online, or an update is ready. | missing | |
-| Settings-17 | 265 | part | Row: Android has them turned off · Android asks once. / Turn them on in Android's settings for SexyVal. | missing | |
-| Settings-18 | 266 | control | Btn: Allow / Open settings | missing | |
+| Settings-16 | 255 | control | Toggle: Notifications · A skin on your watchlist is in your store, a new bundle is out, a friend you watch comes online, or an update is ready. | Android only |  |
+| Settings-17 | 265 | part | Row: Android has them turned off · Android asks once. / Turn them on in Android's settings for SexyVal. | Android only |  |
+| Settings-18 | 266 | control | Btn: Allow / Open settings | Android only |  |
 | Settings-19 | 288 | part | Group: Agent select overlay · A small always-on-top window, nothing more: no injection, no memory reading, no screen capture. It never takes focus and clicks pass through | built | mock |
 | Settings-20 | 291 | state | WarningCircle: | built | mock |
 | Settings-21 | 297 | control | Toggle: Show map and side over the game · Works with Valorant in Windowed or Windowed Fullscreen. Windows can’t draw anything over exclusive Fullscreen. | built | mock |
@@ -622,12 +622,12 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-26 | 333 | part | Group: Ranks overlay · Ranks and peaks over the game, in the same kind of window as the map overlay. It uses the ranks SexyVal already loads for Live, and shows names bec | built | mock |
 | Settings-27 | 334 | control | Toggle: Ranks in agent select and on the loading screen · Your team’s ranks next to their cards in agent select, then the enemy team’s ranks and peaks under VS while the  | built | mock |
 | Settings-28 | 340 | control | Toggle: Hold Tab for ranks · While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. SexyVal only checks whether Tab is held while Valoran | built | mock |
-| Settings-29 | 362 | part | Group: App | missing | |
-| Settings-30 | 365 | control | Toggle: Launch at startup · Start SexyVal when you sign in to Windows (installed build only). | missing | |
+| Settings-29 | 362 | part | Group: App | built | mock in Wine; screen not seen yet |
+| Settings-30 | 365 | control | Toggle: Launch at startup · Start SexyVal when you sign in to Windows (installed build only). | built | written, switched off until the owner says yes; the row says “Not yet” |
 | Settings-31 | 366 | control | Toggle: Close to tray · Closing the window keeps SexyVal running in the tray. | built | mock, off-screen, three round trips |
 | Settings-32 | 372 | control | Toggle: Live watch · Get the map and starting side (ATK or DEF) for Competitive matches even with the app closed. A quiet notification stays visible while watching. Live  | Android only | |
 | Settings-33 | 378 | control | Toggle: Data saver · No skin videos and nothing loaded ahead of time. Animations are kept to a minimum. | Android only | |
-| Settings-34 | 381 | control | Toggle: Windows notifications · A skin on your watchlist shows up in your store, or a session expires. | missing | |
+| Settings-34 | 381 | control | Toggle: Windows notifications · A skin on your watchlist shows up in your store, or a session expires. | built | mock in Wine; screen not seen yet |
 | Settings-35 | 389 | part | Group: Skin videos · Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time. | built | mock, off-screen, screenshots |
 | Settings-36 | 390 | control | Toggle: Play with sound · Skin videos in the detail view start with their weapon audio. | built | mock, off-screen, screenshots |
 | Settings-37 | 394 | control | Toggle: Hover previews · Point at a skin to play its highest level, muted. While Valorant runs this works only with SexyVal in front. | built | mock, off-screen, screenshots |
@@ -635,16 +635,16 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-39 | 396 | control | Toggle: Data saver · No hover previews, videos wait for you to press play, and nothing is saved in the background. | built | mock, off-screen, screenshots |
 | Settings-40 | 402 | part | Group: Store history · Your stores are kept on this phone only. The background check signs in with your saved Riot sign-in, like the Store widget, and fetches only your s | Android only | |
 | Settings-41 | 403 | control | Toggle: Save stores in the background · A few minutes after each daily reset, SexyVal fetches your new store even when the app is closed, so Store › History has every day | Android only | |
-| Settings-42 | 412 | part | Group: Live and history | missing | |
-| Settings-43 | 413 | part | Row: Live poll rate · How often the menus and running matches are checked. Queue and agent select are checked every second. | missing | |
-| Settings-44 | 416 | part | Row: History queue · What Career and other players’ match history open on. | missing | |
-| Settings-45 | 425 | part | Row: Platform · Only changes a request header. PC is the verified value. | missing | |
-| Settings-46 | 432 | part | Group: Appearance | missing | |
-| Settings-47 | 433 | part | Row: App icon · Shown in the taskbar and tray. | missing | |
-| Settings-48 | 436 | control | … icon | missing | |
-| Settings-49 | 455 | part | Group: Riot connection | missing | |
-| Settings-50 | 466 | part | Group: Mock mode · You are running against the built-in fake Riot server. Pick a scenario to drive it. | missing | |
-| Settings-51 | 469 | control | Btn: Valorant closed / Client closed | missing | |
+| Settings-42 | 412 | part | Group: Live and history | built | mock in Wine; screen not seen yet |
+| Settings-43 | 413 | part | Row: Live poll rate · How often the menus and running matches are checked. Queue and agent select are checked every second. | built | mock in Wine; screen not seen yet |
+| Settings-44 | 416 | part | Row: History queue · What Career and other players’ match history open on. | built | mock in Wine; screen not seen yet |
+| Settings-45 | 425 | part | Row: Platform · Only changes a request header. PC is the verified value. | built | mock in Wine; screen not seen yet |
+| Settings-46 | 432 | part | Group: Appearance | built | mock in Wine; screen not seen yet |
+| Settings-47 | 433 | part | Row: App icon · Shown in the taskbar and tray. | built | mock in Wine; screen not seen yet |
+| Settings-48 | 436 | control | … icon | built | mock in Wine; screen not seen yet |
+| Settings-49 | 455 | part | Group: Riot connection | built | mock in Wine; screen not seen yet |
+| Settings-50 | 466 | part | Group: Mock mode · You are running against the built-in fake Riot server. Pick a scenario to drive it. | built | mock in Wine; screen not seen yet |
+| Settings-51 | 469 | control | Btn: Valorant closed / Client closed | built | mock in Wine; screen not seen yet |
 | Settings-52 | 497 | state | Note: This is an unofficial login flow. “Sign in with Riot” opens Riot’s own login page and SexyVal never sees your password; it reads the token from the redirect. Riot c | matches | side by side; says where cookies are kept now |
 | Settings-53 | 500 | part | Group: Token source | built | side by side |
 | Settings-54 | 501 | part | Row: Riot Client / Signed-in session / None · Preferred while the Riot Client runs (unless you pin an account below). / Start the Riot Client or sign in. | built | side by side; client and signed-in state seen |
@@ -661,10 +661,10 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-65 | 651 | control | Save Remove | missing | |
 | Settings-66 | 658 | control | Replace key / HDEV-… · HenrikDev API key | missing | |
 | Settings-67 | 679 | part | Row: Store offers · … · … of … store skins priced · fetched … | missing | |
-| Settings-68 | 726 | heading | Fields we do not parse yet | missing | |
-| Settings-69 | 745 | control | … | missing | |
-| Settings-70 | 758 | control | Btn: Copied / Copy | missing | |
-| Settings-71 | 766 | heading | Log | missing | |
+| Settings-68 | 726 | heading | Fields we do not parse yet | built | mock in Wine; screen not seen yet |
+| Settings-69 | 745 | control | … | built | mock in Wine; screen not seen yet |
+| Settings-70 | 758 | control | Btn: Copied / Copy | built | mock in Wine; screen not seen yet |
+| Settings-71 | 766 | heading | Log | built | mock in Wine; screen not seen yet |
 
 ### screens/Shop
 
@@ -777,8 +777,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | onNav | missing |  |
 | getShop / refreshShop / onShop | built | mock, off-screen run of the app |
 | getSettings / setSettings | missing | the keys in use only |
-| getDebug | missing |  |
-| isMock / mockSetPhase | missing | the mock is chosen with AV_MOCK |
+| getDebug | built | unit tests; mock |
+| isMock / mockSetPhase | built | AV_MOCK; buttons in Settings › General |
 | rpc | missing | see the requests below |
 | on | missing | see the events below |
 
@@ -807,7 +807,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc catalog:get | core/app.ts:619 | built | built from valorant-api.com; every field equal to SexyVal’s own answer on the same day’s data |
 | rpc catalog:refresh | core/app.ts:620 | missing |  |
 | rpc clipboard:write | core/app.ts:989 | built | mock |
-| rpc debug:get | core/app.ts:1017 | missing |  |
+| rpc debug:get | core/app.ts:1017 | built | unit tests; mock |
 | rpc encounters:get | core/app.ts:911 | built | mock |
 | rpc encounters:recent | core/app.ts:915 | built | mock |
 | rpc health:get | core/app.ts:965 | built | mock |
@@ -954,11 +954,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | ID | Status | Tested |
 | --- | --- | --- |
 | setting settingsVersion | missing |  |
-| setting launchAtStartup | missing |  |
+| setting launchAtStartup | built | read, but nothing is registered yet |
 | setting closeToTray | built | mock, off-screen, three round trips |
-| setting pollMs | missing |  |
-| setting historyQueue | missing |  |
-| setting notifications | missing |  |
+| setting pollMs | built | mock |
+| setting historyQueue | built | mock |
+| setting notifications | built | mock |
 | setting backgroundStore | Android only |  |
 | setting liveWatch | Android only |  |
 | setting dataSaver | built | switch in Settings |
@@ -967,8 +967,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting cacheLimitMb | built | menu in Settings |
 | setting hoverPreviews | built | switch in Settings |
 | setting soundOn | built | not listened to |
-| setting appIcon | missing |  |
-| setting platformType | missing |  |
+| setting appIcon | built | mock; tray icon never seen |
+| setting platformType | built | mock |
 | setting window | missing |  |
 | setting overlayEnabled | missing |  |
 | setting overlayPosition | built | overlay sample |
@@ -1077,10 +1077,10 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | Item | Status |
 | --- | --- |
-| Icon click: show or hide | missing |
-| Show SexyVal | missing |
-| Agent select overlay (tick) | missing |
-| Quit | missing |
+| Icon click: show or hide | built | never seen beside the clock |
+| Show SexyVal | built | never seen beside the clock |
+| Agent select overlay (tick) | built | never seen beside the clock |
+| Quit | built | never seen beside the clock |
 
 ## Keyboard
 

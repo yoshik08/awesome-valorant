@@ -19,15 +19,37 @@ const ICON: u32 = WM_APP + 1;
 const SHOW: u32 = WM_APP + 2;
 const REMOVE: u32 = WM_APP + 3;
 const TELL: u32 = WM_APP + 4;
+const LOOK: u32 = WM_APP + 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     Show,
+    /// A click on the icon: show the window, or put it away when it is in front.
+    Click,
+    /// The agent select overlay, on or off.
+    Overlay(bool),
     Quit,
+}
+
+/// What the icon looks like and its menu says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// The square's colour and the mark's, as 0xRRGGBB.
+    pub tile: u32,
+    pub mark: u32,
+    pub overlay: bool,
+    pub tip: String,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self { tile: 0xf5f5f7, mark: 0, overlay: true, tip: "Awesome Valorant".into() }
+    }
 }
 
 struct State {
     say: UnboundedSender<Ask>,
+    look: Look,
     icon: Option<HICON>,
     /// Explorer says this when it starts again: every icon has to come back.
     explorer: u32,
@@ -46,6 +68,16 @@ impl Tray {
         unsafe {
             let raw = Box::into_raw(both);
             if PostMessageW(Some(HWND(self.0 as *mut _)), TELL, WPARAM(0), LPARAM(raw as isize)).is_err() {
+                drop(Box::from_raw(raw));
+            }
+        }
+    }
+
+    fn set(self, look: Look) {
+        // SAFETY: as in `tell`.
+        unsafe {
+            let raw = Box::into_raw(Box::new(look));
+            if PostMessageW(Some(HWND(self.0 as *mut _)), LOOK, WPARAM(0), LPARAM(raw as isize)).is_err() {
                 drop(Box::from_raw(raw));
             }
         }
@@ -113,7 +145,8 @@ fn run(name: &HSTRING, icon: bool, say: UnboundedSender<Ask>, made: &std::sync::
         let Ok(module) = GetModuleHandleW(None) else { return };
         let class = WNDCLASSW { lpfnWndProc: Some(on_message), hInstance: module.into(), lpszClassName: CLASS, ..Default::default() };
         RegisterClassW(&class);
-        let state = State { say, icon: icon.then(draw_icon).flatten(), explorer: RegisterWindowMessageW(w!("TaskbarCreated")) };
+        let look = Look::default();
+        let state = State { say, icon: icon.then(|| draw_icon(&look, SM_CXSMICON)).flatten(), look, explorer: RegisterWindowMessageW(w!("TaskbarCreated")) };
         STATE.set(Some(state));
         // An ordinary window that is never shown: message-only ones don't hear from Explorer.
         let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, name, WS_POPUP, 0, 0, 0, 0, None, None, Some(module.into()), None) else { return };
@@ -135,7 +168,7 @@ fn fill(to: &mut [u16], text: &str) {
 
 fn data(h: HWND, icon: HICON) -> NOTIFYICONDATAW {
     let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: h, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: ICON, hIcon: icon, ..Default::default() };
-    fill(&mut d.szTip, "Awesome Valorant");
+    STATE.with_borrow(|s| fill(&mut d.szTip, s.as_ref().map_or("Awesome Valorant", |s| &s.look.tip)));
     d
 }
 
@@ -171,10 +204,27 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             }
         }
         ICON if lp.0 as u32 == NIN_BALLOONUSERCLICK => say(Ask::Show),
-        ICON if lp.0 as u32 == WM_LBUTTONUP => say(Ask::Show),
+        ICON if lp.0 as u32 == WM_LBUTTONUP => say(Ask::Click),
         ICON if lp.0 as u32 == WM_RBUTTONUP => {
             if let Some(a) = ask(h) {
                 say(a);
+            }
+        }
+        LOOK => {
+            let look = *unsafe { Box::from_raw(lp.0 as *mut Look) };
+            // Without an icon (checks) only the look is remembered.
+            let old = STATE.with_borrow_mut(|s| {
+                let s = s.as_mut()?;
+                let repaint = s.icon.is_some() && (s.look.tile, s.look.mark) != (look.tile, look.mark);
+                s.look = look;
+                let new = repaint.then(|| draw_icon(&s.look, SM_CXSMICON)).flatten()?;
+                s.icon.replace(new)
+            });
+            if let Some(i) = STATE.with_borrow(|s| s.as_ref()?.icon) {
+                _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data(h, i)) };
+            }
+            if let Some(i) = old {
+                _ = unsafe { DestroyIcon(i) };
             }
         }
         _ if STATE.with_borrow(|s| s.as_ref().is_some_and(|s| m == s.explorer)) => put(h),
@@ -184,9 +234,11 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
 }
 
 fn ask(h: HWND) -> Option<Ask> {
+    let overlay = STATE.with_borrow(|s| s.as_ref().is_some_and(|s| s.look.overlay));
     unsafe {
         let menu = CreatePopupMenu().ok()?;
         _ = AppendMenuW(menu, MF_STRING, 1, w!("Show Awesome Valorant"));
+        _ = AppendMenuW(menu, MF_STRING | if overlay { MF_CHECKED } else { MF_UNCHECKED }, 3, w!("Agent select overlay"));
         _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         _ = AppendMenuW(menu, MF_STRING, 2, w!("Quit"));
         let mut at = POINT::default();
@@ -198,13 +250,14 @@ fn ask(h: HWND) -> Option<Ask> {
         match picked.0 {
             1 => Some(Ask::Show),
             2 => Some(Ask::Quit),
+            3 => Some(Ask::Overlay(!overlay)),
             _ => None,
         }
     }
 }
 
-/// The mark from the title bar: a white rounded square with the open "A".
-fn pixels(size: usize) -> Vec<u8> {
+/// The mark from the title bar: a rounded square with the open "A".
+fn pixels(size: usize, tile: u32, mark: u32) -> Vec<u8> {
     const LINES: [[f32; 4]; 3] = [[5.0, 18.0, 12.0, 6.0], [12.0, 6.0, 19.0, 18.0], [8.6, 14.0, 15.4, 14.0]];
     let scale = 32.0 / size as f32;
     let cover = |d: f32| (0.5 - d / scale).clamp(0.0, 1.0);
@@ -222,16 +275,52 @@ fn pixels(size: usize) -> Vec<u8> {
                 (gx - ax - t * dx).hypot(gy - ay - t * dy) - 1.6
             });
             let ink = 1.0 - cover(line.fold(f32::MAX, f32::min) * 0.95);
-            let v = (ink * 255.0) as u8;
-            out.extend([v, v, v, (cover(square) * 255.0) as u8]);
+            // Blue first, as Windows wants it.
+            let mix = |shift: u32| {
+                let part = |c: u32| (c >> shift & 0xff) as f32;
+                (part(mark) + (part(tile) - part(mark)) * ink).round() as u8
+            };
+            out.extend([mix(0), mix(8), mix(16), (cover(square) * 255.0) as u8]);
         }
     }
     out
 }
 
-fn draw_icon() -> Option<HICON> {
-    let n = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
-    let color = pixels(n as usize);
+/// The window's own icon, in the taskbar and Alt+Tab. Windows keeps the handle for as long as the window lives.
+pub fn dress(h: HWND, look: &Look) {
+    for (which, size) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+        let Some(new) = draw_icon(look, size) else { continue };
+        let old = unsafe { SendMessageW(h, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(new.0 as isize))) };
+        if old.0 != 0 && old.0 != new.0 as isize {
+            _ = unsafe { DestroyIcon(HICON(old.0 as *mut _)) };
+        }
+    }
+}
+
+/// Brings the icon, its menu and the window's icon up to date.
+pub fn refresh(cx: &mut gpui_kit::App) {
+    let Some(look) = cx.try_global::<crate::backend::AppModel>().map(|m| crate::general::look(m.0.read(cx))) else { return };
+    let before = &mut cx.default_global::<Shown>().0;
+    if before.as_ref() == Some(&look) {
+        return;
+    }
+    let repaint = before.as_ref().is_none_or(|b| (b.tile, b.mark) != (look.tile, look.mark));
+    *before = Some(look.clone());
+    if let Some(t) = TRAY.get() {
+        t.set(look);
+    }
+    if repaint {
+        crate::dress_window(cx);
+    }
+}
+
+#[derive(Default)]
+struct Shown(Option<Look>);
+impl gpui_kit::Global for Shown {}
+
+fn draw_icon(look: &Look, size: SYSTEM_METRICS_INDEX) -> Option<HICON> {
+    let n = unsafe { GetSystemMetrics(size) }.max(16);
+    let color = pixels(n as usize, look.tile, look.mark);
     let mask = vec![0u8; ((n + 15) / 16 * 2 * n) as usize];
     unsafe { CreateIcon(None, n, n, 1, 32, mask.as_ptr(), color.as_ptr()) }.inspect_err(|e| log::warn!("tray icon: {e}")).ok()
 }
@@ -253,8 +342,10 @@ mod tests {
 
     #[test]
     fn the_icon_is_a_white_square_with_a_dark_mark() {
-        let p = pixels(32);
+        let p = pixels(32, 0xffffff, 0);
         let at = |x: usize, y: usize| (p[(y * 32 + x) * 4], p[(y * 32 + x) * 4 + 3]);
         assert_eq!((at(0, 0).1, at(16, 3), at(16, 11).0 < 60), (0, (255, 255), true));
+        // Ember: red, and Windows wants blue first.
+        assert_eq!(pixels(32, 0xff453a, 0xffffff)[(3 * 32 + 16) * 4..][..4], [0x3a, 0x45, 0xff, 255]);
     }
 }

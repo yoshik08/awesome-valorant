@@ -6,6 +6,8 @@ mod backend;
 mod career;
 mod charts;
 mod collection;
+mod diagnostics;
+mod general;
 mod hub;
 mod lineups;
 mod live;
@@ -62,9 +64,12 @@ impl log::Log for Log {
     fn enabled(&self, m: &log::Metadata<'_>) -> bool {
         m.level() <= log::Level::Warn || m.target().starts_with("sv_") || m.target().starts_with("awesome")
     }
+    /// To the console, and the last few hundred to Settings › Diagnostics; secrets are taken out first.
     fn log(&self, r: &log::Record<'_>) {
         if self.enabled(r.metadata()) {
-            eprintln!("{} {}: {}", r.level(), r.target(), r.args());
+            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+            let when = format!("{:02}:{:02}:{:02}.{:03}", ms / 3_600_000 % 24, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000);
+            eprintln!("{}", sv_core::diary::line(&when, r.level().as_str(), &format!("{}: {}", r.target(), r.args())));
         }
     }
     fn flush(&self) {}
@@ -128,6 +133,23 @@ fn show(cx: &mut App) {
         cx.update(open);
     });
     cx.default_global::<Main>().job = Some(job);
+}
+
+/// The icon was clicked: a window in front is put away, anything else comes up.
+fn click(cx: &mut App) {
+    let front = cx.default_global::<Main>().window.filter(|w| cx.active_window().is_some_and(|a| a.window_id() == w.window_id()));
+    match front {
+        Some(w) if backend::AppModel::global(cx).0.read(cx).backend.settings.bool("closeToTray", true) => _ = w.update(cx, |_, w, _| w.remove_window()),
+        _ => show(cx),
+    }
+}
+
+/// The chosen icon on the open window.
+fn dress_window(cx: &mut App) {
+    let look = general::look(backend::AppModel::global(cx).0.read(cx));
+    if let Some(w) = cx.default_global::<Main>().window {
+        _ = w.update(cx, |_, w, _| native(w).map(|h| tray::dress(h, &look)));
+    }
 }
 
 /// The window is gone. With "Close to tray" the app stays, without its pictures and graphics session.
@@ -197,7 +219,8 @@ fn main() {
         assets::load_fonts(cx);
         cx.set_quit_mode(QuitMode::Explicit);
         let model = backend::init(config, cx);
-        overlays::start(model, cx);
+        overlays::start(model.clone(), cx);
+        cx.observe(&model, |_, cx| tray::refresh(cx)).detach();
         cx.on_app_quit(move |_| {
             tray.remove();
             async {}
@@ -213,6 +236,12 @@ fn main() {
             while let Some(ask) = asks.next().await {
                 cx.update(|cx| match ask {
                     tray::Ask::Show => show(cx),
+                    tray::Ask::Click => click(cx),
+                    tray::Ask::Overlay(on) => {
+                        backend::AppModel::global(cx).0.read(cx).backend.settings.set("overlayEnabled", serde_json::json!(on));
+                        overlays::refresh(cx);
+                        tray::refresh(cx);
+                    }
                     tray::Ask::Quit => cx.quit(),
                 });
             }
@@ -241,6 +270,9 @@ fn open(cx: &mut App) {
         cx.default_global::<Main>().window = Some(Window::window_handle(window));
         if let Some(h) = native(window).filter(|_| off) {
             park(h, size.width.as_f32() as i32, size.height.as_f32() as i32);
+        }
+        if let Some(h) = native(window) {
+            tray::dress(h, &general::look(model.read(cx)));
         }
         let shell = cx.new(|cx| shell::Shell::new(model, window, cx));
         let before = cx.default_global::<Main>().view;

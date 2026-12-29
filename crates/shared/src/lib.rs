@@ -26,6 +26,7 @@ pub mod plain_error;
 pub mod pricing;
 pub mod progression;
 pub mod reauth_policy;
+pub mod redact;
 pub mod replay;
 pub mod rounds;
 pub mod skin_art;

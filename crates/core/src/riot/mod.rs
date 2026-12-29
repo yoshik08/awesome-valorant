@@ -78,6 +78,7 @@ impl Session {
                 let base = if host == Host::Glz { self.glz_base()? } else { pd };
                 let r = headers.iter().fold(make(&format!("{base}{path}")), |r, (k, v)| r.header(k, v.clone()));
                 let res = http.send(r).await?;
+                crate::diary::answer(path, res.status, self.now(), &res.body);
                 if res.status == 429 {
                     limiter.pause(retry_after(res.header("retry-after"), self.now()).unwrap_or(backoff));
                 }

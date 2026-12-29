@@ -8,6 +8,7 @@ pub mod archive;
 pub mod career;
 pub mod catalog;
 pub mod clips;
+pub mod diary;
 pub mod disk_cache;
 pub mod display_mode;
 pub mod files;
