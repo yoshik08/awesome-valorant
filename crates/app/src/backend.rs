@@ -20,6 +20,7 @@ use sv_core::catalog::CatalogService;
 use sv_core::clips::{ClipOptions, Clips};
 use sv_core::disk_cache::{CacheStats, DiskCache};
 use sv_core::files;
+use sv_core::henrik::{HENRIK, Henrik};
 use sv_core::http::{Http, Net, Request};
 use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
@@ -34,7 +35,7 @@ use sv_core::progression::ProgressionService;
 use sv_core::replays::ReplayService;
 use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
 use sv_core::saved::{LastAccount, SavedStores, SavedViews};
-use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
+use sv_core::shop::{NEW_SKIN, SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
 use sv_core::social::SocialService;
 use sv_core::spending::{PageJar, SpendingOptions, SpendingService};
 use sv_core::time::{SystemTimes, Time};
@@ -42,6 +43,7 @@ use sv_core::update::Updater;
 use sv_core::val_web_sync::{ValWebHost, ValWebOptions, ValWebStatus, ValWebSync};
 use sv_core::vault::{Reason, Vault};
 use sv_core::warp::Warp;
+use sv_core::wiki::Wiki;
 use sv_shared::archive::{ArchivedBundle, ShopDay, next_fetch};
 use sv_shared::cache::{Area, budget, cache_settings};
 use sv_shared::catalog_build::shared_name_prefix;
@@ -50,7 +52,7 @@ use sv_shared::connection::{AuthUrls, TokenSource};
 use sv_shared::live::{Live, Names, Phase, Row};
 use sv_shared::net_route::{NetMode, Route};
 use sv_shared::plain_error::{riot_status_text, store_error_text};
-use sv_shared::pricing::{ObservedPrice, OfferPrices, PriceList, PriceMap, build_price_map, record_prices};
+use sv_shared::pricing::{ObservedPrice, PriceList, PriceMap, build_price_map, record_prices};
 use sv_shared::stretch::Res;
 use sv_shared::types::{AccountInfo, Catalog, CatalogStatus, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
 use sv_shared::val_web::ValCookie;
@@ -101,6 +103,8 @@ pub enum Event {
     /// The account last on screen, while nobody is signed in yet.
     Last(Option<LastAccount>),
     Catalog(Arc<Catalog>, Arc<HashMap<String, usize>>),
+    /// Another list of prices, or HenrikDev's answer to a look for one.
+    Prices,
     /// The game now, and what is known about you.
     Live(Box<Live>, Option<Box<Row>>),
     /// A name or rank arrived for someone who isn't in the game.
@@ -290,6 +294,10 @@ pub struct Backend {
     recheck: Arc<tokio::sync::Notify>,
     catalog: Mutex<Arc<Catalog>>,
     pub catalogs: Arc<CatalogService>,
+    pub henrik: Arc<Henrik>,
+    wiki: Wiki,
+    /// The game version seen last, from the game itself.
+    version: Mutex<Option<String>>,
     pub archive: StoreArchive,
     pub watch: Watchlist,
     pub spending: Arc<SpendingService>,
@@ -345,11 +353,21 @@ impl Backend {
         let index = DiskCache::load(d.clone(), time.clone(), move || limit.cache_limit_mb());
         let images = Arc::new(ImageStore::new(d.join("assets").join("img"), http.clone(), index.clone()).with_own(d.join("lineups")));
         let catalogs = Arc::new(CatalogService::new(d.join("catalog"), http.clone(), time.clone(), index.clone()));
+        let wiki = Wiki::load(d.join("skin-prices.json"), http.clone(), time.clone());
         let (archive, watch) = (StoreArchive::load(d), Watchlist::load(d.join("wishlist.json")));
         let stores = SavedStores::load(d.join("store-cache.json"), index.clone());
         let views = SavedViews::new(d, index.clone());
         let last = Mutex::new(LastAccount::load(&d.join("last-account.json")));
         let (events, inbox) = unbounded();
+        let (own_key, news) = (settings.clone(), events.clone());
+        let henrik = Arc::new(Henrik::load(
+            d.clone(),
+            config.mock.as_ref().map_or_else(|| HENRIK.to_owned(), |m| format!("{m}/henrik")),
+            http.clone(),
+            time.clone(),
+            Box::new(move || own_key.text("henrikKey").unwrap_or_default()),
+            Box::new(move || _ = news.unbounded_send(Event::Prices)),
+        ));
         let val: Arc<OnceLock<Arc<ValWebSync>>> = Arc::default();
         let recheck = Arc::new(tokio::sync::Notify::new());
         let nowhere = "http://127.0.0.1:9".to_owned();
@@ -508,6 +526,9 @@ impl Backend {
             recheck,
             catalog: Mutex::default(),
             catalogs,
+            henrik,
+            wiki,
+            version: Mutex::default(),
             archive,
             watch,
             spending,
@@ -542,6 +563,7 @@ impl Backend {
                 "perfMode" => b.apply_lite(),
                 "platformType" => b.check_now(),
                 "launchAtStartup" => sv_core::pc::startup::sync(b.settings.bool("launchAtStartup", true)),
+                "henrikKey" => b.another_key(),
                 _ => {}
             }
         }));
@@ -698,7 +720,7 @@ impl Backend {
             (was.label, was.tried_at) = (who.label.clone(), self.time.wall_ms());
             match got {
                 Ok(sf) => {
-                    let view = view_of(parse_storefront(&sf, &SkinLookup::new(&self.known()), now), None, "other", &who.puuid, now);
+                    let view = view_of(parse_storefront(&sf, &SkinLookup::new(&self.known(), &self.henrik.names()), now), None, "other", &who.puuid, now);
                     self.archive_store(&sf, &who.puuid, &who.label, &view, true);
                     (was.ok_at, was.error) = (Some(was.tried_at), None);
                     was.by_proxy = self.route.status().last == Some(Route::Proxy);
@@ -782,7 +804,64 @@ impl Backend {
             *self.catalog.lock().unwrap() = c.clone();
             self.career.set_catalog(c.clone());
             self.say(Event::Catalog(c, at));
+            self.look_for_offers(false);
         }
+    }
+
+    /// HenrikDev's list of offers, when there is a key and a reason to ask (or a click).
+    pub fn look_for_offers(&self, force: bool) {
+        let Some(b) = self.me.upgrade() else { return };
+        self.rt.spawn(async move { b.henrik.refresh(&b.known(), force).await });
+    }
+
+    /// Another HenrikDev key, or none. It may also name what the store still calls a new skin.
+    fn another_key(self: &Arc<Self>) {
+        self.henrik.key_changed();
+        self.look_for_offers(true);
+        if self.shop.lock().unwrap().is_pending() {
+            self.refresh_shop();
+        }
+    }
+
+    /// The game was updated: its new skins, everyone's stores, and one look at the wiki's prices for this version. What
+    /// can wait does so until Valorant closes.
+    fn game_version(self: &Arc<Self>, version: &str) {
+        let before = self.version.lock().unwrap().replace(version.to_owned());
+        if before.as_deref() == Some(version) {
+            return;
+        }
+        let updated = before.is_some();
+        if updated {
+            log::info!("the game was updated to {version}");
+            self.bundles.lock().unwrap().clear();
+            self.sync_now();
+        }
+        // Somebody else's website has nothing to do with a made-up game.
+        let wiki = self.config.mock.is_none();
+        if !wiki && !updated {
+            return;
+        }
+        let (b, version) = (Arc::downgrade(self), version.to_owned());
+        self.rt.spawn(async move {
+            loop {
+                let Some(b) = b.upgrade() else { return };
+                if !b.holds("the look for game updates") {
+                    if wiki && b.wiki.ensure(&version).await {
+                        b.say(Event::Prices);
+                    }
+                    if updated {
+                        match b.catalogs.update(true).await {
+                            Ok(Some(c)) => b.adopt(c).await,
+                            Ok(None) => {}
+                            Err(e) => log::warn!("catalog: {e}"),
+                        }
+                    }
+                    return;
+                }
+                drop(b);
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+        });
     }
 
     /// Follows the game: menus, queue, agent select, match.
@@ -1030,6 +1109,7 @@ impl Backend {
                 b.say(Event::Session(s.clone(), trouble.clone()));
                 if trouble.is_none() {
                     b.remember(&s);
+                    s.version.iter().for_each(|v| b.game_version(v));
                 }
                 let ends = b.shop.lock().unwrap().daily_ends_at;
                 let rotated = ends.is_some_and(|e| b.time.wall_ms() > e + 60_000) && failed_at.is_none();
@@ -1077,7 +1157,7 @@ impl Backend {
         let raw = sf.as_ref().ok().map(|s| s.0.clone());
         let view = match sf {
             Ok((sf, source)) => {
-                let v = view_of(parse_storefront(&sf, &SkinLookup::new(&self.known()), now), wallet.as_ref().and_then(parse_wallet), source, puuid, now);
+                let v = view_of(parse_storefront(&sf, &SkinLookup::new(&self.known(), &self.henrik.names()), now), wallet.as_ref().and_then(parse_wallet), source, puuid, now);
                 self.stores.check(puuid, &v, wallet.as_ref().is_some_and(has_balance)).map(|()| v).map_err(str::to_owned)
             }
             Err(e) => {
@@ -1104,7 +1184,7 @@ impl Backend {
                 (b.name, b.icon) = k;
             } else if ok {
                 // Not on valorant-api.com yet: named after what its skins share.
-                let names: Vec<&str> = b.items.iter().filter(|i| i.pending != Some(true)).map(|i| i.name.as_str()).collect();
+                let names: Vec<&str> = b.items.iter().map(|i| i.name.as_str()).filter(|n| *n != NEW_SKIN).collect();
                 if let Some(n) = shared_name_prefix(&names) {
                     b.name = n;
                 }
@@ -1139,11 +1219,19 @@ impl Backend {
             if let Some(b) = self.me.upgrade() {
                 // A bundle newer than the catalog: on screen as "New skin", and looked up right away. (Without any catalog
                 // the first one is already on its way.)
-                if view.is_pending() && !self.known().skins.is_empty() {
+                if view.is_pending() {
                     let b = b.clone();
                     self.rt.spawn(async move {
-                        if let Some(c) = b.catalogs.learn().await {
-                            b.adopt(c).await;
+                        let newer = async {
+                            let c = if b.known().skins.is_empty() { None } else { b.catalogs.learn().await };
+                            let found = c.is_some();
+                            if let Some(c) = c {
+                                b.adopt(c).await;
+                            }
+                            found
+                        };
+                        let (found, named) = tokio::join!(newer, b.henrik.learn_names());
+                        if found || named {
                             b.refresh_shop();
                         }
                     });
@@ -1330,6 +1418,11 @@ pub struct Model {
 pub struct AppModel(pub Entity<Model>);
 impl Global for AppModel {}
 
+/// The price list that ships with the app, under what the wiki said for this game version.
+fn price_list(b: &Backend) -> PriceList {
+    b.wiki.over(&serde_json::from_slice(&assets::data("data/skin-prices.json")).unwrap_or_default())
+}
+
 /// `prices.json`
 fn load_prices(b: &Backend) -> HashMap<String, ObservedPrice> {
     let saved: Value = files::read_json(&b.config.data.join("prices.json")).ok().unwrap_or_default();
@@ -1353,7 +1446,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
                 }
             }
         });
-        let list = serde_json::from_slice(&assets::data("data/skin-prices.json")).unwrap_or_default();
+        let list = price_list(&backend);
         Model {
             seen: load_prices(&backend),
             accounts: backend.accounts.list(),
@@ -1409,7 +1502,8 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
 
 impl Model {
     fn price(&mut self) {
-        self.prices = Arc::new(build_price_map(&self.catalog.skins, &self.catalog.weapons, &self.seen, &OfferPrices::default(), &self.list));
+        let offers = self.backend.henrik.prices(&self.catalog.skins);
+        self.prices = Arc::new(build_price_map(&self.catalog.skins, &self.catalog.weapons, &self.seen, &offers, &self.list));
     }
 
     fn on_event(&mut self, e: Event, cx: &mut Context<Self>) {
@@ -1468,6 +1562,10 @@ impl Model {
             Event::Catalog(c, at) => {
                 self.catalog = c;
                 self.skin_at = at;
+                self.price();
+            }
+            Event::Prices => {
+                self.list = price_list(&self.backend);
                 self.price();
             }
             Event::Live(l, me) => {

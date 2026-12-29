@@ -156,7 +156,7 @@ impl App {
         let wallet = self.session.wallet(&me).await.unwrap();
         let empty = Catalog::default();
         let now = self.time.wall_ms();
-        shop::view_of(shop::parse_storefront(&sf, &shop::SkinLookup::new(&empty), now), shop::parse_wallet(&wallet), source, &me, now)
+        shop::view_of(shop::parse_storefront(&sf, &shop::SkinLookup::new(&empty, &Default::default()), now), shop::parse_wallet(&wallet), source, &me, now)
     }
 }
 

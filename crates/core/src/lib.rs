@@ -12,6 +12,7 @@ pub mod diary;
 pub mod disk_cache;
 pub mod display_mode;
 pub mod files;
+pub mod henrik;
 pub mod http;
 pub mod images;
 pub mod jar;
@@ -36,6 +37,7 @@ pub mod update;
 pub mod val_web_sync;
 pub mod vault;
 pub mod warp;
+pub mod wiki;
 
 /// Test-only temp folders, removed when dropped.
 #[cfg(test)]

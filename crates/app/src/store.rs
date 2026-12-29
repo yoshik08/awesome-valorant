@@ -163,7 +163,12 @@ impl Store {
                                 div()
                                     .min_w_0()
                                     .child(div().truncate().t_title(24.0).text_color(INK).child(b.name.clone()))
-                                    .child(div().mt(px(4.0)).t_sm().tabular().text_color(MUTED).child(format!("{n} skin{}{ends}", if n == 1 { "" } else { "s" }))),
+                                    .child(div().mt(px(4.0)).t_sm().tabular().text_color(MUTED).child(format!("{n} skin{}{ends}", if n == 1 { "" } else { "s" })))
+                                    .when(b.items.iter().any(|i| i.pending == Some(true)), |d| {
+                                        d.child(div().mt(px(6.0)).max_w(px(576.0)).t_xs().text_color(FAINT).child(
+                                            "Riot just released this bundle. Pictures fill in automatically once valorant-api.com adds them; Awesome Valorant checks every 30 minutes. With a HenrikDev key (Settings) the names show right away.",
+                                        ))
+                                    }),
                             ),
                     )
                     .children(b.total.map(|t| {

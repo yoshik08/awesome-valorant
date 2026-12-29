@@ -22,6 +22,7 @@ Worked on Linux. **The app also runs there under Wine** (`tools/linux/`: `setup.
 | What's new, once after an update | yes, from `CHANGELOG.md` inside the app | tests; seen in Wine. **Screen not seen yet** |
 | Start hidden in the tray, without touching the graphics card (`--hidden`, or an update that found it there) | yes | in Wine; a second copy brings the window up |
 | The window remembers its place and size; Back goes through every screen, to the same tab and position; the app opens on Live as SexyVal does | yes | in Wine; position on two monitors never tried |
+| Price source: your HenrikDev key and its store offers, names for skins valorant-api.com doesn't know yet, the wiki's prices read again for each game version | yes | unit tests; no key, a refused one, a good one and a brand-new bundle on the mock in Wine. **Screen not seen yet**. The real HenrikDev and the wiki were never asked |
 
 **The Windows job is green** since 5be6545: format, lint and 275 tests on a real Windows machine; one test is skipped there because it needs that day's lists from valorant-api.com (`tools/record-catalog.mjs`), as it always said.
 

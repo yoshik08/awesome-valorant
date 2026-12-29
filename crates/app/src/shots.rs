@@ -275,6 +275,8 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                 _ => s.go(View::Live, cx),
             }
         }),
+        // Types a HenrikDev key and saves it; "-" takes it away.
+        "henrik" => shell.read(cx).settings.read(cx).prices.clone().update(cx, |p, cx| p.type_key(if arg == "-" { "" } else { arg }, window, cx)),
         "search" => shell.read(cx).collection.clone().update(cx, |c: &mut Collection, cx| c.set_search(arg, window, cx)),
         "skin" => shell.update(cx, |s, cx| {
             let m = crate::backend::AppModel::global(cx).0.read(cx);

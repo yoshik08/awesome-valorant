@@ -75,6 +75,7 @@ pub struct Settings {
     pub recovery: Entity<crate::recovery::Recovery>,
     pub pc: Entity<crate::pc_settings::PcSettings>,
     pub net: Entity<crate::network::Network>,
+    pub prices: Entity<crate::price_source::PriceSource>,
     perf: Entity<crate::performance::Performance>,
     /// Only there while a sample is on screen.
     overlay: Option<(Overlay, Task<()>)>,
@@ -115,6 +116,7 @@ impl Settings {
         let recovery = cx.new(|_| crate::recovery::Recovery::new(model.clone()));
         let pc = cx.new(|cx| crate::pc_settings::PcSettings::new(model.clone(), window, cx));
         let net = cx.new(|cx| crate::network::Network::new(model.clone(), window, cx));
+        let prices = cx.new(|cx| crate::price_source::PriceSource::new(model.clone(), window, cx));
         let diagnostics = cx.new(|_| crate::diagnostics::Diagnostics::new(model.clone()));
         let perf = cx.new(|cx| crate::performance::Performance::new(model.clone(), cx));
         Self {
@@ -122,6 +124,7 @@ impl Settings {
             recovery,
             pc,
             net,
+            prices,
             perf,
             tab: GENERAL,
             scroll: Scroller::default(),
@@ -321,6 +324,7 @@ impl Settings {
                 split(words(title, hint), add).into_any_element(),
                 split(words("Check for an account change", "Switched accounts in the Riot Client? This asks the client who is signed in now and reloads your store and collection. Awesome Valorant also checks on its own every few seconds."), check).into_any_element(),
             ])))
+            .child(self.prices.clone())
             .child(
                 div()
                     .child(heading("Signed-in accounts"))

@@ -31,6 +31,7 @@ mod pictures;
 mod pill;
 mod player;
 mod preview;
+mod price_source;
 mod recovery;
 mod replays;
 mod riot_page;

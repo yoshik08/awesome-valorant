@@ -10,7 +10,6 @@ apt-get install -y -qq --no-install-recommends mingw-w64 wine wine64 xvfb rsync 
 (cd "$ROOT" && rustup target add $TARGET)
 
 # SexyVal's mock Riot server, and Electron's version for the shader compiler below.
-REF="$ROOT/.ref/sexyval-3.0.1"
 [ -d "$REF" ] || git clone -q --depth 1 --branch v3.0.1 https://github.com/yoshik08/sexyval "$REF"
 [ -f "$REF/dist-electron/mock/standalone.js" ] || (cd "$REF" && npm ci --ignore-scripts --no-audit --no-fund && npm run build:main)
 

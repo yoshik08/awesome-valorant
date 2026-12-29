@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 728 built, 86 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 741 built, 73 missing**, 37 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -656,11 +656,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-60 | 557 | control | Btn: Retry now | built | not seen in a run yet |
 | Settings-61 | 562 | control | Btn: Sign in again | built | not seen in a run yet |
 | Settings-62 | 566 | control | Btn: Remove | built | clicked, cancelled |
-| Settings-63 | 642 | part | Group: Price source · Prices come from your own store first, then the HenrikDev store offers list (needs a key; unofficial, third party, free at api.henrikdev.xyz), then  | missing | |
-| Settings-64 | 650 | part | Row: HenrikDev API key · Saved, ending in … / Not set | missing | |
-| Settings-65 | 651 | control | Save Remove | missing | |
-| Settings-66 | 658 | control | Replace key / HDEV-… · HenrikDev API key | missing | |
-| Settings-67 | 679 | part | Row: Store offers · … · … of … store skins priced · fetched … | missing | |
+| Settings-63 | 642 | part | Group: Price source · Prices come from your own store first, then the HenrikDev store offers list (needs a key; unofficial, third party, free at api.henrikdev.xyz), then | built | mock in Wine; screen not seen yet |
+| Settings-64 | 650 | part | Row: HenrikDev API key · Saved, ending in … / Not set | built | mock in Wine; screen not seen yet |
+| Settings-65 | 651 | control | Save Remove | built | mock in Wine; screen not seen yet |
+| Settings-66 | 658 | control | Replace key / HDEV-… · HenrikDev API key | built | mock in Wine; screen not seen yet |
+| Settings-67 | 679 | part | Row: Store offers · … · … of … store skins priced · fetched … | built | mock in Wine; screen not seen yet |
 | Settings-68 | 726 | heading | Fields we do not parse yet | built | mock in Wine; screen not seen yet |
 | Settings-69 | 745 | control | … | built | mock in Wine; screen not seen yet |
 | Settings-70 | 758 | control | Btn: Copied / Copy | built | mock in Wine; screen not seen yet |
@@ -689,7 +689,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Shop-17 | 272 | control | Segmented: | built | side by side; three of the six tabs are not built and say so |
 | Shop-18 | 277 | state | ErrorNote: … | built | not seen in a run yet |
 | Shop-19 | 288 | heading | Your store needs the Riot Client | built | not seen in a run yet |
-| Shop-20 | 304 | state | PendingNote: | missing | |
+| Shop-20 | 304 | state | PendingNote: | built | mock in Wine; screen not seen yet |
 
 ### screens/Spending
 
@@ -805,7 +805,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc cache:refresh | renderer only | Android only |  |
 | rpc cache:sync | renderer only | Android only |  |
 | rpc catalog:get | core/app.ts:619 | built | built from valorant-api.com; every field equal to SexyVal’s own answer on the same day’s data |
-| rpc catalog:refresh | core/app.ts:620 | missing |  |
+| rpc catalog:refresh | core/app.ts:620 | built | after a game update; no screen of SexyVal asks for it either |
 | rpc clipboard:write | core/app.ts:989 | built | mock |
 | rpc debug:get | core/app.ts:1017 | built | unit tests; mock |
 | rpc encounters:get | core/app.ts:911 | built | mock |
@@ -845,8 +845,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc notify:openSettings | renderer only | Android only |  |
 | rpc notify:permission | renderer only | Android only |  |
 | rpc notify:request | renderer only | Android only |  |
-| rpc offers:refresh | core/app.ts:627 | missing |  |
-| rpc offers:status | core/app.ts:626 | missing |  |
+| rpc offers:refresh | core/app.ts:627 | built | unit tests; mock |
+| rpc offers:status | core/app.ts:626 | built | unit tests; mock |
 | rpc open:tracker | core/app.ts:628 | built | mock |
 | rpc open:url | core/app.ts:978 | built | mock |
 | rpc overlay:displayMode | main/main.ts:524 | built | mock |
@@ -859,7 +859,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc perf:form | core/app.ts:888 | built | mock |
 | rpc perf:match | core/app.ts:887 | built | mock |
 | rpc perf:status | main/main.ts:557 | built | mock |
-| rpc prices:get | core/app.ts:625 | built | recorded answers of the original; no HenrikDev offers |
+| rpc prices:get | core/app.ts:625 | built | recorded answers of the original; HenrikDev’s offers on the mock |
 | rpc profile:get | core/app.ts:808 | built | mock |
 | rpc profile:header | core/app.ts:787 | missing |  |
 | rpc profile:known | core/app.ts:852 | built | mock |
@@ -977,7 +977,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting overlayMatchFound | missing |  |
 | setting overlayRanks | missing |  |
 | setting overlayTab | missing |  |
-| setting henrikKey | missing |  |
+| setting henrikKey | built | mock |
 | setting liveDensity | missing |  |
 | setting mmrView | missing |  |
 | setting autoUpdate | built | mock |
@@ -1011,8 +1011,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file store-cache.json | built | shown at once on the next start and offline |
 | file wishlist.json | built | mock |
 | file spending.json | built | mock |
-| file offers.json | missing |  |
-| file content-names.json | missing |  |
+| file offers.json | built | unit tests; mock |
+| file content-names.json | built | unit tests; mock |
 | file first-seen.json | built | mock |
 | file rank-cache.json | missing |  |
 | file encounters-v1.json | missing |  |
@@ -1050,7 +1050,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Mastery after a match (+120 s) | core/app.ts:488 | built | mock |
 | Friend watch | core/app.ts:464 | built | mock |
 | Backups (Data vault) | core/services/vault.ts:220 | built | unit tests; mock |
-| Price list scrape per game version, offers | core/services/priceScrape.ts, offers.ts | missing |  |
+| Price list scrape per game version, offers | core/services/priceScrape.ts, offers.ts | built | unit tests; mock. The wiki and HenrikDev themselves were never asked |
 | Disk cache scan and limit, saved clips | main/services/diskCache.ts, main/videoStore.ts | built | original tests ported; mock runs: shared download, restart, offline, 64 MB limit, clear |
 | Catalog check | core/services/catalog.ts | built | original rules; differences in DECISIONS.md |
 | Update check, download, install at a safe moment | main/update.ts:71-111 | built | unit tests; fake update server; never installed for real |

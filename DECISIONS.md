@@ -18,6 +18,8 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **Updates speak SexyVal's language** (`latest.yml`, SHA-512, an NSIS installer run with `--updated /S --force-run`), so either app could update the other in phase 5. No address is built in: the owner decides where releases live.
 - **"Check now" works with automatic updates switched off.** In SexyVal the button does nothing then. What it finds is downloaded and waits for "Update now".
 - **The app opens on Live**, as SexyVal does. It opened on Store only because Live didn't exist yet; the start in `BASELINE.md` was measured that way.
+- **HenrikDev is asked once a day, not at every start.** SexyVal promises the same in a comment, but takes the first look of every run for a changed key.
+- **A row of the wiki that names no skin prices no skin.** SexyVal gives such a price to the first skin of that weapon.
 - **Screens can be checked on Linux.** `tools/linux` builds for Windows with MinGW and runs under Wine, with two small changes to GPUI that only that build uses. It saves GitHub minutes; it doesn't replace a look on Windows.
 - **Ranks live in `browse.json`** beside agents and maps, not in a `competitivetiers` file of their own. `checked.json` holds a number that forces a rebuild when that file gains a list.
 - **A clip that is still arriving plays from an address on this PC** (`http://127.0.0.1:<port>/<secret>/<n>.mp4`), a whole one from its file. Windows' player can't read a growing file, and this way the preview, the big player and the saved copy share one download. The address holds a random secret, exists only while the clip plays, and only gives out clips from Riot's video hosts.

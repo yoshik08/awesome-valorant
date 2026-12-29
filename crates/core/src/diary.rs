@@ -132,12 +132,7 @@ pub fn answer(path: &str, status: u16, at: i64, body: &[u8]) {
     let Ok(v) = serde_json::from_slice::<Value>(body) else { return };
     let known = KNOWN.iter().find(|k| k.0 == name).map(|k| k.1);
     let new: Vec<String> = known.iter().flat_map(|k| v.as_object().into_iter().flatten().filter(|(f, _)| !k.contains(&f.as_str())).map(|(f, _)| f.clone())).collect();
-    let mut text = serde_json::to_string_pretty(&redact::json(&v)).unwrap_or_default();
-    if text.len() > LONGEST {
-        let end = (0..=LONGEST).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
-        text.truncate(end);
-        text.push_str("\n… (cut)");
-    }
+    let text = shown(&v);
     let mut s = state();
     s.answers.insert(name, (at, format!("HTTP {status}\n{text}")));
     for f in new {
@@ -147,6 +142,22 @@ pub fn answer(path: &str, status: u16, at: i64, body: &[u8]) {
             s = state();
         }
     }
+}
+
+/// Something else worth looking at beside Riot's answers.
+pub fn keep(name: &'static str, at: i64, v: &Value) {
+    let text = shown(v);
+    state().answers.insert(name, (at, text));
+}
+
+fn shown(v: &Value) -> String {
+    let mut text = serde_json::to_string_pretty(&redact::json(v)).unwrap_or_default();
+    if text.len() > LONGEST {
+        let end = (0..=LONGEST).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+        text.truncate(end);
+        text.push_str("\n… (cut)");
+    }
+    text
 }
 
 /// The names of the answers held, and when each came.
