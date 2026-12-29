@@ -4,6 +4,9 @@ Newest first. Each one says why, so it isn't argued again next session.
 
 ## 2026-12-30
 
+- **Settings are written by a thread of their own**, several changes in a row as one write, and waited for when the app ends. A crash in the first 50 ms after a switch loses that one change.
+- **Memory is given back only when nothing moves**: no hand on the app for 1.5 seconds and no video.
+
 - **"200 OK" with a body that can't be read is an error**, tried again and then said. It used to look like an account without matches, missions or a party.
 - **A damaged file the vault knows is kept as `*.corrupt-<time>.json` and comes back from the vault.** A settings file that is only locked is never written over: what was changed meanwhile goes on top of it once it can be read.
 

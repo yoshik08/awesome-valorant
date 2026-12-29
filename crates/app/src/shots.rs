@@ -236,8 +236,30 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                     monkey(&shell, n.parse().unwrap_or(500), seed.parse().unwrap_or(1), cx).await;
                     continue;
                 }
+                // scroll <notches> [name]
                 if verb == "scroll" {
-                    scroll(&shell, arg.parse().unwrap_or(20), cx).await;
+                    let (n, what) = arg.split_once(' ').unwrap_or((arg, "scroll"));
+                    scroll(what, n.parse().unwrap_or(20), cx).await;
+                    continue;
+                }
+                // timed <step>: the frames of the half second after it
+                if verb == "timed" {
+                    let watch = Watch::start(cx);
+                    cx.background_executor().timer(Duration::from_millis(60)).await;
+                    let (v, a) = arg.split_once(' ').unwrap_or((arg, ""));
+                    let t = Instant::now();
+                    _ = cx.update(|w, cx| step(&shell, v, a, started, w, cx));
+                    let took = t.elapsed().as_secs_f64() * 1000.0;
+                    cx.background_executor().timer(Duration::from_millis(500)).await;
+                    // The slow frames: when they came after the step, and how long each was.
+                    let slow: Vec<String> = watch
+                        .frames
+                        .borrow()
+                        .windows(2)
+                        .filter(|w| w[1] > t && (w[1] - w[0]).as_millis() > 10)
+                        .map(|w| format!("{:.0} ms at {:.0}", (w[1] - w[0]).as_secs_f64() * 1000.0, (w[1] - t).as_secs_f64() * 1000.0))
+                        .collect();
+                    watch.stop(&format!("{arg} (itself {took:.1} ms; {})", slow.join(", ")));
                     continue;
                 }
                 if verb == "idle" {
@@ -601,45 +623,64 @@ pub fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, wind
 }
 
 /// Turns the wheel over the grid and times every frame.
-async fn scroll(shell: &Entity<Shell>, notches: usize, cx: &mut AsyncWindowContext) {
-    let frames = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Instant>::new()));
-    fn next(frames: std::rc::Rc<std::cell::RefCell<Vec<Instant>>>, on: std::rc::Rc<std::cell::Cell<bool>>, w: &mut Window) {
-        w.on_next_frame(move |w, _| {
-            frames.borrow_mut().push(Instant::now());
-            if on.get() {
-                next(frames, on, w);
-            }
-        });
-        w.refresh();
+type Times = std::rc::Rc<std::cell::RefCell<Vec<Instant>>>;
+
+/// The moments at which frames were drawn, from now until it is stopped. Everything is drawn anew each time.
+struct Watch {
+    frames: Times,
+    on: std::rc::Rc<std::cell::Cell<bool>>,
+    from: (f64, Instant),
+}
+
+impl Watch {
+    fn start(cx: &mut AsyncWindowContext) -> Self {
+        fn next(frames: Times, on: std::rc::Rc<std::cell::Cell<bool>>, w: &mut Window) {
+            w.on_next_frame(move |w, _| {
+                frames.borrow_mut().push(Instant::now());
+                if on.get() {
+                    next(frames, on, w);
+                }
+            });
+            w.refresh();
+        }
+        let s = Self { frames: Times::default(), on: std::rc::Rc::new(std::cell::Cell::new(true)), from: (cpu(), Instant::now()) };
+        let (f, o) = (s.frames.clone(), s.on.clone());
+        _ = cx.update(|w, _| next(f, o, w));
+        s
     }
-    let on = std::rc::Rc::new(std::cell::Cell::new(true));
-    let (f, o) = (frames.clone(), on.clone());
-    _ = cx.update(|w, _| next(f, o, w));
-    let from = cpu();
-    let t = Instant::now();
-    for _ in 0..notches {
-        let c = shell.read_with(cx, |s, _| s.collection.clone());
-        c.update(cx, |c, cx| {
-            c.scroll.wheel(&ScrollEvent { delta: ScrollDelta::Lines(point(0.0, -3.0)), ..Default::default() });
-            cx.notify();
+
+    fn stop(self, what: &str) {
+        self.on.set(false);
+        let (busy, wall) = (cpu() - self.from.0, self.from.1.elapsed().as_secs_f64());
+        let f = self.frames.borrow();
+        let mut ms: Vec<f64> = f.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).collect();
+        ms.sort_by(f64::total_cmp);
+        let at = |p: f64| ms.get(((ms.len() as f64 * p) as usize).min(ms.len().saturating_sub(1))).copied().unwrap_or(0.0);
+        say(format!(
+            "{what}: {} frames in {wall:.1} s, median {:.1} ms, 95 % {:.1} ms, worst {:.1} ms, over 16.7 ms: {}, {:.0} % of one core",
+            ms.len(),
+            at(0.5),
+            at(0.95),
+            at(1.0),
+            ms.iter().filter(|m| **m > 16.7).count(),
+            busy / wall * 100.0
+        ));
+    }
+}
+
+/// The wheel over the middle of the page: down, and back up.
+async fn scroll(what: &str, notches: usize, cx: &mut AsyncWindowContext) {
+    let watch = Watch::start(cx);
+    for i in 0..notches {
+        let by = if i < notches * 2 / 3 { -3.0 } else { 3.0 };
+        _ = cx.update(|w, cx| {
+            let size = w.viewport_size();
+            let at = point(size.width * 0.6, size.height * 0.6);
+            w.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: at, delta: ScrollDelta::Lines(point(0.0, by)), ..Default::default() }), cx);
         });
         cx.background_executor().timer(Duration::from_millis(60)).await;
     }
-    on.set(false);
-    let (busy, wall) = (cpu() - from, t.elapsed().as_secs_f64());
-    let f = frames.borrow();
-    let mut ms: Vec<f64> = f.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).collect();
-    ms.sort_by(f64::total_cmp);
-    let at = |p: f64| ms.get(((ms.len() as f64 * p) as usize).min(ms.len().saturating_sub(1))).copied().unwrap_or(0.0);
-    say(format!(
-        "scroll: {} frames in {wall:.1} s, median {:.1} ms, 95 % {:.1} ms, worst {:.1} ms, over 16.7 ms: {}, {:.0} % of one core",
-        ms.len(),
-        at(0.5),
-        at(0.95),
-        at(1.0),
-        ms.iter().filter(|m| **m > 16.7).count(),
-        busy / wall * 100.0
-    ));
+    watch.stop(what);
 }
 
 /// Presses, wheels and types wherever it lands. It proves nothing about what a button does, only that nothing falls over.

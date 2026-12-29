@@ -799,6 +799,9 @@ impl Render for Shell {
             .id("shell")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .capture_key_down(|_, _, cx| pictures::touched(cx))
+            .on_mouse_move(|_, _, cx| pictures::touched(cx))
+            .capture_any_mouse_down(|_, _, cx| pictures::touched(cx))
             // The mouse's own Back button.
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),

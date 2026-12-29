@@ -1,7 +1,7 @@
 //! The Collection (`screens/Collection.tsx`): every skin, buddy, spray, card and title, filtered, sorted and drawn only
 //! where it can be seen.
 
-use crate::backend::Model;
+use crate::backend::{Model, Owned};
 use crate::motion::{Scroller, glide};
 use crate::pictures::Look;
 use crate::shell::{OpenSkin, Shell, SkinContext};
@@ -16,9 +16,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 use sv_shared::collection::{Counts, OwnedFilter, SkinFilter, SkinSort, TIER_REWARD, TIER_STANDARD, count_skins, extra_owned, filter_extras, filter_skins, is_skin_owned};
-use sv_shared::format::{fmt_num, locale_compare};
+use sv_shared::format::{fmt_num, locale_key};
+use sv_shared::pricing::PriceMap;
 use sv_shared::skin_art::catalog_skin_art;
-use sv_shared::types::{CatalogExtra, CatalogStatus, ExtraKind};
+use sv_shared::types::{Catalog, CatalogExtra, CatalogStatus, ExtraKind};
 
 const KINDS: [Option<ExtraKind>; 5] = [None, Some(ExtraKind::Buddy), Some(ExtraKind::Spray), Some(ExtraKind::Card), Some(ExtraKind::Title)];
 const TITLES: [&str; 5] = ["Weapon skins", "Buddies", "Sprays", "Player cards", "Titles"];
@@ -57,11 +58,15 @@ pub struct Collection {
     pub tab: usize,
     pub filter: SkinFilter,
     lists: Arc<Lists>,
+    /// What `lists` was made from: the catalog, the prices, what is owned, the tab and the filter.
+    counted: Option<Counted>,
     search: Entity<InputState>,
     menu: Option<(Menu, Instant)>,
     pub scroll: Scroller,
     _subs: [Subscription; 2],
 }
+
+type Counted = (Arc<Catalog>, Arc<PriceMap>, Option<Arc<Owned>>, usize, SkinFilter);
 
 fn extras(m: &Model, k: ExtraKind) -> &[CatalogExtra] {
     match k {
@@ -85,7 +90,7 @@ impl Collection {
             }),
         ];
         let filter = SkinFilter { exclude_bp: true, ..Default::default() };
-        let mut s = Self { model, shell, tab: 0, filter, lists: Arc::default(), search, menu: None, scroll: Scroller::default(), _subs: subs };
+        let mut s = Self { model, shell, tab: 0, filter, lists: Arc::default(), counted: None, search, menu: None, scroll: Scroller::default(), _subs: subs };
         s.recount(cx);
         s
     }
@@ -109,6 +114,12 @@ impl Collection {
 
     fn recount(&mut self, cx: &mut Context<Self>) {
         let m = self.model.read(cx);
+        // The app says something new every few seconds; hardly ever is it about this list.
+        let owned = |a: &Option<Arc<Owned>>| a.as_ref().map(Arc::as_ptr);
+        if self.counted.as_ref().is_some_and(|c| Arc::ptr_eq(&c.0, &m.catalog) && Arc::ptr_eq(&c.1, &m.prices) && owned(&c.2) == owned(&m.owned) && c.3 == self.tab && c.4 == self.filter) {
+            return;
+        }
+        self.counted = Some((m.catalog.clone(), m.prices.clone(), m.owned.clone(), self.tab, self.filter.clone()));
         let sets = m.owned.as_ref().map(|o| &o.sets);
         let mut l = Lists::default();
         match KINDS[self.tab] {
@@ -124,7 +135,7 @@ impl Collection {
                     }
                 }
                 l.themes = m.catalog.themes.iter().filter(|(id, _)| l.counts.by_theme.contains_key(*id)).map(|(id, n)| (id.clone(), n.clone().into())).collect();
-                l.themes.sort_by(|a, b| locale_compare(&a.1, &b.1));
+                l.themes.sort_by_cached_key(|t| locale_key(&t.1));
                 if let Some(o) = sets {
                     l.owned_vp = skins.iter().filter(|s| s.source.is_none() && is_skin_owned(s, o)).filter_map(|s| m.prices.get(&s.id)?.vp()).sum();
                 }

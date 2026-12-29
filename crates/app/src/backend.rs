@@ -160,12 +160,40 @@ pub struct Owned {
 
 /// `settings.json`. Keys this version doesn't use are kept as they are.
 pub struct SettingsFile {
+    kept: Arc<KeptSettings>,
+    /// To the thread that writes: flushing a file to the disk takes 30 ms and more, which is five frames.
+    write: std::sync::mpsc::Sender<Option<std::sync::mpsc::Sender<()>>>,
+    /// Hears which setting was written.
+    changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
+}
+
+struct KeptSettings {
     file: PathBuf,
     values: Mutex<Map<String, Value>>,
     /// The file was there but locked by something: what was changed since, to go on top of it once it can be read.
     unread: Mutex<Option<Map<String, Value>>>,
-    /// Hears which setting was written.
-    changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
+}
+
+impl KeptSettings {
+    fn save(&self) {
+        let mut unread = self.unread.lock().unwrap();
+        if unread.is_some() {
+            let there = files::read_json::<Map<String, Value>>(&self.file);
+            if let files::Saved::Unreadable(e) = there {
+                return log::warn!("settings not saved, the file is still locked: {e}");
+            }
+            let mut mine = unread.take().unwrap_or_default();
+            if let Some(mut there) = there.ok() {
+                there.append(&mut mine);
+                *self.values.lock().unwrap() = there;
+            }
+        }
+        drop(unread);
+        let all = self.values.lock().unwrap().clone();
+        if let Err(e) = files::write_json(&self.file, &all) {
+            log::warn!("settings not saved: {e}");
+        }
+    }
 }
 
 impl SettingsFile {
@@ -180,49 +208,58 @@ impl SettingsFile {
         let (clips, limit) = cache_settings(&values);
         values.entry("cacheVideos").or_insert(json!(clips));
         values.entry("cacheLimitMb").or_insert(json!(limit));
-        Self { file, values: Mutex::new(values), unread: Mutex::new(unread), changed: OnceLock::new() }
+        let kept = Arc::new(KeptSettings { file, values: Mutex::new(values), unread: Mutex::new(unread) });
+        let (write, asked) = std::sync::mpsc::channel::<Option<std::sync::mpsc::Sender<()>>>();
+        let k = kept.clone();
+        let writer = move || {
+            while let Ok(first) = asked.recv() {
+                // Several changes in a row are one write.
+                let mut all = vec![first];
+                all.extend(asked.try_iter());
+                if all.iter().any(Option::is_none) {
+                    k.save();
+                }
+                all.into_iter().flatten().for_each(|done| _ = done.send(()));
+            }
+        };
+        if let Err(e) = std::thread::Builder::new().name("settings".into()).stack_size(256 * 1024).spawn(writer) {
+            log::error!("settings can’t be saved: {e}");
+        }
+        Self { kept, write, changed: OnceLock::new() }
+    }
+
+    /// Waits until everything changed so far is on the disk.
+    pub fn flush(&self) {
+        let (done, wait) = std::sync::mpsc::channel();
+        if self.write.send(Some(done)).is_ok() {
+            _ = wait.recv_timeout(Duration::from_secs(3));
+        }
     }
     pub fn bool(&self, key: &str, default: bool) -> bool {
-        self.values.lock().unwrap().get(key).and_then(Value::as_bool).unwrap_or(default)
+        self.kept.values.lock().unwrap().get(key).and_then(Value::as_bool).unwrap_or(default)
     }
     pub fn text(&self, key: &str) -> Option<String> {
-        self.values.lock().unwrap().get(key).and_then(Value::as_str).map(str::to_owned)
+        self.kept.values.lock().unwrap().get(key).and_then(Value::as_str).map(str::to_owned)
     }
     pub fn number(&self, key: &str) -> Option<f64> {
-        self.values.lock().unwrap().get(key).and_then(Value::as_f64)
+        self.kept.values.lock().unwrap().get(key).and_then(Value::as_f64)
     }
     pub fn value(&self, key: &str) -> Option<Value> {
-        self.values.lock().unwrap().get(key).cloned()
+        self.kept.values.lock().unwrap().get(key).cloned()
     }
     #[cfg(feature = "shots")]
     pub fn all(&self) -> Map<String, Value> {
-        self.values.lock().unwrap().clone()
+        self.kept.values.lock().unwrap().clone()
     }
     pub fn cache_limit_mb(&self) -> u64 {
-        self.values.lock().unwrap().get("cacheLimitMb").and_then(Value::as_f64).map_or(512, |n| n as u64)
+        self.kept.values.lock().unwrap().get("cacheLimitMb").and_then(Value::as_f64).map_or(512, |n| n as u64)
     }
     pub fn set(&self, key: &str, v: Value) {
-        let mut all = self.values.lock().unwrap();
-        let mut unread = self.unread.lock().unwrap();
-        if let Some(mine) = unread.as_mut() {
+        if let Some(mine) = self.kept.unread.lock().unwrap().as_mut() {
             mine.insert(key.into(), v.clone());
-            match files::read_json::<Map<String, Value>>(&self.file) {
-                files::Saved::Ok(mut there) => {
-                    there.append(mine);
-                    *all = there;
-                    *unread = None;
-                }
-                files::Saved::Missing => *unread = None,
-                files::Saved::Unreadable(_) => {}
-            }
         }
-        all.insert(key.into(), v);
-        if unread.is_some() {
-            log::warn!("settings not saved: the file is still locked");
-        } else if let Err(e) = files::write_json(&self.file, &*all) {
-            log::warn!("settings not saved: {e}");
-        }
-        drop(all);
+        self.kept.values.lock().unwrap().insert(key.into(), v);
+        _ = self.write.send(None);
         if let Some(f) = self.changed.get() {
             f(key);
         }
@@ -1109,6 +1146,7 @@ impl Backend {
     pub fn close(&self) {
         // First: a native desktop matters more than anything saved below.
         self.pc.stop();
+        self.settings.flush();
         self.clips.stop();
         self.players.save_known();
         self.index.flush();
@@ -1787,9 +1825,11 @@ mod tests {
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
         let s = SettingsFile::load(f.clone());
         s.set("notifications", json!(false));
+        s.flush();
         drop(held);
         // The next change finds it free again: the file's own values are back, with both changes on top.
         s.set("liveDensity", json!("detailed"));
+        s.flush();
         assert_eq!((s.bool("closeToTray", true), s.bool("notifications", true), s.text("liveDensity").as_deref()), (false, false, Some("detailed")));
         let on_disk: Value = sv_core::files::read_json(&f).ok().unwrap();
         assert_eq!((&on_disk["closeToTray"], &on_disk["notifications"], &on_disk["liveDensity"]), (&json!(false), &json!(false), &json!("detailed")));

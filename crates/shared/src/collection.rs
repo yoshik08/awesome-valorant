@@ -1,6 +1,6 @@
 //! `shared/collection.ts`: what you own, and how the Collection filters, sorts and counts.
 
-use crate::format::locale_compare;
+use crate::format::locale_key;
 use crate::types::{CatalogExtra, CatalogSkin, CatalogTier};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -125,24 +125,28 @@ pub fn filter_skins(skins: &[CatalogSkin], f: &SkinFilter, owned: Option<&OwnedS
     };
     let rank: HashMap<&str, i64> = tiers.iter().map(|t| (t.id.as_str(), t.rank)).collect();
     let rank_of = |s: &CatalogSkin| s.tier_id.as_deref().and_then(|t| rank.get(t)).copied().unwrap_or(-1);
-    let by_name = |a: &CatalogSkin, b: &CatalogSkin| locale_compare(&a.name, &b.name);
-    let by_tier = |a: &CatalogSkin, b: &CatalogSkin| rank_of(b).cmp(&rank_of(a)).then_with(|| by_name(a, b));
-
     let mut out: Vec<usize> = (0..skins.len()).filter(|i| keep(&skins[*i])).collect();
+    // The place of each name in the alphabet, looked up from here on.
+    let mut names: Vec<usize> = out.clone();
+    names.sort_by_cached_key(|i| locale_key(&skins[*i].name));
+    let mut place = vec![0; skins.len()];
+    names.iter().enumerate().for_each(|(n, i)| place[*i] = n);
+    let by_name = |a: usize, b: usize| place[a].cmp(&place[b]);
+    let by_tier = |a: usize, b: usize| rank_of(&skins[b]).cmp(&rank_of(&skins[a])).then_with(|| by_name(a, b));
     match f.sort {
-        SkinSort::Name => out.sort_by(|a, b| by_name(&skins[*a], &skins[*b])),
-        SkinSort::Tier => out.sort_by(|a, b| by_tier(&skins[*a], &skins[*b])),
+        SkinSort::Name => out.sort_by(|a, b| by_name(*a, *b)),
+        SkinSort::Tier => out.sort_by(|a, b| by_tier(*a, *b)),
         SkinSort::Owned => {
             let mine: Vec<bool> = skins.iter().map(|s| owned.is_some_and(|o| is_skin_owned(s, o))).collect();
-            out.sort_by(|a, b| mine[*b].cmp(&mine[*a]).then_with(|| by_tier(&skins[*a], &skins[*b])));
+            out.sort_by(|a, b| mine[*b].cmp(&mine[*a]).then_with(|| by_tier(*a, *b)));
         }
         SkinSort::PriceDesc | SkinSort::PriceAsc => {
             let vp: Vec<Option<i64>> = skins.iter().map(|s| price_of(&s.id)).collect();
             out.sort_by(|a, b| match (vp[*a], vp[*b]) {
-                (None, None) => by_tier(&skins[*a], &skins[*b]),
+                (None, None) => by_tier(*a, *b),
                 (None, Some(_)) => Ordering::Greater,
                 (Some(_), None) => Ordering::Less,
-                (Some(x), Some(y)) => if f.sort == SkinSort::PriceDesc { y.cmp(&x) } else { x.cmp(&y) }.then_with(|| by_name(&skins[*a], &skins[*b])),
+                (Some(x), Some(y)) => if f.sort == SkinSort::PriceDesc { y.cmp(&x) } else { x.cmp(&y) }.then_with(|| by_name(*a, *b)),
             });
         }
         // No release date exists in the catalog: first time SexyVal saw the skin, then catalog order.

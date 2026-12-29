@@ -43,3 +43,42 @@ The owner's installed SexyVal with the real account, looked at once (read only, 
 4. `node tools/summary.mjs <results.jsonl>`.
 
 Each run: start, store with pictures, 3 s rest, 4 s of measuring; collection, 25 wheel notches 60 ms apart; search "Reaver Vandal", open it, wait for the first frame, 2.5 s, 4 s of measuring; close; to the tray, 4 to 6 s rest, 6 s of measuring.
+
+## Frame times on every screen (2026-12-30, 180 Hz, 1280×800, mock)
+
+One run each, on the same PC, the same steps: `scratch` scripts drive `timed` and `scroll` (`crates/app/src/shots.rs`), `tools/measure-turns.mjs` does the same to SexyVal 3.0.1. Ours redraws everything on every frame while it is measured, which is harder than normal use. All in ms; the median is 5.5 to 5.7 everywhere in both.
+
+25 wheel notches, 60 ms apart (ours: a `fast` build before the last fixes below, which only made it lighter):
+
+| List | Electron 95 % / worst / frames over 16.7 | Rust 95 % / worst / over 16.7 |
+| --- | --- | --- |
+| Skins | 15.3 / 26.4 / 10 | 5.8 / 7.5 / 0 |
+| Loadout | 16.1 / 72.7 / 9 | 5.9 / 10.4 / 0 |
+| Mastery | 12.6 / 47.8 / 3 | 6.0 / 13.7 / 0 |
+| Career | 11.3 / 22.5 / 3 | 5.9 / 8.1 / 0 |
+| MMR | 10.6 / 22.1 / 3 | 6.0 / 7.5 / 0 |
+| Hub | 10.6 / 13.6 / 0 | 5.8 / 6.7 / 0 |
+| Lineups | 9.0 / 11.7 / 0 | 6.4 / 12.0 / 0 |
+| Replays | 10.2 / 73.4 / 3 | 5.8 / 9.4 / 0 |
+| Settings | 10.9 / 23.5 / 1 | 5.8 / 9.0 / 0 |
+| Cards, past bundles, lifetime, a match | not measured | 5.9 / 11.0 / 0, 5.9 / 6.4 / 0, 5.8 / 7.3 / 0, 7.9 / 9.7 / 0 |
+
+The half second after a screen change, first visit / second visit, slowest frame:
+
+| Screen | Electron | Rust |
+| --- | --- | --- |
+| Store | 240.9 / 41.2 | under 16.7 / under 16.7 |
+| Collection | 96.2 / 29.3 | 18.0 / under 16.7 |
+| Loadout | 71.7 / 20.4 | under 16.7 / under 16.7 |
+| Missions | 73.5 / 22.5 | under 16.7 / under 16.7 |
+| Mastery | 125.9 / 121.5 | 20.5 / 31.6 |
+| Career | 110.4 / 35.5 | under 16.7 / under 16.7 |
+| MMR | 104.3 / 57.9 | 24.0 / 36.8 |
+| Lineups | 67.1 / 37.1 | under 16.7 / 24.7 |
+| Replays | 14.5 / 21.7 | under 16.7 / under 16.7 |
+| Settings | 50.0 / 15.5 | under 16.7 / under 16.7 |
+
+Opening a skin 28 ms the first time and 6 the second, a match 44 and 17, Ctrl+K 6, full screen video 6, a menu 7. What is left is one frame at the moment of opening; from then on it runs at the display's rate.
+
+Fixed on the way: settings were written on the drawing thread (34 to 62 ms per switch), the collection was sorted anew whenever anything in the app changed (22 ms), and giving memory back could stop the picture for 55 ms while someone was using the app.
+

@@ -274,15 +274,32 @@ pub fn clear(cx: &mut App) {
     all.into_iter().for_each(|i| cx.drop_image(i, None));
 }
 
+#[derive(Default)]
+struct Touched(Option<Instant>);
+impl Global for Touched {}
+
+/// Someone moves, presses or scrolls something in the window.
+pub fn touched(cx: &mut App) {
+    cx.default_global::<Touched>().0 = Some(Instant::now());
+}
+
 /// A moment after the last upload the graphics driver may give back what it only needed for uploading: tens of megabytes.
+/// That takes it up to 50 ms, in which nothing is drawn. So it waits until nothing moves: no hand on the app, no video.
 pub fn settled(cx: &mut App) {
+    const STILL: std::time::Duration = std::time::Duration::from_millis(1500);
     let job = cx.spawn(async move |cx| {
-        cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+        loop {
+            cx.background_executor().timer(STILL).await;
+            let still = cx.update(|cx| cx.default_global::<Touched>().0.is_none_or(|t| t.elapsed() >= STILL) && sv_media::live_players() == 0);
+            if still {
+                break;
+            }
+        }
+        cx.background_executor().spawn(async { give_back() }).await;
         cx.update(|cx| {
             for old in cx.global_mut::<Pictures>().trim(AT_REST) {
                 cx.drop_image(old, None);
             }
-            give_back();
             gpui_renderer_d3d11::trim_after_next_frame();
             cx.refresh_windows();
         });

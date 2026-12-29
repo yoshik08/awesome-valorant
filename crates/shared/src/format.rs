@@ -73,21 +73,27 @@ pub fn clock(sec: f64) -> String {
 /// `a.localeCompare(b)` for the names SexyVal sorts: ICU's root order. Spaces, then punctuation, symbols, digits and
 /// letters; accents only break ties between equal letters, and case only after that (lower first).
 pub fn locale_compare(a: &str, b: &str) -> Ordering {
-    let keys = |s: &str| -> (Vec<(u8, u32)>, Vec<u32>, Vec<bool>) {
-        let (mut primary, mut accents, mut upper) = (Vec::new(), Vec::new(), Vec::new());
-        for c in s.nfd() {
-            if unicode_normalization::char::is_combining_mark(c) {
-                accents.push(primary.len() as u32 * 0x10000 + c as u32);
-                continue;
-            }
-            for l in c.to_lowercase() {
-                primary.push(primary_weight(l));
-            }
-            upper.push(c.is_uppercase());
+    locale_key(a).cmp(&locale_key(b))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LocaleKey(Vec<(u8, u32)>, Vec<u32>, Vec<bool>);
+
+/// What `locale_compare` compares. Long lists make it once for each name: built anew at every comparison, sorting the
+/// collection took 20 ms.
+pub fn locale_key(s: &str) -> LocaleKey {
+    let (mut primary, mut accents, mut upper) = (Vec::with_capacity(s.len()), Vec::new(), Vec::with_capacity(s.len()));
+    for c in s.nfd() {
+        if unicode_normalization::char::is_combining_mark(c) {
+            accents.push(primary.len() as u32 * 0x10000 + c as u32);
+            continue;
         }
-        (primary, accents, upper)
-    };
-    keys(a).cmp(&keys(b))
+        for l in c.to_lowercase() {
+            primary.push(primary_weight(l));
+        }
+        upper.push(c.is_uppercase());
+    }
+    LocaleKey(primary, accents, upper)
 }
 
 fn primary_weight(c: char) -> (u8, u32) {

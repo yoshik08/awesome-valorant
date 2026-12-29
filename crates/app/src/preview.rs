@@ -77,6 +77,7 @@ pub fn leave(id: &ElementId, cx: &mut App) {
 
 /// The page moved. Whatever is under the pointer once it rests plays then.
 pub fn scrolled(view: EntityId, cx: &mut App) {
+    crate::pictures::touched(cx);
     stop(cx);
     let timer = cx.spawn(async move |cx| {
         cx.background_executor().timer(SETTLE).await;
