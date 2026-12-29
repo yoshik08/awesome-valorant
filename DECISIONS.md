@@ -2,6 +2,15 @@
 
 Newest first. Each one says why, so it isn't argued again next session.
 
+## 2026-12-30
+
+- **Pictures are let go sooner, and come back without a fade.** 12 MB while a screen loads, 5 MB once it has settled; whatever is on screen always stays. GPUI keeps every picture twice (ours and the graphics card's), and a swap of ours for an empty one after the upload would show a wrong picture whenever GPUI drops its own copy.
+- **GPUI's Direct3D part is a copy of our own with one addition: `IDXGIDevice3::Trim`** after uploads. On the owner's NVIDIA card a bare device costs 48 MB, and the driver keeps as much memory for uploads as the textures take until it is told to give it back ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgidevice3-trim)).
+- **Windows' heaps are asked to give back what is free** once a screen has settled (`HeapOptimizeResources`).
+- **Lineup maps are drawn here, not by GPUI**, which draws an SVG at twice its size and keeps it: 15 MB for one map.
+- **Something that is only on its way is no trouble.** SexyVal's connection line turns yellow for a first snapshot or a store being read; here it doesn't.
+- **Checks never go full screen for real**: GPUI would move the off-screen window onto the display.
+
 ## 2026-12-29
 
 - **The repo is public** (owner's words, 2026-12-29). Its whole history, the test data and the job logs that could be read were looked through first: no keys, no cookies, nothing from a real account. A push is now seen by everyone at once, so real screenshots, names and Riot's answers stay out, as before. No licence was chosen: others may read the code, not reuse it.

@@ -55,7 +55,8 @@ pub struct Past {
     shell: WeakEntity<Shell>,
     /// What the lists were made from; made again when it changes.
     made: Option<(Arc<Catalog>, Arc<Vec<ShopDay>>)>,
-    extras: HashMap<String, CatalogExtra>,
+    /// Which list an extra is in, and where.
+    extras: HashMap<String, (u8, u32)>,
     days: Arc<Vec<ShopDay>>,
     account: Option<String>,
     date: String,
@@ -67,6 +68,10 @@ pub struct Past {
     /// What is on screen of the page this is in, from its top.
     pub seen: (f32, f32),
     _subs: Vec<Subscription>,
+}
+
+fn lists(c: &Catalog) -> [&[CatalogExtra]; 4] {
+    [&c.buddies, &c.sprays, &c.cards, &c.titles]
 }
 
 impl Past {
@@ -97,7 +102,7 @@ impl Past {
             return;
         }
         let c = &m.catalog;
-        self.extras = [&c.buddies, &c.sprays, &c.cards, &c.titles].into_iter().flatten().flat_map(|x| x.own_ids.iter().map(move |id| (id.clone(), x.clone()))).collect();
+        self.extras = lists(c).iter().zip(0u8..).flat_map(|(l, n)| l.iter().zip(0u32..).flat_map(move |(x, i)| x.own_ids.iter().map(move |id| (id.clone(), (n, i))))).collect();
         self.days = Arc::new(resolve(m.days.iter().cloned(), &c.skins, &m.skin_at));
         self.made = Some((c.clone(), m.days.clone()));
     }
@@ -173,7 +178,7 @@ impl Past {
         let mut cells = Vec::new();
         for i in &b.items {
             let skin = (i.kind == "skin").then(|| i.skin_id.as_ref().and_then(|s| at.get(s)).or_else(|| at.get(&i.item_id)).map(|n| &c.skins[*n])).flatten();
-            let extra = self.extras.get(&i.item_id).filter(|_| skin.is_none());
+            let extra = self.extras.get(&i.item_id).filter(|_| skin.is_none()).and_then(|(l, n)| lists(&c)[usize::from(*l)].get(*n as usize));
             let id = ElementId::Name(format!("past-{}-{}", b.id, i.item_id).into());
             let label = skin.map(|s| s.name.clone()).or_else(|| extra.map(|e| e.name.clone())).unwrap_or(title_case(&i.kind));
             let price = i.discounted_price.or(i.base_price);

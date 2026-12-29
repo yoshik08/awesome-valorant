@@ -143,9 +143,17 @@ impl Hub {
         }
     }
 
-    pub fn hide(&mut self) {
-        self.poll = Task::ready(());
+    pub fn hide(&mut self, cx: &mut Context<Self>) {
         self.acts_open = None;
+        if self.browse.is_none() {
+            self.poll = Task::ready(());
+            return;
+        }
+        // The lists of agents, maps and weapons are 5 MB in memory, and back from disk in a blink.
+        self.poll = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(20)).await;
+            _ = this.update(cx, |s, _| s.browse = None);
+        });
     }
 
     pub fn pick(&mut self, tab: usize, cx: &mut Context<Self>) {

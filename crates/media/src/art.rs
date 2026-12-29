@@ -12,6 +12,8 @@ pub enum ArtError {
     Decode(#[from] image::ImageError),
     #[error("couldn’t scale the picture")]
     Scale,
+    #[error("not a drawing: {0}")]
+    Drawing(#[from] resvg::usvg::Error),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,6 +42,9 @@ pub struct Placed {
 
 /// Decodes `bytes` for a box of `width` x `height` device pixels.
 pub fn art(bytes: &[u8], width: u32, height: u32, fit: Fit, shadow: Option<Shadow>) -> Result<Placed, ArtError> {
+    if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<') {
+        return drawing(bytes, width.max(1), height.max(1));
+    }
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(image::ImageError::IoError)?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -71,6 +76,19 @@ pub fn art(bytes: &[u8], width: u32, height: u32, fit: Fit, shadow: Option<Shado
         None => Placed { bitmap: picture, x, y },
         Some(s) => with_shadow(&picture, x, y, s),
     })
+}
+
+/// An SVG, whole inside the box. (GPUI would draw it at twice its size and keep that: 15 MB for a lineup map.)
+fn drawing(bytes: &[u8], width: u32, height: u32) -> Result<Placed, ArtError> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default())?;
+    let r = (width as f32 / tree.size().width()).min(height as f32 / tree.size().height());
+    let side = |n: f32| ((n * r).round() as u32).max(1);
+    let (w, h) = (side(tree.size().width()), side(tree.size().height()));
+    let mut canvas = tiny_skia::Pixmap::new(w, h).ok_or(ArtError::Scale)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(r, r), &mut canvas.as_mut());
+    let bgra = canvas.pixels().iter().map(|p| p.demultiply()).flat_map(|p| [p.blue(), p.green(), p.red(), p.alpha()]).collect();
+    Ok(Placed { bitmap: Bitmap { width: w, height: h, bgra }, x: (width as i32 - w as i32) / 2, y: (height as i32 - h as i32) / 2 })
 }
 
 fn with_shadow(p: &Bitmap, x: i32, y: i32, s: Shadow) -> Placed {
@@ -228,5 +246,13 @@ mod tests {
         let at = |x: usize, y: usize| b.bgra[(y * 200 + x) * 4 + 2];
         assert!(at(100, 64) > 70 && at(0, 0) == 11 && at(199, 0) == 11);
         assert!(b.bgra.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+    }
+
+    #[test]
+    fn a_drawing_comes_at_the_size_of_the_box() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500"><rect width="1000" height="500" fill="#ff8000"/></svg>"##;
+        let p = art(svg, 100, 100, Fit::Contain, None).unwrap();
+        assert_eq!((p.bitmap.width, p.bitmap.height, p.x, p.y, &p.bitmap.bgra[..4]), (100, 50, 0, 25, &[0, 128, 255, 255][..]));
+        assert!(art(b"<svg", 10, 10, Fit::Contain, None).is_err());
     }
 }

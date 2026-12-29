@@ -4,7 +4,7 @@ use crate::backend::{Level, Model};
 use crate::load::{self, Load};
 use crate::modal::Frame;
 use crate::motion::Scroller;
-use crate::pictures::{Look, Pictures};
+use crate::pictures::Look;
 use crate::player::{PlayerEvent, VideoPlayer};
 use crate::shell::Shell;
 use crate::theme::white;
@@ -15,7 +15,6 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::Instant;
 use sv_core::lineups::{Library, Lineup, Tip, is_link};
 use sv_shared::format::locale_compare;
@@ -50,7 +49,6 @@ pub struct Lineups {
     ability: Option<String>,
     library: Load<Library>,
     /// The map from above: Blitz draws them as SVG.
-    layout: Option<(String, Arc<Image>)>,
     /// "agent/map/tip"
     stars: HashSet<String>,
     only_stars: bool,
@@ -131,7 +129,6 @@ impl Lineups {
             side: 0,
             ability: None,
             library: Load::default(),
-            layout: None,
             stars,
             only_stars: false,
             over: None,
@@ -204,7 +201,6 @@ impl Lineups {
             |s, r, cx| {
                 match r {
                     Ok(v) => {
-                        s.read_layout(v.layout.clone(), cx);
                         s.library.v = Some(v);
                     }
                     Err(e) => (s.library.busy, s.library.err) = (false, e),
@@ -214,27 +210,6 @@ impl Lineups {
         );
         (self.library.busy, self.library.err, self.library.job) = (true, None, job);
         cx.notify();
-    }
-
-    fn read_layout(&mut self, url: Option<String>, cx: &mut Context<Self>) {
-        let Some(url) = url.filter(|u| self.layout.as_ref().is_none_or(|l| l.0 != *u)) else { return };
-        let bytes = cx.global::<Pictures>().bytes(&url);
-        cx.spawn(async move |this, cx| {
-            let Some(b) = bytes.await else { return };
-            let kind = if url.ends_with(".svg") {
-                ImageFormat::Svg
-            } else if url.ends_with(".png") {
-                ImageFormat::Png
-            } else {
-                ImageFormat::Jpeg
-            };
-            let picture = Arc::new(Image::from_bytes(kind, b.to_vec()));
-            _ = this.update(cx, |s, cx| {
-                s.layout = Some((url, picture));
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn star(&mut self, key: String, cx: &mut Context<Self>) {
@@ -578,7 +553,7 @@ impl Lineups {
         }
         let map_size = if v.layout.is_some() { (width * 0.32).clamp(260.0, 400.0).floor() } else { 0.0 };
         let left = v.layout.as_ref().map(|u| {
-            let picture = self.layout.as_ref().filter(|l| l.0 == *u).map(|l| img(l.1.clone()).size_full().object_fit(ObjectFit::Contain));
+            let picture = art(std::slice::from_ref(u), map_size, map_size, Look::Contain, 0.0, 1.0, 0.0, window, cx);
             let dots: Vec<_> = shown
                 .iter()
                 .enumerate()

@@ -470,7 +470,7 @@ impl Shell {
         }
         // These look again every few seconds, only while they are open.
         self.party.update(cx, |p, _| p.hide());
-        self.hub.update(cx, |h, _| h.hide());
+        self.hub.update(cx, |h, cx| h.hide(cx));
         self.lineups.update(cx, |h, _| h.hide());
         self.replays.update(cx, |h, _| h.hide());
         if v != View::Settings {

@@ -10,18 +10,37 @@ use gpui_kit::*;
 use std::time::{Duration, Instant};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
-/// Where the private memory is: Windows' heaps, and other blocks by size.
+/// Where the private memory is: Windows' heaps by the size of what is in them, and everything else by block.
 fn map() -> String {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashSet};
     use windows::Win32::System::Memory::*;
+    const REGION: u16 = 1;
+    const BUSY: u16 = 4;
+    let mb = |n: usize| n as f64 / 1048576.0;
     let mut heaps = [windows::Win32::Foundation::HANDLE::default(); 64];
     let n = unsafe { GetProcessHeaps(&mut heaps) } as usize;
-    let mut text = String::new();
+    let (mut classes, mut inside) = (BTreeMap::<u32, (usize, usize)>::new(), HashSet::<usize>::new());
+    let base_of = |p: usize| {
+        let mut b = MEMORY_BASIC_INFORMATION::default();
+        unsafe { VirtualQuery(Some(p as *const _), &mut b, size_of_val(&b)) };
+        b.AllocationBase as usize
+    };
     for h in &heaps[..n.min(64)] {
-        let mut s = HEAP_SUMMARY { cb: size_of::<HEAP_SUMMARY>() as u32, ..Default::default() };
-        if unsafe { HeapSummary(*h, 0, &mut s) }.as_bool() && s.cbCommitted > 1 << 20 {
-            text += &format!("heap {:.1} used of {:.1}; ", s.cbAllocated as f64 / 1048576.0, s.cbCommitted as f64 / 1048576.0);
+        inside.insert(base_of(h.0 as usize));
+        let mut e = PROCESS_HEAP_ENTRY::default();
+        if unsafe { HeapLock(*h) }.is_err() {
+            continue;
         }
+        while unsafe { HeapWalk(*h, &mut e) }.is_ok() {
+            if e.wFlags & REGION != 0 || e.wFlags & BUSY != 0 && e.cbData > 500_000 {
+                inside.insert(base_of(e.lpData as usize));
+            }
+            if e.wFlags & BUSY != 0 {
+                let c = classes.entry((e.cbData.max(1)).ilog2()).or_default();
+                *c = (c.0 + 1, c.1 + e.cbData as usize);
+            }
+        }
+        _ = unsafe { HeapUnlock(*h) };
     }
     let mut blocks: BTreeMap<usize, usize> = BTreeMap::new();
     let (mut at, mut b) = (0usize, MEMORY_BASIC_INFORMATION::default());
@@ -31,10 +50,13 @@ fn map() -> String {
         }
         at = b.BaseAddress as usize + b.RegionSize;
     }
-    let mut sizes: Vec<usize> = blocks.into_values().collect();
-    sizes.sort_unstable_by(|a, b| b.cmp(a));
-    let big: Vec<String> = sizes.iter().take(24).map(|s| format!("{:.1}", *s as f64 / 1048576.0)).collect();
-    text + &format!("{} blocks, {:.1} MB, largest {}", sizes.len(), sizes.iter().sum::<usize>() as f64 / 1048576.0, big.join(" "))
+    let of_heaps: usize = blocks.iter().filter(|x| inside.contains(x.0)).map(|x| x.1).sum();
+    let mut rest: Vec<usize> = blocks.into_iter().filter(|x| !inside.contains(&x.0)).map(|x| x.1).collect();
+    rest.sort_unstable_by(|a, b| b.cmp(a));
+    let used: usize = classes.values().map(|c| c.1).sum();
+    let by_size: Vec<String> = classes.iter().filter(|c| c.1.1 > 700_000).map(|(k, c)| format!("{}B×{} {:.1}", 1u64 << k, c.0, mb(c.1))).collect();
+    let big: Vec<String> = rest.iter().take(12).map(|s| format!("{:.1}", mb(*s))).collect();
+    format!("heaps {:.1} used of {:.1} [{}]; other {:.1} in {} blocks: {}", mb(used), mb(of_heaps), by_size.join(", "), mb(rest.iter().sum()), rest.len(), big.join(" "))
 }
 
 /// CPU seconds of every thread of this process, by name.
@@ -371,6 +393,7 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         }
         "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),
+        "heap" => say(format!("heap {arg}{}", crate::heap::report())),
         "release-video" => sv_media::release_device(),
         "close" => shell.update(cx, |s, cx| s.close_skin(cx)),
         "video" => {

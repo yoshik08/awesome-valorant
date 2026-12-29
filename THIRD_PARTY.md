@@ -13,6 +13,12 @@ Every version is pinned by `Cargo.lock`. Made from `cargo tree`; refresh it when
 
 Skin pictures and clips are Riot's, loaded from valorant-api.com and Riot's own server while the app runs. None are bundled.
 
+## Changed copies
+
+| What | From | Licence | Changed |
+| --- | --- | --- | --- |
+| `vendor/gpui_renderer_d3d11` | GPUI 0.3.0 (Zed Industries), crates.io | Apache-2.0, `LICENSE-APACHE` in it | `trim_after_next_frame` and its call in `draw`; nothing else |
+
 ## Read, not copied
 
 `C:\vibecoded\rust-refs` holds projects read for ideas. **gravecord is GPL-3.0: nothing from it is copied or translated.** The two GPUI Kit skills in `.claude/skills` come from the GPUI Kit repository (Apache-2.0) and are not part of the app.

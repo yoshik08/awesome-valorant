@@ -2,7 +2,7 @@
 //! in bytes. The least recently drawn go first, from the GPU's atlas too.
 
 use futures::channel::oneshot;
-use gpui_kit::{App, Bounds, Corners, Global, IntoElement, Pixels, RenderImage, Styled, Window, canvas, point, px, size};
+use gpui_kit::{App, Bounds, Corners, Global, IntoElement, Pixels, RenderImage, Styled, Task, Window, canvas, point, px, size};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,8 +13,11 @@ use sv_core::images::{ImageStore, NoPicture};
 use sv_media::{Bitmap, Fit, Light, Placed, Shadow};
 use tokio::sync::Semaphore;
 
-/// Pixels kept for pictures, whether on screen or not. A full Collection screen at 1920x1080 needs about 8 MB.
-const BUDGET: usize = 28 * 1024 * 1024;
+/// Pixels kept for pictures, whether on screen or not; the graphics card holds as much again. A full Collection screen at
+/// 1920x1080 needs about 8 MB. What was let go comes back from disk faster than a screen change can be seen.
+const BUDGET: usize = 12 * 1024 * 1024;
+/// The same once nothing new has arrived for a moment.
+const AT_REST: usize = 5 * 1024 * 1024;
 /// Decodes at a time: art arrives in bursts, and each full render takes a few MB while it is being scaled.
 const AT_ONCE: usize = 4;
 /// Not drawn for this many frames: scrolled past before it was loaded.
@@ -69,9 +72,18 @@ pub struct Pictures {
     /// When the screen last drew itself.
     screen: u64,
     shared_clock: Arc<AtomicU64>,
+    /// Shown before in this run: they come back without fading in.
+    known: std::collections::HashSet<u64>,
+    /// Waits until no more pictures arrive.
+    settle: Task<()>,
 }
 
 impl Global for Pictures {}
+
+fn mark(key: &Key) -> u64 {
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(key)
+}
 
 /// What the caller should draw.
 pub enum Picture {
@@ -163,7 +175,18 @@ impl Frame {
 
 impl Pictures {
     pub fn new(store: Arc<ImageStore>, rt: tokio::runtime::Handle) -> Self {
-        Self { store, rt, gate: Arc::new(Semaphore::new(AT_ONCE)), entries: HashMap::new(), bytes: 0, clock: Rc::default(), screen: 0, shared_clock: Arc::default() }
+        Self {
+            store,
+            rt,
+            gate: Arc::new(Semaphore::new(AT_ONCE)),
+            entries: HashMap::new(),
+            bytes: 0,
+            clock: Rc::default(),
+            screen: 0,
+            shared_clock: Arc::default(),
+            known: Default::default(),
+            settle: Task::ready(()),
+        }
     }
 
     /// A picture's file, loaded beside the screen.
@@ -203,9 +226,9 @@ impl Pictures {
 
     /// Lets go of what hasn't been drawn for longest until the rest fits. Nothing on screen is ever dropped: a
     /// screen that is reused from the last frame doesn't stamp its pictures, so its own last frame counts as well.
-    fn trim(&mut self) -> Vec<Arc<RenderImage>> {
+    fn trim(&mut self, most: usize) -> Vec<Arc<RenderImage>> {
         let mut out = Vec::new();
-        if self.bytes <= BUDGET {
+        if self.bytes <= most {
             return out;
         }
         let now = self.clock.get();
@@ -218,7 +241,7 @@ impl Pictures {
             .collect();
         old.sort_unstable_by_key(|(d, _)| *d);
         for (_, k) in old {
-            if self.bytes <= BUDGET * 3 / 4 {
+            if self.bytes <= most * 3 / 4 {
                 break;
             }
             if let Some(Entry { slot: Slot::Ready(r), .. }) = self.entries.remove(&k) {
@@ -249,6 +272,30 @@ pub fn clear(cx: &mut App) {
     p.bytes = 0;
     let all: Vec<_> = p.entries.drain().filter_map(|(_, e)| if let Slot::Ready(r) = e.slot { Some(r.image) } else { None }).collect();
     all.into_iter().for_each(|i| cx.drop_image(i, None));
+}
+
+/// A moment after the last upload the graphics driver may give back what it only needed for uploading: tens of megabytes.
+pub fn settled(cx: &mut App) {
+    let job = cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+        cx.update(|cx| {
+            for old in cx.global_mut::<Pictures>().trim(AT_REST) {
+                cx.drop_image(old, None);
+            }
+            give_back();
+            gpui_renderer_d3d11::trim_after_next_frame();
+            cx.refresh_windows();
+        });
+    });
+    cx.global_mut::<Pictures>().settle = job;
+}
+
+/// Windows' heaps keep what was freed for next time; loading a screen leaves megabytes of that behind.
+fn give_back() {
+    use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+    // HEAP_OPTIMIZE_RESOURCES_INFORMATION: version 1, no flags. Without a heap named it is every heap of this process.
+    let v = [1u32, 0];
+    _ = unsafe { HeapSetInformation(None, HeapOptimizeResources, Some((&raw const v).cast()), size_of_val(&v)) };
 }
 
 fn device(v: Pixels, window: &Window) -> u32 {
@@ -301,7 +348,10 @@ pub fn picture(url: &str, width: Pixels, height: Pixels, look: Look, window: &mu
         cx.update(|cx| {
             let p = cx.global_mut::<Pictures>();
             match got {
-                Some(Ok(placed)) => p.insert(key, placed, false),
+                Some(Ok(placed)) => {
+                    let known = !p.known.insert(mark(&key));
+                    p.insert(key, placed, known);
+                }
                 None => _ = p.entries.remove(&key),
                 Some(Err(e)) => {
                     let again_after = (e == NoPicture::Unavailable).then(|| Instant::now() + std::time::Duration::from_secs(20));
@@ -310,9 +360,10 @@ pub fn picture(url: &str, width: Pixels, height: Pixels, look: Look, window: &mu
                     }
                 }
             }
-            for old in cx.global_mut::<Pictures>().trim() {
+            for old in cx.global_mut::<Pictures>().trim(BUDGET) {
                 cx.drop_image(old, None);
             }
+            settled(cx);
             cx.notify(view);
         });
     })

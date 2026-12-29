@@ -59,7 +59,10 @@ where
             Ok(Err(e)) => Some(e),
             Err(_) => Some("Something went wrong. Try again.".into()),
         };
-        _ = this.update(cx, |s, cx| got(s, Err(end), cx));
+        _ = this.update(cx, |s, cx| {
+            got(s, Err(end), cx);
+            crate::pictures::settled(cx);
+        });
     })
 }
 

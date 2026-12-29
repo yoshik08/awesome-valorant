@@ -140,6 +140,7 @@ impl VideoPlayer {
                 f.drop_from(cx);
             }
             crate::shell::video_closed(cx);
+            crate::pictures::settled(cx);
         })
         .detach();
         // Data saver: a video starts only when you press play.
