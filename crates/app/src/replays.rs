@@ -455,7 +455,7 @@ impl Replays {
         let me = cx.entity();
         let folder = self.model.read(cx).backend.replays.demos.clone();
         let found = self.list.v.as_ref().is_some_and(|l| l.folder_found);
-        let mut body = div().flex().flex_col().gap(px(20.0)).child(page_head("Replays", window).mb(px(4.0))).child(
+        let mut body = div().flex().flex_col().gap(px(20.0)).child(page_head("Replays", window).mb(px(4.0)).child(icon("film-strip-regular", 22.0, FAINT))).child(
             div()
                 .flex()
                 .items_start()
@@ -467,9 +467,9 @@ impl Replays {
                 .t_sm()
                 .text_color(MUTED)
                 .child(icon("info-regular", 18.0, MUTED))
-                .child(div().flex_1().min_w_0().child("Valorant’s own replay files (.vrf) only play inside the game: Riot scrambles the player data in them. Any match can be drawn again on the minimap from Riot’s match data (where every player stood at each kill, plant and defuse), and when its file is on this PC, every ult and spike explosion is added from it to the millisecond."))
+                .child(div().flex_1().min_w_0().child("Valorant’s own replay files (.vrf) only play inside the game: Riot scrambles the player data in them. Awesome Valorant redraws any match on the minimap from Riot’s match data (where every player stood at each kill, plant and defuse) and, when the file is on this PC, adds every ult and spike explosion from it to the millisecond."))
                 .child(btn("replay-folder", "Replays folder").small().icon("folder-open-regular", 14.0).tone(Tone::Ghost).disabled(!found).on_click(move |_, cx| cx.reveal_path(&folder)))
-                .child(btn("replay-refresh", if self.list.busy { "Reading…" } else { "Refresh" }).small().tone(Tone::Ghost).disabled(self.list.busy).on_click(move |_, cx| me.update(cx, |s, cx| s.read(cx)))),
+                .child(btn("replay-refresh", "").icon("arrow-clockwise-bold", 14.0).tip("Refresh").small().tone(Tone::Ghost).disabled(self.list.busy).on_click(move |_, cx| me.update(cx, |s, cx| s.read(cx)))),
         );
         let Some(l) = self.list.v.clone() else { return body.child(div().h(px(256.0)).child(skeleton("replays", 20.0))) };
         if let Some(e) = &l.trouble {

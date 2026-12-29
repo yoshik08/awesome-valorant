@@ -11,8 +11,6 @@ use gpui_kit::*;
 use std::time::Duration;
 use sv_core::diary;
 
-const MONO: &str = "Consolas";
-
 pub struct Diagnostics {
     model: Entity<Model>,
     name: Option<&'static str>,
@@ -55,7 +53,7 @@ impl Diagnostics {
     fn read(&mut self) {
         self.lines = diary::tail(120).into_iter().map(Into::into).collect();
         let all = diary::answers();
-        let now = all.iter().find(|a| Some(a.0) == self.name).or_else(|| all.iter().find(|a| a.0 == "pregameMatch")).or(all.first()).copied();
+        let now = all.iter().find(|a| Some(a.0) == self.name).or(all.first()).copied();
         if let Some((name, at)) = now
             && (self.name != Some(name) || self.at != at)
         {
@@ -91,18 +89,18 @@ impl Render for Diagnostics {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = self.model.read(cx).backend.time.wall_ms();
         let unknown = diary::unknown();
-        let fields = panel().px(px(24.0)).py(px(16.0)).child(div().t_head(16.0).text_color(INK).child("Fields nobody reads yet")).child(
+        let fields = panel().px(px(24.0)).py(px(16.0)).child(div().t_head(16.0).text_color(INK).child("Fields we do not parse yet")).child(
             div()
                 .mt(px(12.0))
                 .flex()
                 .flex_wrap()
                 .gap(px(6.0))
                 .children(unknown.iter().map(|f| div().rounded_full().bg(alpha(WARN, 0.12)).px(px(10.0)).py(px(4.0)).t_2xs().text_color(WARN).child(f.clone())))
-                .when(unknown.is_empty(), |d| d.child(div().t_sm().text_color(MUTED).child("None seen yet. A new one shows once you are in agent select or in a match."))),
+                .when(unknown.is_empty(), |d| d.child(div().t_sm().text_color(MUTED).child("None seen yet. Enter agent select to capture the pregame JSON."))),
         );
         let me = cx.entity();
         let names = diary::answers();
-        let list = div().id("answers").w(px(210.0)).flex_none().h(px(480.0)).overflow_y_scroll().rounded(px(20.0)).bg(SURFACE).border_1().border_color(white(0.07)).p(px(8.0)).map(|d| {
+        let list = div().px(px(8.0)).py(px(6.0)).map(|d| {
             if names.is_empty() {
                 return d.child(div().px(px(12.0)).py(px(12.0)).t_sm().text_color(MUTED).child("Riot hasn’t answered anything yet."));
             }
@@ -123,7 +121,7 @@ impl Render for Diagnostics {
         });
         let copy = me.clone();
         let head = match self.name {
-            Some(n) => format!("{n} · {} · tokens taken out", ago(self.at, now)),
+            Some(n) => format!("{n} · {} · tokens redacted", ago(self.at, now)),
             None => "—".into(),
         };
         let text = self.text.clone();
@@ -162,6 +160,12 @@ impl Render for Diagnostics {
                 // The newest first: nobody has to scroll for it.
                 .children(self.lines.iter().rev().map(|l| div().child(l.clone()))),
         );
-        div().flex().flex_col().gap(px(24.0)).child(fields).child(div().flex().gap(px(24.0)).child(list).child(answer)).child(log)
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(24.0))
+            .child(fields)
+            .child(div().flex().gap(px(24.0)).child(panel().w(px(210.0)).flex_none().h(px(480.0)).overflow_hidden().child(crate::rail::rolling("answers", list))).child(answer))
+            .child(log)
     }
 }

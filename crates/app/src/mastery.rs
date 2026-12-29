@@ -236,7 +236,7 @@ impl MasteryScreen {
         let on = *hovered.read(cx);
         let [t] = glide(ElementId::Name(format!("grow-{id}").into()), [f32::from(u8::from(on))], 320, window, cx);
         let none = a.state != State::Progress;
-        let light = glow(w, h, SURFACE, if none { rgb(0x2c2c30) } else { light_of(&a.agent) }, false, 16.0, window, cx);
+        let light = glow(w, h, SURFACE, if none { rgb(0x2c2c30) } else { light_of(&a.agent) }, false, 28.0, window, cx);
         let size = (w * 0.92).floor();
         let head =
             a.agent.icon.as_ref().and_then(|u| {
@@ -255,7 +255,7 @@ impl MasteryScreen {
             .h(px(h))
             .flex_none()
             .overflow_hidden()
-            .rounded(px(16.0))
+            .rounded(px(28.0))
             .child(light)
             .child(div().absolute().left(px(((w - size) / 2.0).floor())).top(px((h * 0.06).floor())).size(px(size)).when(none, |d| d.opacity(0.4)).children(head))
             .child(div().absolute().left_0().right_0().bottom_0().h(px((h / 2.0).floor())).bg(linear_gradient(0.0, linear_color_stop(BLACK, 0.0), linear_color_stop(alpha(BLACK, 0.0), 1.0))))
@@ -282,7 +282,7 @@ impl MasteryScreen {
                     )
                     .child(div().mt(px(8.0)).child(progress_line(a, 4.0))),
             )
-            .child(div().absolute().size_full().rounded(px(16.0)).border_1().border_color(white(0.06 + 0.1 * t)))
+            .child(div().absolute().size_full().rounded(px(28.0)).border_1().border_color(white(0.06 + 0.1 * t)))
             .on_hover(move |now, _, cx| {
                 hovered.update(cx, |h, cx| {
                     *h = *now;
@@ -882,7 +882,7 @@ impl Render for MasteryScreen {
                 (_, None) => "No answer yet".into(),
                 (_, Some(t)) if self.view.err.is_some() => format!("Riot can’t be reached · saved {}", ago(t, now)),
                 (_, Some(t)) if !v.live => format!("Saved copy · {}", ago(t, now)),
-                (_, Some(t)) => format!("Updated {}", ago(t, now)),
+                (_, Some(t)) => format!("Synced {}", ago(t, now)),
             };
             let (pick, again) = (me.clone(), me.clone());
             head = head.child(
@@ -985,18 +985,18 @@ impl Render for MasteryScreen {
                         .children(v.act.as_ref().map(|a| div().text_color(alpha(INK, 0.9)).child(a.0.clone())))
                         .children(v.act.as_ref().map(|a| div().child(format!("Ends {}", when::day(a.1)))))
                         .child(format!("{played} of {} agents played", list.len()))
-                        .when(!v.queues.is_empty(), |d| d.child(format!("Earns points in {}", queues(&v.queues)))),
+                        .when(!v.queues.is_empty(), |d| d.child(format!("Earns MP in {}", queues(&v.queues)))),
                 );
             }
-            let columns = ((width + 12.0) / 170.0).floor().max(1.0);
-            let w = ((width - 12.0 * (columns - 1.0)) / columns).floor();
+            let columns = ((width + 10.0) / 168.0).floor().max(1.0);
+            let w = ((width - 10.0 * (columns - 1.0)) / columns).floor();
             let mut cards = Vec::new();
             for a in &list {
                 cards.push(self.card(a, w, window, cx));
             }
             let none = cards.is_empty();
             body = body
-                .child(div().flex().flex_wrap().gap(px(12.0)).children(cards))
+                .child(div().flex().flex_wrap().gap(px(10.0)).children(cards))
                 .when(none, |d| d.child(note("", "The list of agents isn’t loaded yet (valorant-api.com).")))
                 .child(div().flex().flex_wrap().gap(px(4.0)).t_xs().text_color(FAINT).child("Levels and Mastery Points come from Riot’s own service. Riot doesn’t document it, so what the fields mean follows community research, and every answer is checked. How points are earned:").child(link("guide", "Riot’s guide", GUIDE_URL)));
         }

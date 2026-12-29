@@ -39,14 +39,17 @@ pub struct Btn {
     id: ElementId,
     label: SharedString,
     icon: Option<(&'static str, f32)>,
+    /// The icon behind the words instead of before them.
+    after: bool,
     tone: Tone,
     small: bool,
     disabled: bool,
+    tip: Option<SharedString>,
     on_click: Option<Click>,
 }
 
 pub fn btn(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Btn {
-    Btn { id: id.into(), label: label.into(), icon: None, tone: Tone::Default, small: false, disabled: false, on_click: None }
+    Btn { id: id.into(), label: label.into(), icon: None, after: false, tone: Tone::Default, small: false, disabled: false, tip: None, on_click: None }
 }
 
 impl Btn {
@@ -56,8 +59,15 @@ impl Btn {
     pub fn icon(self, name: &'static str, size: f32) -> Self {
         Self { icon: Some((name, size)), ..self }
     }
+    pub fn icon_after(self, name: &'static str, size: f32) -> Self {
+        Self { icon: Some((name, size)), after: true, ..self }
+    }
     pub fn small(self) -> Self {
         Self { small: true, ..self }
+    }
+    /// Shown when the pointer rests on it, also while it can't be pressed.
+    pub fn tip(self, tip: impl Into<SharedString>) -> Self {
+        Self { tip: Some(tip.into()), ..self }
     }
     pub fn disabled(self, disabled: bool) -> Self {
         Self { disabled, ..self }
@@ -77,6 +87,7 @@ impl RenderOnce for Btn {
         };
         let focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let ghost = self.tone == Tone::Ghost;
+        let glyph = self.icon.map(|(name, size)| move || icon(name, size, fg));
         div()
             .id(self.id)
             .track_focus(&focus)
@@ -96,8 +107,10 @@ impl RenderOnce for Btn {
             .border_2()
             .border_color(CLEAR)
             .focus_visible(|s| s.border_color(white(0.9)))
-            .when_some(self.icon, |d, (name, size)| d.child(icon(name, size, fg)))
-            .child(self.label)
+            .children(glyph.filter(|_| !self.after).map(|g| g()))
+            .when(!self.label.is_empty(), |d| d.child(self.label))
+            .children(glyph.filter(|_| self.after).map(|g| g()))
+            .when_some(self.tip, |d, t| d.tooltip(tooltip(t)))
             .map(|d| match self.on_click.filter(|_| !self.disabled) {
                 Some(f) => d.hover(move |s| if ghost { s.bg(over).text_color(INK) } else { s.bg(over) }).active(|s| s.opacity(0.8)).on_click(move |_, w, cx| f(w, cx)),
                 None => d.opacity(0.4),
@@ -208,6 +221,11 @@ impl RenderOnce for Segmented {
 /// The small yellow mark on things that aren't finished.
 pub fn beta_mark() -> Div {
     div().flex_none().rounded_full().bg(alpha(WARN, 0.16)).px(px(6.0)).py(px(1.0)).body(10.0, 14.0).semibold().text_color(WARN).child("Beta")
+}
+
+/// Built from the unofficial docs and never run against the live game.
+pub fn unverified(why: &'static str) -> Stateful<Div> {
+    div().id("unverified").flex_none().rounded_full().bg(alpha(WARN, 0.12)).px(px(10.0)).py(px(4.0)).t_2xs().semibold().text_color(WARN).child("Unverified").tooltip(tooltip(why))
 }
 
 /// The iOS-style switch with its label.
@@ -341,16 +359,14 @@ pub fn menu(width: f32, max_height: f32, opened: Instant, window: &Window, cx: &
                         .id("menu")
                         .occlude()
                         .w(px(width))
-                        .max_h(px(max_height))
-                        .overflow_y_scroll()
+                        .overflow_hidden()
                         .rounded(px(28.0))
                         .bg(MENU)
                         .border_1()
                         .border_color(white(0.1))
                         .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.9)), offset: point(px(0.0), px(24.0)), blur_radius: px(60.0), spread_radius: px(-12.0), inset: false }])
-                        .p(px(6.0))
                         .on_mouse_down_out(move |_, w, cx| dismiss(w, cx))
-                        .child(body),
+                        .child(crate::rail::rolling("menu-list", div().p(px(6.0)).child(body)).max_height(px(max_height - 2.0))),
                 ),
             ),
         )
@@ -394,19 +410,9 @@ pub fn menu_button(id: &'static str, label: impl Into<SharedString>, open: bool,
         .medium()
         .text_color(INK)
         .hover(|s| s.bg(white(0.12)))
-        .child(div().whitespace_nowrap().child(label.into()))
+        .child(div().flex_1().whitespace_nowrap().child(label.into()))
         .child(icon("caret-down-bold", 13.0, MUTED).with_transformation(Transformation::rotate(radians(if open { std::f32::consts::PI } else { 0.0 }))))
         .on_click(move |_, w, cx| on(w, cx))
-}
-
-/// The thin scrollbar of `styles.css`, for an area that scrolls through `motion::Scroller`.
-pub fn scrollbar(top: f32, limit: f32, height: f32) -> Option<Div> {
-    if limit <= 1.0 || height <= 1.0 {
-        return None;
-    }
-    let bar = (height * height / (height + limit)).max(24.0);
-    let y = (height - bar) * (top / limit).clamp(0.0, 1.0);
-    Some(div().absolute().right(px(3.0)).top(px(y + 2.0)).w(px(6.0)).h(px(bar - 4.0)).rounded_full().bg(white(0.14)))
 }
 
 /// A button with the choices hanging under it. `open`: since when they show.
@@ -421,9 +427,13 @@ pub struct Select {
 
 impl Select {
     pub fn show(self, toggle: impl Fn(&mut Window, &mut App) + 'static, close: impl Fn(&mut Window, &mut App) + 'static, window: &Window, cx: &App) -> Div {
+        self.show_as(0.0, 36.0, toggle, close, window, cx)
+    }
+    /// With a button at least `wide` and this high.
+    pub fn show_as(self, wide: f32, height: f32, toggle: impl Fn(&mut Window, &mut App) + 'static, close: impl Fn(&mut Window, &mut App) + 'static, window: &Window, cx: &App) -> Div {
         let open = self.open.is_some();
         // The click that closes it must not reach the list's own "clicked elsewhere".
-        let button = menu_button(self.id, self.label, open, toggle).when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()));
+        let button = menu_button(self.id, self.label, open, toggle).min_w(px(wide)).h(px(height)).when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()));
         let list = self.open.map(|at| {
             let rows = self.options.into_iter().enumerate().map(|(i, (label, hint, on, pick))| menu_row((self.id, i), label, hint, on, move |w, cx| pick(w, cx)));
             menu(self.width, 330.0, at, window, cx, close, div().children(rows))
@@ -454,7 +464,7 @@ pub fn rank_badge(rank: Option<&sv_shared::live::Rank>, window: &mut Window, cx:
             .items_center()
             .gap(px(6.0))
             .child(rank_icon(r.icon.as_ref(), 24.0, window, cx))
-            .child(div().truncate().t_sm().medium().text_color(alpha(INK, 0.9)).child(title_case(&r.name))),
+            .child(div().truncate().t_sm().medium().text_color(alpha(INK, 0.9)).child(r.name.clone())),
     }
 }
 
@@ -464,23 +474,34 @@ pub fn title_case(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().chain(c.flat_map(char::to_lowercase)).collect()).unwrap_or_default()
 }
 
+/// The same with a larger number, for the facts at the top of a settings tab.
+pub fn big_stat(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
+    div().min_w_0().flex_1().child(div().t_2xs().text_color(FAINT).child(label.into())).child(div().t_num(20.0).line_height(px(26.0)).text_color(INK).child(value.into()))
+}
+
 /// Small label over a number.
 pub fn stat(label: impl Into<SharedString>, value: impl Into<SharedString>, color: Rgba) -> Div {
     div().min_w_0().child(div().t_2xs().text_color(FAINT).child(label.into())).child(div().mt(px(2.0)).t_num(15.0).text_color(color).child(value.into()))
+}
+
+/// The column on the right of a page, and the room beside it.
+pub fn side_column(window: &Window) -> (f32, f32) {
+    let win = f32::from(window.viewport_size().width);
+    ((win * 0.26).clamp(280.0, 340.0).floor(), if win >= 1280.0 { 20.0 } else { 16.0 })
 }
 
 /// How wide a page's content is: at most `max`, with room on both sides.
 pub fn page_width(scroll: &Scroller, max: f32, window: &Window) -> (f32, f32) {
     let (view, win) = (f32::from(scroll.view().size.width), window.viewport_size().width);
     let full = if view > 0.0 { view } else { f32::from(win) - if win >= px(1280.0) { 236.0 } else { 204.0 } };
-    let pad = if win >= px(1280.0) { 40.0 } else { 24.0 };
+    let pad = if win >= px(1280.0) { 32.0 } else { 24.0 };
     ((full - GUTTER).min(max) - pad * 2.0, pad)
 }
 
 /// A screen's scrolling page. `of` is where the screen keeps its scroller.
 pub fn page<V: Render>(id: &'static str, scroll: &Scroller, of: fn(&mut V) -> &mut Scroller, max: f32, body: impl IntoElement, window: &Window, cx: &mut Context<V>) -> Div {
     let (width, pad) = page_width(scroll, max, window);
-    let bar = scrollbar(scroll.top(), scroll.limit(), f32::from(scroll.view().size.height));
+    let bar = scroll.bar();
     let wheel = cx.listener(move |s: &mut V, e: &ScrollEvent, _, cx| {
         if of(s).wheel(e) {
             crate::preview::scrolled(cx.entity_id(), cx);
@@ -488,7 +509,7 @@ pub fn page<V: Render>(id: &'static str, scroll: &Scroller, of: fn(&mut V) -> &m
             cx.notify();
         }
     });
-    let inner = div().w(px(width + pad * 2.0)).mx_auto().px(px(pad)).pt(px(24.0)).pb(px(80.0)).child(body);
+    let inner = div().w(px(width + pad * 2.0)).mx_auto().px(px(pad)).py(px(28.0)).child(body);
     div().relative().size_full().child(div().id(id).size_full().overflow_y_scroll().track_scroll(&scroll.handle).child(div().on_scroll(wheel).pr(px(GUTTER)).child(inner))).children(bar)
 }
 

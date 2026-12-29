@@ -11,7 +11,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
-use sv_shared::live::queue_name;
+use sv_shared::live::{queue_name, queue_tag};
 use sv_shared::social::{Party, PartyAction};
 
 pub struct PartyScreen {
@@ -31,6 +31,11 @@ pub struct PartyScreen {
 
 fn label(t: impl Into<SharedString>) -> Div {
     div().t_xs().medium().text_color(MUTED).child(t.into())
+}
+
+/// The top line of a panel.
+fn head(t: impl Into<SharedString>) -> Div {
+    div().border_b_1().border_color(white(0.08)).px(px(20.0)).py(px(12.0)).child(label(t))
 }
 
 impl PartyScreen {
@@ -147,7 +152,7 @@ impl PartyScreen {
         let mut rows = Vec::new();
         for (i, x) in p.members.iter().enumerate() {
             let card = catalog.cards.iter().find(|c| c.id == x.card).and_then(|c| c.icon.clone());
-            let picture = face(card.as_ref(), 44.0, 12.0, window, cx);
+            let picture = face(card.as_ref(), 44.0, 10.0, window, cx);
             let rank = rank_badge(content.rank(x.tier).as_ref(), window, cx);
             let name = b.players.name(&x.puuid);
             let ping = x.pings.iter().map(|p| p.1).filter(|p| *p > 0).min();
@@ -157,8 +162,8 @@ impl PartyScreen {
                     .flex()
                     .items_center()
                     .gap(px(16.0))
-                    .border_t_1()
-                    .border_color(white(0.06))
+                    .border_b_1()
+                    .border_color(white(0.08))
                     .px(px(20.0))
                     .py(px(12.0))
                     .child(picture)
@@ -177,8 +182,8 @@ impl PartyScreen {
                                         Some(n) => div().flex().min_w_0().text_color(INK).child(crate::career::riot_id(("member-name", i), Some(&n), "", &self.model)),
                                         None => div().text_color(MUTED).child("Name unavailable"),
                                     })
-                                    .when(x.is_owner, |d| d.child(div().t_2xs().semibold().text_color(WARN).child("Owner")))
-                                    .when(x.is_me, |d| d.child(div().t_2xs().semibold().text_color(MUTED).child("You"))),
+                                    .when(x.is_owner, |d| d.child(div().t_head(11.0).text_color(WARN).child("Owner")))
+                                    .when(x.is_me, |d| d.child(div().t_head(11.0).text_color(INK).child("You"))),
                             )
                             .child(div().truncate().t_xs().tabular().text_color(MUTED).child(format!(
                                 "Level {} · best ping {}",
@@ -187,20 +192,20 @@ impl PartyScreen {
                             ))),
                     )
                     .child(rank)
-                    .child(div().w(px(64.0)).text_right().t_xs().semibold().text_color(if x.is_ready { WIN } else { FAINT }).child(if x.is_ready { "Ready" } else { "Not ready" }))
+                    .child(div().w(px(64.0)).flex_none().text_right().t_head(12.0).text_color(if x.is_ready { WIN } else { FAINT }).child(if x.is_ready { "Ready" } else { "Not ready" }))
                     .when(p.is_owner && !x.is_me, |d| d.child(btn(("kick", i), "Kick").small().tone(Tone::Danger).disabled(self.busy).on_click(self.press(PartyAction::Kick(kick), cx)))),
             );
         }
-        let button = |id: &'static str, t: &'static str, a: PartyAction, cx: &mut Context<Self>| btn(id, t).small().disabled(self.busy).on_click(self.press(a, cx));
+        let button = |id: &'static str, t: &'static str, a: PartyAction, cx: &mut Context<Self>| btn(id, t).disabled(self.busy).on_click(self.press(a, cx));
         panel()
-            .child(div().flex().items_center().justify_between().px(px(20.0)).py(px(10.0)).child(label(format!("Members · {}", p.members.len()))).child(button(
+            .child(div().flex().items_center().justify_between().border_b_1().border_color(white(0.08)).px(px(20.0)).py(px(12.0)).child(label(format!("Members · {}", p.members.len()))).child(button(
                 "pings",
                 "Refresh pings",
                 PartyAction::RefreshPings,
                 cx,
             )))
             .children(rows)
-            .child(div().flex().justify_end().border_t_1().border_color(white(0.06)).px(px(20.0)).py(px(12.0)).child(button("leave-party", "Leave party", PartyAction::Leave, cx)))
+            .child(div().flex().justify_end().px(px(20.0)).py(px(12.0)).child(button("leave-party", "Leave party", PartyAction::Leave, cx)))
     }
 
     fn press(&self, a: PartyAction, cx: &mut Context<Self>) -> impl Fn(&mut Window, &mut App) + 'static {
@@ -217,7 +222,9 @@ impl PartyScreen {
         list.retain(|q| !q.is_empty());
         let options = list.into_iter().map(|q| (queue_name(&q).into(), None, q == now, click(self.press(PartyAction::Queue(q), cx)))).collect();
         let (open, shut) = (cx.entity(), cx.entity());
-        let picker = Select { id: "party-queue", label: queue_name(&now).into(), width: 220.0, open: self.queues.filter(|_| can), options }.show(
+        let picker = Select { id: "party-queue", label: queue_name(&now).into(), width: 220.0, open: self.queues.filter(|_| can), options }.show_as(
+            180.0,
+            36.0,
             move |_, cx| {
                 open.update(cx, |s, cx| {
                     s.queues = if s.queues.is_some() || !can { None } else { Some(Instant::now()) };
@@ -234,15 +241,16 @@ impl PartyScreen {
             cx,
         );
         let ready = p.members.iter().find(|m| m.is_me).is_some_and(|m| m.is_ready);
-        let state = if queueing { format!("In queue · {}", queue_name(&now)) } else { p.state.as_deref().map_or("—".into(), title_case) };
+        let state = if queueing { format!("In queue · {}", queue_tag(p.queue_id.as_deref())) } else { p.state.clone().unwrap_or("—".into()) };
         panel()
             .p(px(20.0))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_end()
-                    .gap(px(12.0))
-                    .child(div().flex().flex_col().gap(px(6.0)).child(label("Queue")).child(picker.when(!can, |d| d.opacity(0.5))))
+                    .gap(px(16.0))
+                    .child(div().flex().flex_col().gap(px(4.0)).child(label("Queue")).child(picker.when(!can, |d| d.opacity(0.5))))
                     .child(if queueing {
                         btn("stop-queue", "Leave queue").tone(Tone::Danger).disabled(self.busy).on_click(self.press(PartyAction::Stop, cx))
                     } else {
@@ -253,7 +261,6 @@ impl PartyScreen {
                     .children(p.rr_penalty.map(|v| {
                         div()
                             .id("penalty")
-                            .mb(px(6.0))
                             .rounded_full()
                             .bg(alpha(LOSS, 0.14))
                             .px(px(10.0))
@@ -262,9 +269,9 @@ impl PartyScreen {
                             .semibold()
                             .text_color(LOSS)
                             .child(format!("RR −{}%", (v * 100.0).round()))
-                            .tooltip(tooltip("Riot’s RR penalty for this party: every player earns and loses this much less RR"))
+                            .tooltip(tooltip("Riot’s RR penalty for this party (SkillDisparityRRPenalty): every player earns and loses this much less RR"))
                     }))
-                    .child(div().mb(px(8.0)).t_sm().semibold().text_color(if queueing { WARN } else { MUTED }).child(state)),
+                    .child(div().t_head(13.0).text_color(if queueing { WARN } else { MUTED }).child(state)),
             )
             .when(!p.is_owner, |d| d.child(div().mt(px(12.0)).t_xs().text_color(FAINT).child("Only the party owner can change the queue or start matchmaking.")))
     }
@@ -277,14 +284,14 @@ impl PartyScreen {
             }
         }
         let mine = p.members.iter().find(|m| m.is_me);
-        let w = ((width - 2.0) / ((width / 150.0).floor())).floor();
+        let w = ((width - 2.0) / ((width - 2.0) / 150.0).floor()).floor();
         let one = |pod: &&String| {
             let ping = mine.and_then(|m| m.pings.iter().find(|x| x.0 == **pod)).map(|x| x.1);
             let name = pod.rsplit('.').next().unwrap_or(pod).replace("-gp-", " · ");
-            div().w(px(w)).border_b_1().border_color(white(0.06)).px(px(16.0)).py(px(12.0)).child(div().truncate().t_sm().text_color(INK).child(name)).child(
+            div().w(px(w)).border_b_1().border_color(white(0.08)).px(px(16.0)).py(px(12.0)).child(div().truncate().t_sm().text_color(INK).child(name)).child(
                 div()
                     .flex()
-                    .gap(px(4.0))
+                    .gap(px(7.0))
                     .t_xs()
                     .tabular()
                     .text_color(MUTED)
@@ -293,12 +300,12 @@ impl PartyScreen {
             )
         };
         panel()
-            .child(div().border_b_1().border_color(white(0.06)).px(px(20.0)).py(px(12.0)).child(label("Servers (your ping)")))
+            .child(head("Servers (ping per region)"))
             .child(div().flex().flex_wrap().children(pods.iter().map(one)))
-            .child(div().px(px(20.0)).py(px(12.0)).t_xs().text_color(FAINT).child("Choosing servers isn’t possible here: there is no documented way to set them. To look at only."))
+            .child(div().px(px(20.0)).py(px(12.0)).t_xs().text_color(FAINT).child("Choosing servers isn’t possible here: Riot’s docs list no endpoint for setting preferred servers. Shown read-only."))
     }
 
-    fn side(&self, p: &Party, cx: &mut Context<Self>) -> Div {
+    fn side(&self, p: &Party, width: f32, cx: &mut Context<Self>) -> Div {
         let field = |i: &Entity<InputState>| {
             div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
         };
@@ -320,22 +327,23 @@ impl PartyScreen {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(8.0))
-                    .border_t_1()
-                    .border_color(white(0.06))
+                    .gap(px(6.0))
+                    .when(i > 0, |d| d.border_t_1().border_color(white(0.08)))
                     .px(px(20.0))
                     .py(px(10.0))
                     .t_sm()
                     .text_color(INK)
                     .child(format!("{n} player{}", if *n == 1 { "" } else { "s" }))
-                    .child(btn(("decline", i), "Decline").small().tone(Tone::Danger).disabled(self.busy).on_click(self.press(PartyAction::Decline(id.clone()), cx)))
+                    .child(div().flex_1())
+                    .child(btn(("accept", i), "Accept").disabled(true).tip("No documented endpoint to accept a request"))
+                    .child(btn(("decline", i), "Decline").tone(Tone::Danger).disabled(self.busy).on_click(self.press(PartyAction::Decline(id.clone()), cx)))
             })
             .collect();
         let none = requests.is_empty();
         div()
             .flex()
             .flex_col()
-            .w(px(320.0))
+            .w(px(width))
             .flex_none()
             .gap(px(20.0))
             .child(
@@ -356,10 +364,12 @@ impl PartyScreen {
                                     .flex()
                                     .h(px(36.0))
                                     .items_center()
-                                    .rounded_full()
-                                    .bg(white(0.05))
-                                    .px(px(14.0))
-                                    .t_num(15.0)
+                                    .rounded(px(10.0))
+                                    .border_1()
+                                    .border_color(white(0.08))
+                                    .bg(alpha(BLACK, 0.2))
+                                    .px(px(12.0))
+                                    .t_num(16.0)
                                     .text_color(INK)
                                     .child(p.invite_code.clone().unwrap_or("——".into())),
                             )
@@ -390,11 +400,11 @@ impl PartyScreen {
             )
             .child(
                 panel()
-                    .child(div().px(px(20.0)).py(px(12.0)).child(label(format!("Join requests · {}", requests.len()))))
+                    .child(head(format!("Join requests · {}", requests.len())))
                     .children(requests)
-                    .when(none, |d| d.child(div().border_t_1().border_color(white(0.06)).px(px(20.0)).py(px(12.0)).t_sm().text_color(MUTED).child("None."))),
+                    .when(none, |d| d.child(div().px(px(20.0)).py(px(12.0)).t_sm().text_color(MUTED).child("None."))),
             )
-            .child(note("Not possible: ", "accepting invites or join requests, and handing over the party. There is no documented way for these, so use the game for them."))
+            .child(note("", "Not available: accepting invites or join requests, and transferring party leadership. Riot’s docs list no endpoints for these, so Awesome Valorant doesn’t guess. Use the game client."))
     }
 }
 
@@ -407,20 +417,22 @@ impl Render for PartyScreen {
         let (width, _) = page_width(&self.scroll, 1180.0, window);
         let connected = self.model.read(cx).is_connected();
         let open = self.is_open(cx);
-        let mut body = div().flex().flex_col().gap(px(16.0)).child(page_head("Party & matchmaking", window).mb(px(8.0)));
+        let mut body =
+            div().flex().flex_col().gap(px(16.0)).child(page_head("Party & matchmaking", window).mb(px(8.0)).child(unverified("Party endpoints are from valapidocs; not run against the live game")));
         if let Some(e) = self.error.as_ref().or(self.view.err.as_ref().filter(|_| open)) {
             body = body.child(error_note(e.clone()));
         }
         body = match self.view.v.clone() {
-            _ if !connected => body.child(note("Not signed in. ", "Start the Riot Client or sign in from Settings to see your party.")),
-            _ if !open => body.child(note("Valorant is closed. ", "Riot’s party service only knows players who are in the game, so there is nothing to manage until it is open.")),
+            _ if !connected => body.child(error_note("Needs tokens: start the Riot Client or sign in.")),
+            _ if !open => body.child(note("", "Valorant is closed. Riot’s party service only tracks players who are online in Valorant, so there’s nothing to manage until the game is open.")),
             None if self.view.err.is_none() => body.child(div().h(px(256.0)).child(skeleton("party", 20.0))),
             None => body,
             Some(None) => body.child(note("No party found. ", "Riot’s party service only knows players who are in the game’s menus or a match.")),
             Some(Some(p)) => {
-                let left = width - 340.0;
-                let (queue, members, side) = (self.queue(&p, window, cx), self.members(&p, window, cx), self.side(&p, cx));
-                body.child(div().flex().items_start().gap(px(20.0)).child(div().w(px(left)).flex().flex_col().gap(px(20.0)).child(queue).child(members).child(Self::servers(&p, left))).child(side))
+                let (side, gap) = side_column(window);
+                let left = width - side - gap;
+                let (queue, members, side) = (self.queue(&p, window, cx), self.members(&p, window, cx), self.side(&p, side, cx));
+                body.child(div().flex().items_start().gap(px(gap)).child(div().w(px(left)).flex().flex_col().gap(px(20.0)).child(queue).child(members).child(Self::servers(&p, left))).child(side))
             }
         };
         page("party", &self.scroll, |s: &mut Self| &mut s.scroll, 1180.0, body, window, cx)

@@ -4,10 +4,10 @@ use crate::backend::{Backend, Level, Model};
 use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
+use crate::when;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::sync::Arc;
-use sv_core::time::local_date_time;
 use sv_core::vault::{Condition, Reason, Status};
 use sv_shared::format::{fmt_bytes, fmt_num};
 
@@ -23,15 +23,6 @@ pub struct Recovery {
     busy: bool,
     with_matches: bool,
     ask: Option<Ask>,
-}
-
-fn small_date(t: i64) -> String {
-    // "12/29/2026, 1:05:09 PM" without the seconds.
-    let s = local_date_time(t);
-    match (s.rsplit_once(':'), s.rsplit_once(' ')) {
-        (Some((a, _)), Some((_, half))) => format!("{a} {half}"),
-        _ => s,
-    }
 }
 
 /// Everything is put back: this process ends without saving, and a new one starts on the restored files.
@@ -166,7 +157,7 @@ impl Recovery {
             .iter()
             .enumerate()
             .map(|(i, v)| {
-                let date = small_date(v.created_at);
+                let date = when::moment(v.created_at);
                 let line = match &v.made {
                     Ok((why, app)) => {
                         let why = match why.as_str() {
@@ -177,7 +168,7 @@ impl Recovery {
                             "export" => "Export",
                             other => other,
                         };
-                        format!("{why} · version {app} · {}", fmt_bytes(v.size))
+                        format!("{why} · {app} · {}", fmt_bytes(v.size))
                     }
                     Err(e) => format!("Can’t be used: {e}"),
                 };
@@ -303,7 +294,7 @@ impl Render for Recovery {
                     .child(
                         div()
                             .min_w_0()
-                            .child(div().flex().items_center().gap(px(10.0)).child(dot(10.0, color)).child(div().t_head(18.0).text_color(INK).child(format!("Vault · {label}"))))
+                            .child(div().flex().items_center().gap(px(10.0)).child(dot(10.0, color)).child(div().t_head(20.0).text_color(INK).child(format!("Vault · {label}"))))
                             .child(div().mt(px(4.0)).t_sm().text_color(MUTED).child(text))
                             .children(s.error.clone().map(|e| div().mt(px(4.0)).t_xs().text_color(WARN).child(e))),
                     )
@@ -316,8 +307,21 @@ impl Render for Recovery {
                             .child(btn("vault-folder", "Open folder").small().tone(Tone::Ghost).icon("folder-open-regular", 14.0).on_click(move |_, cx| cx.reveal_path(&folder))),
                     ),
             )
-            .child(div().mt(px(20.0)).flex().gap(px(24.0)).children(facts.map(|(k, v)| div().flex_1().child(stat(k, v, INK)))))
-            .child(div().mt(px(16.0)).truncate().rounded(px(12.0)).bg(white(0.04)).px(px(12.0)).py(px(8.0)).t_xs().text_color(MUTED).child(s.location.display().to_string()))
+            .child(div().mt(px(20.0)).flex().gap(px(24.0)).children(facts.map(|(k, v)| big_stat(k, v))))
+            .child(
+                div()
+                    .mt(px(16.0))
+                    .truncate()
+                    .rounded(px(12.0))
+                    .bg(white(0.04))
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .font_family(MONO)
+                    .text_size(px(12.0))
+                    .line_height(px(16.0))
+                    .text_color(MUTED)
+                    .child(s.location.display().to_string()),
+            )
             .children(recovered);
         let all = me.clone();
         let backup = div().child(heading("Back up somewhere safe")).child(
@@ -348,7 +352,6 @@ impl Render for Recovery {
             me.update(cx, |s, cx| s.run(move |b| b.vault.set_reminders(v), |(), _, _| {}, cx));
         })]);
         div()
-            .max_w(px(820.0))
             .flex()
             .flex_col()
             .gap(px(24.0))
@@ -356,7 +359,7 @@ impl Render for Recovery {
             .child(self.versions(&s, cx))
             .child(backup)
             .child(remind)
-            .child(note("The vault lives outside the app’s folder,", " so removing or reinstalling the app keeps it, and a fresh install restores what’s missing on first start. It doesn’t survive deleting the folder, a disk failure or a Windows reinstall: that’s what the exported file is for."))
+            .child(note("", "The vault lives outside the app’s folder, so removing or reinstalling the app keeps it, and a fresh install restores what’s missing on first start. It doesn’t survive deleting the folder, a disk failure or a Windows reinstall: that’s what the exported file is for."))
             .children(self.question(window, cx))
     }
 }

@@ -4,6 +4,12 @@ Newest first. Each one says why, so it isn't argued again next session.
 
 ## 2026-12-30
 
+- **Scroll bars can be dragged**, a click beside one turns a page, and they brighten under the pointer. Before, they were only drawn.
+- **Dates are picked in a small calendar of our own** (Career's "Played since", future weeklies, a purchase): SexyVal has the browser's, and GPUI has none that looks like the app.
+- **A match's score has your side first**, as the lists write it. SexyVal writes Riot's order, so a 13-3 win could read "3 – 13".
+- **"Met 1× with" is not shown in the window of the very match it counts.**
+- **The offline marks stay honest:** where SexyVal says "SexyVal", this app says its own name; the SV Score keeps SexyVal's.
+
 - **Pictures are let go sooner, and come back without a fade.** 12 MB while a screen loads, 5 MB once it has settled; whatever is on screen always stays. GPUI keeps every picture twice (ours and the graphics card's), and a swap of ours for an empty one after the upload would show a wrong picture whenever GPUI drops its own copy.
 - **GPUI's Direct3D part is a copy of our own with one addition: `IDXGIDevice3::Trim`** after uploads. On the owner's NVIDIA card a bare device costs 48 MB, and the driver keeps as much memory for uploads as the textures take until it is told to give it back ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgidevice3-trim)).
 - **Windows' heaps are asked to give back what is free** once a screen has settled (`HeapOptimizeResources`).

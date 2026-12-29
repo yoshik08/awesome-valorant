@@ -215,7 +215,7 @@ impl Shell {
         let career = cx.new(|cx| Career::new(model.clone(), me.clone(), window, cx));
         let mmr = cx.new(|cx| MmrScreen::new(model.clone(), me.clone(), window, cx));
         let loadout = cx.new(|cx| LoadoutScreen::new(model.clone(), me.clone(), window, cx));
-        let missions = cx.new(|cx| Missions::new(model.clone(), window, cx));
+        let missions = cx.new(|cx| Missions::new(model.clone(), cx));
         let mastery = cx.new(|cx| MasteryScreen::new(model.clone(), cx));
         let party = cx.new(|cx| PartyScreen::new(model.clone(), window, cx));
         let hub = cx.new(|cx| Hub::new(model.clone(), me.clone(), window, cx));
@@ -340,16 +340,8 @@ impl Shell {
         self.turn_to(p.view, cx);
         match p.view {
             View::Store => {
-                let (store, window, tab) = (self.store.clone(), self.window, crate::store::Tab::ALL[p.tab.min(crate::store::Tab::ALL.len() - 1)]);
-                // Its tabs need the window, which is busy with this very click.
-                cx.defer(move |cx| {
-                    _ = window.update(cx, |_, w, cx| {
-                        store.update(cx, |s, cx| {
-                            s.show(tab, w, cx);
-                            s.scroll.restore(p.top);
-                        })
-                    });
-                });
+                let tab = crate::store::Tab::ALL[p.tab.min(crate::store::Tab::ALL.len() - 1)];
+                self.store.update(cx, |s, cx| s.show(tab, cx));
             }
             View::Collection => self.collection.update(cx, |c, cx| c.show(p.tab, cx)),
             View::Career if p.tab > 0 => self.career.update(cx, |c, cx| c.tab(p.tab, cx)),
@@ -423,12 +415,12 @@ impl Shell {
     }
 
     /// Where a row of Ctrl+K leads.
-    pub fn jump(&mut self, to: To, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn jump(&mut self, to: To, cx: &mut Context<Self>) {
         match to {
             To::View(v) => self.go(v, cx),
             To::Store(tab) => {
                 self.go(View::Store, cx);
-                self.store.update(cx, |s, cx| s.show(tab, window, cx));
+                self.store.update(cx, |s, cx| s.show(tab, cx));
             }
             To::Hub(tab) => {
                 self.go(View::Hub, cx);
@@ -560,7 +552,9 @@ impl Shell {
 
     fn sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let height = f32::from(window.viewport_size().height);
-        let row = ((height - 340.0) / 14.8).clamp(26.0, 38.0);
+        let m = self.model.read(cx);
+        let warns = crate::pill::warns(m, &crate::pill::health(m));
+        let row = ((height - if warns { 318.0 } else { 296.0 }) / 14.8).clamp(26.0, 38.0);
         // Where the highlight goes: rows are 1 px apart, groups 10.
         let (mut y, mut at) = (0.0, None);
         for g in GROUPS {

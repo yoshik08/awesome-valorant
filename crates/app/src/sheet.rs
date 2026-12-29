@@ -436,7 +436,14 @@ impl Render for Sheet {
                         cx.notify();
                     }
                 });
-                div().flex().size_full().child(left).child(div().id("info").w(px(w - stage)).h_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(wheel).child(right)))
+                div().flex().size_full().child(left).child(
+                    div()
+                        .relative()
+                        .w(px(w - stage))
+                        .h_full()
+                        .child(div().id("info").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(wheel).child(right)))
+                        .children(self.scroll.bar()),
+                )
             }
         };
         let me = cx.entity();

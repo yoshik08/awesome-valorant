@@ -338,7 +338,7 @@ impl Hub {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .rounded(px(12.0))
+                    .rounded_full()
                     .bg(white(0.06))
                     .child(icon(icon_name(glyph, f.platform == Platform::Valorant), 16.0, MUTED))
                     .child(dot(12.0, SURFACE).absolute().right(px(-3.0)).bottom(px(-3.0)).p(px(2.0)).child(dot(8.0, color))),
@@ -388,7 +388,7 @@ impl Hub {
         let Some((f, at)) = &self.friends.v else {
             return match (&self.friends.err, up) {
                 (Some(e), _) => error_note(e.clone()),
-                (None, false) => note("Needs the Riot Client. ", "Friends and who is online come from the Riot Client on this PC. Start it to see them (a web sign-in can’t reach them)."),
+                (None, false) => note("", "Friends and presence come from the Riot Client’s local chat API. Start the Riot Client to see them (a web sign-in can’t reach chat)."),
                 _ => div().h(px(160.0)).child(skeleton("friends", 20.0)),
             };
         };
@@ -425,7 +425,7 @@ impl Hub {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(div().t_xs().text_color(MUTED).child("From last time. Who’s online and requests need the Riot Client running."))
+                        .child(div().t_xs().text_color(MUTED).child(format!("Saved {}. Who’s online and requests need the Riot Client running.", at.map_or("earlier".into(), |t| ago(t, now)))))
                         .child(field(&self.search, 200.0)),
                 )
                 .children(rows);
@@ -480,12 +480,11 @@ impl Hub {
                     .child(div().t_2xs().semibold().text_color(if r.incoming { WIN } else { MUTED }).child(if r.incoming { "In" } else { "Out" }))
                     .child(div().flex_1().min_w_0().child(riot_id(ElementId::Name(format!("ask-{}", r.puuid).into()), &r.name, &r.tag, &self.model)));
                 if r.incoming {
-                    d.child(div().t_2xs().text_color(FAINT).child("accept in the client"))
+                    d.child(div().t_2xs().text_color(FAINT).child("accept in client"))
                 } else {
                     let me = cx.entity();
                     d.child(
                         btn(ElementId::Name(format!("cancel-{who}").into()), "Cancel")
-                            .small()
                             .tone(Tone::Danger)
                             .disabled(self.asking)
                             .on_click(move |_, cx| me.update(cx, |s, cx| s.cancel_request(who.clone(), cx))),
@@ -494,14 +493,15 @@ impl Hub {
             })
             .collect();
         let (none, empty) = (requests.is_empty(), f.friends.is_empty());
+        let (side, gap) = side_column(window);
         let me = cx.entity();
         div()
             .flex()
             .items_start()
-            .gap(px(20.0))
+            .gap(px(gap))
             .child(
                 div()
-                    .w(px(width - 340.0))
+                    .w(px(width - side - gap))
                     .flex()
                     .flex_col()
                     .gap(px(16.0))
@@ -523,7 +523,7 @@ impl Hub {
                 div()
                     .flex()
                     .flex_col()
-                    .w(px(320.0))
+                    .w(px(side))
                     .flex_none()
                     .gap(px(20.0))
                     .child(
@@ -542,7 +542,7 @@ impl Hub {
                             .children(requests)
                             .when(none, |d| d.child(div().border_t_1().border_color(white(0.06)).px(px(20.0)).py(px(12.0)).t_sm().text_color(MUTED).child("None."))),
                     )
-                    .child(note("", "Removing friends and accepting requests have no documented way, so they’re left to the Riot Client.")),
+                    .child(note("", "Removing friends and accepting incoming requests have no documented local endpoint, so they’re left to the Riot Client.")),
             )
     }
 
@@ -710,7 +710,9 @@ impl Hub {
             .h(px(height))
             .flex_none()
             .overflow_hidden()
-            .child(div().id("lists").size_full().overflow_y_scroll().track_scroll(&self.list.handle).child(div().on_scroll(wheel).py(px(4.0)).children(rows)));
+            .child(div().id("lists").size_full().overflow_y_scroll().track_scroll(&self.list.handle).child(div().on_scroll(wheel).py(px(4.0)).children(rows)))
+            .relative()
+            .children(self.list.bar());
         let w = width - side - 20.0;
         let word = |k: &str| item[k].as_str().unwrap_or_default().to_owned();
         let title = |over: String| div().child(label(over)).child(div().mt(px(2.0)).t_title(24.0).text_color(INK).child(name(item)));

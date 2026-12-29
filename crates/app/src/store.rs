@@ -65,10 +65,10 @@ impl Store {
         Self { model, shell, tab: Tab::Daily, past, spending, scroll: Scroller::default(), _tick, _model }
     }
 
-    pub fn show(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         if tab == Tab::Spending {
-            self.spending.update(cx, |s, cx| s.enter(window, cx));
+            self.spending.update(cx, |s, cx| s.enter(cx));
         }
         self.scroll.jump(0.0);
         cx.notify();
@@ -244,6 +244,8 @@ impl Render for Store {
                 let off: i64 = night.items.iter().map(|i| (i.base_cost.unwrap_or(0) - i.cost).max(0)).sum();
                 format!(" · {} VP for all · {} VP off", fmt_num(sum(&night.items)), fmt_num(off))
             }
+            Tab::Past | Tab::History => "Every store Awesome Valorant has seen, kept after it rotates.".into(),
+            Tab::Spending => "VP purchases, money spent and what the account is worth.".into(),
             _ => String::new(),
         };
         let loading = shop.status == ShopStatus::Loading || (shop.status == ShopStatus::Idle && connected);
@@ -325,7 +327,7 @@ impl Render for Store {
                                 .tabular()
                                 .text_color(MUTED)
                                 .children(ends.map(|e| format!("Resets in {}", countdown(e - now))))
-                                .child(div().text_color(FAINT).child(line))
+                                .child(div().text_color(if tab as usize >= Tab::Past as usize { MUTED } else { FAINT }).child(line))
                                 .when(shop.cached == Some(true), |d| d.child(div().text_color(WARN).child(format!(" · Saved store, {}", cache_label(shop.fetched_at, now).to_lowercase())))),
                         ),
                     )
@@ -337,9 +339,9 @@ impl Render for Store {
                         refresh,
                     ))),
             )
-            .child(div().mt(px(24.0)).flex().child(segmented("store-tabs", tabs.into_iter().map(|t| t.1), selected, move |i, w, cx| me.update(cx, |s, cx| s.show(ids[i], w, cx)))))
+            .child(div().mt(px(24.0)).flex().child(segmented("store-tabs", tabs.into_iter().map(|t| t.1), selected, move |i, _, cx| me.update(cx, |s, cx| s.show(ids[i], cx)))))
             .child(div().mt(px(24.0)).child(body));
-        let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(view.size.height));
+        let bar = self.scroll.bar();
         div()
             .relative()
             .size_full()

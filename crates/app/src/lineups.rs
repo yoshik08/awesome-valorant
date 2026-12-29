@@ -14,7 +14,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::Instant;
 use sv_core::lineups::{Library, Lineup, Tip, is_link};
 use sv_shared::format::locale_compare;
@@ -54,6 +56,8 @@ pub struct Lineups {
     only_stars: bool,
     over: Option<String>,
     menu: Option<(Menu, Instant)>,
+    /// Where the map and its cards are on the page, and how high: the map stays in sight beside them.
+    row: Rc<Cell<(f32, f32)>>,
     mine: Vec<Lineup>,
     show_agent: Option<String>,
     show_map: Option<String>,
@@ -133,6 +137,7 @@ impl Lineups {
             only_stars: false,
             over: None,
             menu: None,
+            row: Rc::default(),
             mine,
             show_agent: None,
             show_map: None,
@@ -356,6 +361,7 @@ impl Lineups {
         &self,
         id: &'static str,
         which: Menu,
+        wide: f32,
         shown: String,
         options: Vec<(Option<String>, String)>,
         now: Option<&String>,
@@ -384,7 +390,9 @@ impl Lineups {
             })
             .collect();
         let shut = me.clone();
-        Select { id, label: shown.into(), width: 220.0, open, options }.show(
+        Select { id, label: shown.into(), width: 220.0, open, options }.show_as(
+            wide,
+            36.0,
             move |_, cx| {
                 me.update(cx, |s, cx| {
                     s.menu = if s.menu.is_some_and(|m| m.0 == which) { None } else { Some((which, Instant::now())) };
@@ -419,16 +427,17 @@ impl Lineups {
         let mut faces = Vec::new();
         for (i, (_, name, icon)) in self.agents.iter().enumerate() {
             let on = i == self.agent;
-            let picture = face(icon.as_ref(), 40.0, 12.0, window, cx);
+            let picture = face(icon.as_ref(), 40.0, 22.0, window, cx).bg(CLEAR);
             faces.push(
                 div()
                     .id(("agent", i))
                     .flex()
                     .flex_col()
-                    .w(px(62.0))
+                    .w(px(60.0))
+                    .flex_none()
                     .items_center()
                     .gap(px(4.0))
-                    .rounded(px(16.0))
+                    .rounded(px(28.0))
                     .px(px(4.0))
                     .py(px(6.0))
                     .body(11.0, 14.0)
@@ -456,6 +465,7 @@ impl Lineups {
         let map = self.select(
             "lineup-map",
             Menu::Map,
+            0.0,
             map_name.clone(),
             maps,
             now.as_ref(),
@@ -469,7 +479,7 @@ impl Lineups {
         let ability = (abilities.len() > 1).then(|| {
             let options = std::iter::once((None, "All abilities".to_owned())).chain(abilities.iter().map(|a| (Some(a.clone()), ability_name(Some(a))))).collect();
             let shown = self.ability.as_deref().map_or("All abilities".into(), |a| ability_name(Some(a)));
-            self.select("lineup-ability", Menu::Ability, shown, options, self.ability.as_ref(), |s, a, _| s.ability = a, window, cx)
+            self.select("lineup-ability", Menu::Ability, 0.0, shown, options, self.ability.as_ref(), |s, a, _| s.ability = a, window, cx)
         });
         let (pick, again) = (me.clone(), me);
         let wall = self.model.read(cx).backend.time.wall_ms();
@@ -480,22 +490,25 @@ impl Lineups {
             .items_center()
             .gap(px(10.0))
             .child(map)
-            .child(segmented("lineup-side", ["Both sides", "Attack", "Defense"], self.side, move |i, _, cx| {
-                pick.update(cx, |s, cx| {
-                    s.side = i;
-                    cx.notify();
+            .child(
+                segmented("lineup-side", ["Both sides", "Attack", "Defense"], self.side, move |i, _, cx| {
+                    pick.update(cx, |s, cx| {
+                        s.side = i;
+                        cx.notify();
+                    })
                 })
-            }))
+                .small(),
+            )
             .children(ability)
             .child(
                 div()
                     .id("only-stars")
                     .flex()
-                    .h(px(36.0))
+                    .h(px(32.0))
                     .items_center()
                     .gap(px(6.0))
                     .rounded_full()
-                    .px(px(14.0))
+                    .px(px(12.0))
                     .t_sm()
                     .medium()
                     .map(|d| if only { d.bg(WHITE).text_color(BLACK) } else { d.bg(white(0.08)).text_color(MUTED).hover(|s| s.text_color(INK)) })
@@ -507,19 +520,21 @@ impl Lineups {
                     })),
             )
             .child(div().flex_1())
-            .children(v.as_ref().and_then(|v| {
-                v.fetched_at.map(|t| {
-                    div().t_xs().text_color(if v.stale { WARN } else { MUTED }).child(format!("{}updated {}", if v.stale { "Blitz can’t be reached, last copy · " } else { "" }, ago(t, wall)))
-                })
-            }))
+            .children(v.as_ref().and_then(|v| v.fetched_at.map(|t| div().t_xs().text_color(MUTED).child(format!("{}updated {}", if v.stale { "Offline copy · " } else { "" }, ago(t, wall))))))
             .child(
-                btn("lineup-refresh", if self.library.busy { "Reading…" } else { "Refresh" })
+                btn("lineup-refresh", "Refresh")
+                    .icon("arrow-clockwise-bold", 14.0)
                     .small()
                     .tone(Tone::Ghost)
                     .disabled(self.library.busy)
                     .on_click(move |_, cx| again.update(cx, |s, cx| s.read(true, cx))),
             );
-        let mut out = div().flex().flex_col().gap(px(20.0)).child(div().flex().flex_wrap().gap(px(4.0)).children(faces)).child(bar);
+        let mut out = div()
+            .flex()
+            .flex_col()
+            .gap(px(20.0))
+            .child(div().mx(px(-4.0)).child(crate::rail::rolling("lineup-agents", div().flex().gap(px(6.0)).px(px(4.0)).pb(px(16.0)).children(faces)).across()))
+            .child(bar);
         if let Some(e) = &self.library.err {
             out = out.child(error_note(e.clone()));
         }
@@ -536,8 +551,19 @@ impl Lineups {
             .t_xs()
             .text_color(FAINT)
             .child("Lineups and clips by")
-            .child(div().id("blitz").text_color(MUTED).underline().child("Blitz.gg").on_click(move |_, _, cx| cx.open_url(&source)))
-            .child(", read when you open an agent and map, and kept for a day.");
+            .child(
+                div()
+                    .id("blitz")
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .text_color(MUTED)
+                    .hover(|s| s.text_color(INK).underline())
+                    .child("Blitz.gg")
+                    .child(icon("arrow-square-out-bold", 11.0, MUTED))
+                    .on_click(move |_, _, cx| cx.open_url(&source)),
+            )
+            .child(", fetched when you open an agent and map and kept for a day.");
         if shown.is_empty() {
             let why = if only && !v.tips.is_empty() {
                 "No favourites here yet. The star on a lineup adds it.".to_owned()
@@ -545,13 +571,13 @@ impl Lineups {
                 "No lineups for this side or ability.".into()
             } else {
                 format!(
-                    "Blitz has no {} lineups for {map_name} yet. They exist mostly for agents with utility you throw or bounce (Sova, Viper, Brimstone, Killjoy, KAY/O, Fade, Gekko…).",
+                    "Blitz has no {} lineups for {map_name} yet. Lineups exist mostly for agents with throwable or bouncing utility (Sova, Viper, Brimstone, Killjoy, KAY/O, Fade, Gekko…).",
                     self.agents[self.agent].1
                 )
             };
             return out.child(note("", &why)).child(credit);
         }
-        let map_size = if v.layout.is_some() { (width * 0.32).clamp(260.0, 400.0).floor() } else { 0.0 };
+        let map_size = if v.layout.is_some() { (f32::from(window.viewport_size().width) * 0.3).clamp(260.0, 400.0).floor() } else { 0.0 };
         let left = v.layout.as_ref().map(|u| {
             let picture = art(std::slice::from_ref(u), map_size, map_size, Look::Contain, 0.0, 1.0, 0.0, window, cx);
             let dots: Vec<_> = shown
@@ -574,8 +600,8 @@ impl Lineups {
                             .justify_center()
                             .rounded_full()
                             .bg(if t.side.as_deref() == Some("defense") { DEFENSE } else { ATTACK })
-                            .border_2()
-                            .border_color(if on { WHITE } else { alpha(BLACK, 0.5) })
+                            .when(on, |d| d.border_2().border_color(WHITE))
+                            .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.6)), offset: point(px(0.0), px(2.0)), blur_radius: px(8.0), spread_radius: px(0.0), inset: false }])
                             .body(11.0, 14.0)
                             .semibold()
                             .tabular()
@@ -587,12 +613,24 @@ impl Lineups {
                 })
                 .collect();
             let legend = |c: Rgba, t: &'static str| div().flex().items_center().gap(px(4.0)).child(dot(8.0, c)).child(t);
+            let (top, tall) = self.row.get();
+            let down = (self.scroll.top() + 16.0 - top).clamp(0.0, (tall - map_size - 24.0).max(0.0));
             div()
+                .relative()
+                .top(px(down))
                 .w(px(map_size))
                 .flex_none()
-                .child(div().relative().size(px(map_size)).rounded(px(16.0)).bg(white(0.03)).child(div().absolute().size_full().opacity(0.8).children(picture)).children(dots))
+                .child(div().relative().size(px(map_size)).rounded(px(28.0)).bg(white(0.03)).child(div().absolute().size_full().opacity(0.8).children(picture)).children(dots))
                 .child(
-                    div().mt(px(8.0)).flex().gap(px(12.0)).t_2xs().text_color(FAINT).child(legend(ATTACK, "Attack")).child(legend(DEFENSE, "Defense")).child(div().ml_auto().child("where it lands")),
+                    div()
+                        .mt(px(8.0))
+                        .flex()
+                        .gap(px(12.0))
+                        .t_2xs()
+                        .text_color(FAINT)
+                        .child(legend(ATTACK, "Attack"))
+                        .child(legend(DEFENSE, "Defense"))
+                        .child(div().ml_auto().flex().items_center().gap(px(4.0)).child(icon("map-pin-regular", 11.0, FAINT)).child("where it lands")),
                 )
         });
         let room = width - if left.is_some() { map_size + 20.0 } else { 0.0 };
@@ -687,8 +725,22 @@ impl Lineups {
                     .on_click(cx.listener(move |s, _, w, cx| s.open(&tip, w, cx))),
             );
         }
-        out.child(div().flex().items_start().gap(px(20.0)).when(self.library.busy, |d| d.opacity(0.6)).children(left).child(div().w(px(room)).flex().flex_wrap().gap(px(16.0)).children(cards)))
-            .child(credit)
+        let (row, scroll) = (self.row.clone(), self.scroll.handle.clone());
+        let place = canvas(move |b: Bounds<Pixels>, _, _| row.set((f32::from(b.top() - scroll.bounds().top()) - f32::from(scroll.offset().y), f32::from(b.size.height))), |_, (), _, _| {})
+            .absolute()
+            .size_full();
+        out.child(
+            div()
+                .relative()
+                .flex()
+                .items_start()
+                .gap(px(20.0))
+                .when(self.library.busy, |d| d.opacity(0.6))
+                .child(place)
+                .children(left)
+                .child(div().w(px(room)).flex().flex_wrap().gap(px(16.0)).children(cards)),
+        )
+        .child(credit)
     }
 
     fn pictures(&self, l: &[String], h: f32, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
@@ -702,6 +754,7 @@ impl Lineups {
         let agent = self.select(
             "show-agent",
             Menu::ShowAgent,
+            111.0,
             Self::name_of(&self.agents, self.show_agent.as_ref(), "All agents"),
             Self::any("All agents", &self.agents),
             self.show_agent.as_ref(),
@@ -712,6 +765,7 @@ impl Lineups {
         let map = self.select(
             "show-map",
             Menu::ShowMap,
+            101.0,
             Self::name_of(&self.maps, self.show_map.as_ref(), "All maps"),
             Self::any("All maps", &self.maps),
             self.show_map.as_ref(),
@@ -761,10 +815,16 @@ impl Lineups {
         let field = |i: &Entity<InputState>| {
             div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
         };
+        let win = f32::from(window.viewport_size().width);
+        let (side, gap) = ((win * 0.28).clamp(290.0, 360.0).floor(), if win >= 1280.0 { 20.0 } else { 16.0 });
+        let room = side - 42.0;
+        let columns = ((room + 8.0) / 120.0).floor();
+        let cell = ((room - 8.0 * (columns - 1.0)) / columns).floor();
         let d = &self.draft;
         let for_agent = self.select(
             "draft-agent",
             Menu::Agent,
+            cell,
             Self::name_of(&self.agents, d.agent_id.as_ref(), "Agent"),
             Self::any("Any agent", &self.agents),
             d.agent_id.as_ref(),
@@ -772,15 +832,24 @@ impl Lineups {
             window,
             cx,
         );
-        let for_map =
-            self.select("draft-map", Menu::OnMap, Self::name_of(&self.maps, d.map_id.as_ref(), "Map"), Self::any("Any map", &self.maps), d.map_id.as_ref(), |s, id, _| s.draft.map_id = id, window, cx);
+        let for_map = self.select(
+            "draft-map",
+            Menu::OnMap,
+            cell,
+            Self::name_of(&self.maps, d.map_id.as_ref(), "Map"),
+            Self::any("Any map", &self.maps),
+            d.map_id.as_ref(),
+            |s, id, _| s.draft.map_id = id,
+            window,
+            cx,
+        );
         let sites = std::iter::once((None, "Any site".to_owned())).chain(SITES.map(|s| (Some(s.to_owned()), s.to_owned()))).collect();
-        let site = self.select("draft-site", Menu::Site, d.site.clone().unwrap_or("Site".into()), sites, d.site.as_ref(), |s, id, _| s.draft.site = id, window, cx);
+        let site = self.select("draft-site", Menu::Site, cell, d.site.clone().unwrap_or("Site".into()), sites, d.site.as_ref(), |s, id, _| s.draft.site = id, window, cx);
         let images = self.pictures(&d.images, 60.0, window, cx);
         let (link, picture, save) = (cx.entity(), cx.entity(), cx.entity());
         let ready = is_link(self.link.read(cx).value().trim());
         let form = panel()
-            .w(px(340.0))
+            .w(px(side))
             .flex_none()
             .flex()
             .flex_col()
@@ -789,7 +858,7 @@ impl Lineups {
             .child(label("New lineup"))
             .child(div().flex().child(field(&self.title)))
             .child(div().flex().flex_wrap().gap(px(8.0)).child(for_agent).child(for_map).child(site))
-            .child(div().rounded(px(16.0)).bg(white(0.08)).p(px(10.0)).child(Textarea::new(&self.notes).h(px(88.0)).text_size(px(13.0)).appearance(false)))
+            .child(div().rounded(px(18.0)).bg(white(0.08)).px(px(4.0)).py(px(2.0)).child(Textarea::new(&self.notes).h(px(88.0)).text_size(px(13.0)).appearance(false)))
             .child(div().flex().gap(px(8.0)).child(field(&self.link)).child(btn("add-link", "Add link").disabled(!ready).on_click(move |w, cx| link.update(cx, |s, cx| s.add_link(w, cx)))))
             .child(btn("add-picture", "Add image…").on_click(move |_, cx| picture.update(cx, |s, cx| s.add_picture(cx))))
             .when(!images.is_empty(), |d| d.child(div().flex().flex_wrap().gap(px(8.0)).children(images)))
@@ -798,10 +867,10 @@ impl Lineups {
         div()
             .flex()
             .items_start()
-            .gap(px(20.0))
+            .gap(px(gap))
             .child(
                 div()
-                    .w(px(width - 360.0))
+                    .w(px(width - side - gap))
                     .flex()
                     .flex_col()
                     .gap(px(12.0))
@@ -867,7 +936,7 @@ impl Render for TipSheet {
                         .child(div().mt(px(4.0)).t_head(20.0).text_color(INK).child(t.title.clone()))
                         .children(t.description.as_ref().map(|d| div().mt(px(8.0)).t_sm().text_color(alpha(INK, 0.8)).child(d.clone()))),
                 )
-                .child(btn("close-tip", "Close").on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.close_over(cx)))),
+                .child(btn("close-tip", "Close").icon("x-bold", 14.0).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.close_over(cx)))),
         );
         let player = self.player.clone();
         let keys = move |e: &KeyDownEvent, window: &mut Window, cx: &mut App| {

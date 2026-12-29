@@ -24,7 +24,7 @@ pub struct Network {
 }
 
 fn line(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
-    div().child(div().t_base().text_color(INK).child(title.into())).child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint.into()))
+    div().child(div().t_sm().text_color(INK).child(title.into())).child(div().mt(px(2.0)).t_xs().text_color(MUTED).child(hint.into()))
 }
 
 impl Network {
@@ -126,9 +126,9 @@ impl Network {
         let hint = if mode != NetMode::Direct && b.settings.text("proxyUrl").unwrap_or_default().is_empty() {
             "No proxy entered below, so store requests go direct."
         } else {
-            "For store and wallet requests only. Sign-in and live game data always go direct."
+            "Applies to store and wallet requests only. Sign-in and live game data always go direct."
         };
-        let way = div().flex().items_center().justify_between().gap(px(24.0)).py(px(14.0)).child(div().min_w_0().flex_1().child(line("Store connection", hint))).child(pick);
+        let way = div().flex().items_center().justify_between().gap(px(24.0)).py(px(16.0)).child(div().min_w_0().flex_1().child(line("Store connection", hint))).child(pick);
         let test = me.clone();
         let use_warp = self.warp.as_ref().map(|w| {
             let (me, address) = (me.clone(), format!("socks5://127.0.0.1:{}", w.1.unwrap_or(40000)));
@@ -139,18 +139,27 @@ impl Network {
                 })
             })
         });
-        let field = div().flex().w(px(300.0)).h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(&self.proxy).text_size(px(13.0)).px_0().appearance(false));
+        let field = div()
+            .flex()
+            .w(px(320.0))
+            .h(px(36.0))
+            .items_center()
+            .rounded_full()
+            .bg(white(0.08))
+            .px(px(14.0))
+            .font_family(MONO)
+            .child(Input::new(&self.proxy).text_size(px(12.0)).px_0().appearance(false));
         let warp = self.warp.as_ref().map(|(mode, _)| {
             let is_proxy = mode.as_deref().is_some_and(|m| m.to_lowercase().contains("proxy"));
             let more = if is_proxy {
-                "Its proxy is available here."
+                "Its SOCKS5 proxy is available to Awesome Valorant."
             } else {
-                "It only offers a proxy in proxy mode: run “warp-cli mode proxy” yourself, which replaces the PC-wide tunnel until you run “warp-cli mode warp”. Awesome Valorant never changes WARP’s mode."
+                "WARP only offers a proxy in proxy mode (run “warp-cli mode proxy” yourself; that replaces the PC-wide tunnel until you switch back with “warp-cli mode warp”). Awesome Valorant never changes WARP’s mode."
             };
             div().mt(px(12.0)).t_xs().text_color(MUTED).child(format!("Cloudflare WARP is in {} mode. {more}", mode.as_deref().unwrap_or("an unknown")))
         });
         let address = div()
-            .py(px(14.0))
+            .py(px(16.0))
             .child(line("Proxy on this PC", "socks5:// or http:// on 127.0.0.1 only. A proxy elsewhere would sit between you and Riot, so it is refused."))
             .child(
                 div()
@@ -210,7 +219,7 @@ impl Network {
         let r = b.route.status();
         let last = match (r.last, r.ok_at) {
             (Some(way), at) => {
-                format!("The last store request went {}{}.", if way == Route::Proxy { "through the proxy" } else { "direct" }, at.map(|t| format!(" {}", ago(t, now))).unwrap_or_default())
+                format!("Last store request went {}{}.", if way == Route::Proxy { "through the proxy" } else { "direct" }, at.map(|t| format!(" {}", ago(t, now))).unwrap_or_default())
             }
             _ => "No store request yet this run.".into(),
         };
@@ -234,9 +243,9 @@ impl Network {
 
 impl Render for Network {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().max_w(px(820.0)).flex().flex_col().gap(px(24.0)).child(self.connection(cx)).child(self.sync_status(cx)).child(note(
-            "A failed sync never signs an account out or clears its store:",
-            " the last good store stays on screen with the time it was fetched, and the next rotation tries again. Use a proxy only where your network’s rules allow it.",
+        div().flex().flex_col().gap(px(24.0)).child(self.connection(cx)).child(self.sync_status(cx)).child(note(
+            "",
+            "A failed sync never signs an account out or clears its store: the last good store stays on screen with the time it was fetched, and the next rotation tries again. Use a proxy only where your network’s rules allow it.",
         ))
     }
 }

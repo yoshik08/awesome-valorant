@@ -2,6 +2,7 @@
 //! totals in rupees, and a rule of thumb for the account's worth.
 
 use crate::backend::{Level, Model};
+use crate::date_field::date_field;
 use crate::load::{self, Load};
 use crate::modal::{self, Frame};
 use crate::shell::Shell;
@@ -14,6 +15,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::Instant;
 use sv_core::spending::{SpendingService, SpendingView, ZONE};
+use sv_shared::archive::iso;
 use sv_shared::format::fmt_num;
 use sv_shared::pricing::PriceQuote;
 use sv_shared::spending::{self, CURRENCY, PACK, PER_VP, Purchase, Source, account_value, method_label, money, summarize};
@@ -29,7 +31,7 @@ pub struct Spending {
     /// The purchases' number this was read at, and for whom.
     at: (u64, Option<String>),
     asked: bool,
-    date: Entity<InputState>,
+    date: Option<String>,
     vp: Entity<InputState>,
     amount: Entity<InputState>,
     currency: usize,
@@ -56,22 +58,38 @@ fn plural(n: usize) -> &'static str {
 impl Spending {
     pub fn new(model: Entity<Model>, shell: WeakEntity<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut input = |hint: &'static str| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
-        let (date, vp, amount) = (input("Date (2026-12-29)"), input("VP (e.g. 1000)"), input("Paid (optional)"));
+        let (vp, amount) = (input("VP (e.g. 1000)"), input("Paid (optional)"));
         let _sub = cx.observe(&model, |s: &mut Self, _, cx| {
             if s.view.v.is_some() || s.view.busy {
                 s.look(cx);
             }
             cx.notify();
         });
-        Self { model, shell, view: Load::default(), at: (0, None), asked: false, date, vp, amount, currency: 0, menu: None, passes: None, clearing: false, width: 0.0, fetch: Task::ready(()), _sub }
+        Self {
+            model,
+            shell,
+            view: Load::default(),
+            at: (0, None),
+            asked: false,
+            date: None,
+            vp,
+            amount,
+            currency: 0,
+            menu: None,
+            passes: None,
+            clearing: false,
+            width: 0.0,
+            fetch: Task::ready(()),
+            _sub,
+        }
     }
 
     /// The tab was opened.
-    pub fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn enter(&mut self, cx: &mut Context<Self>) {
         self.asked = false;
-        if self.date.read(cx).value().is_empty() {
+        if self.date.is_none() {
             let (y, m, d) = (ZONE.date)(self.model.read(cx).backend.time.wall_ms());
-            self.date.update(cx, |i, cx| i.set_value(format!("{y:04}-{m:02}-{d:02}"), window, cx));
+            self.date = Some(iso(y, m, d));
         }
         self.at = (u64::MAX, None);
         self.look(cx);
@@ -123,12 +141,12 @@ impl Spending {
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let read = |i: &Entity<InputState>| i.read(cx).value().trim().to_owned();
-        let (date, vp, amount) = (read(&self.date), read(&self.vp), read(&self.amount));
+        let (date, vp, amount) = (self.date.clone().unwrap_or_default(), read(&self.vp), read(&self.amount));
         // Noon: the same day wherever it is looked at.
         let at = spending::parse_date(&date, false, &ZONE).map(|t| t + 12 * 3_600_000);
         let amount = if amount.is_empty() { Ok(None) } else { number(&amount).map(Some).ok_or("The amount isn’t a number") };
         let r = match (at, number(&vp), amount) {
-            (None, ..) => Err("Write the date like 2026-12-29".into()),
+            (None, ..) => Err("Pick a date first".into()),
             (_, None, _) => Err("Needs a VP amount".into()),
             (_, _, Err(e)) => Err(e.into()),
             (Some(at), Some(vp), Ok(a)) => self.model.read(cx).backend.spending.add(at, vp.round() as i64, a, CURRENCIES[self.currency]),
@@ -295,18 +313,29 @@ impl Spending {
             window,
             cx,
         );
-        let add = me.clone();
+        let (add, dated) = (me.clone(), me.clone());
         let form = panel()
             .flex()
             .flex_col()
             .gap(px(12.0))
             .p(px(20.0))
             .child(label("Add a purchase"))
-            .child(div().flex().child(field(&self.date)))
+            .child(date_field("bought-on", self.date.clone(), move |d, _, cx| {
+                dated.update(cx, |s, cx| {
+                    s.date = d;
+                    cx.notify();
+                })
+            }))
             .child(div().flex().child(field(&self.vp)))
             .child(div().flex().gap(px(8.0)).child(field(&self.amount)).child(currency))
             .child(div().t_2xs().text_color(FAINT).child("A US VP card on an Indian account? Pick USD: it’s converted at today’s rate."))
-            .child(btn("add-purchase", "Add").icon("plus-bold", 14.0).tone(Tone::Primary).on_click(move |w, cx| add.update(cx, |s, cx| s.add(w, cx))));
+            .child(
+                btn("add-purchase", "Add")
+                    .icon("plus-bold", 14.0)
+                    .tone(Tone::Primary)
+                    .disabled(self.vp.read(cx).value().trim().is_empty() || self.date.is_none())
+                    .on_click(move |w, cx| add.update(cx, |s, cx| s.add(w, cx))),
+            );
         let passes = match &self.passes {
             None => {
                 let me = me.clone();
@@ -317,7 +346,7 @@ impl Spending {
                     .gap(px(8.0))
                     .t_sm()
                     .text_color(MUTED)
-                    .child(div().t_num(20.0).text_color(INK).child(v.battle_passes.map_or("—".into(), |n| n.to_string())))
+                    .child(div().t_num(28.0).text_color(INK).child(v.battle_passes.map_or("—".into(), |n| n.to_string())))
                     .child(div().flex_1().min_w_0().child("× 1,000 VP, left out of the account value"))
                     .child(div().id("edit-passes").t_xs().hover(|s| s.text_color(INK)).child("Edit").on_click(move |_, w, cx| {
                         let input = cx.new(|cx| InputState::new(w, cx));
@@ -351,7 +380,7 @@ impl Spending {
         div()
             .flex()
             .flex_col()
-            .w(px((self.width * 0.28).clamp(280.0, 340.0)))
+            .w(px(side_column(window).0))
             .flex_none()
             .gap(px(20.0))
             .child(form)
@@ -448,7 +477,7 @@ impl Render for Spending {
                 if some {
                     spent
                 } else if v.fetching {
-                    "Reading Riot’s list…".into()
+                    "Fetching from Riot…".into()
                 } else {
                     "No purchases yet".into()
                 },
@@ -471,13 +500,13 @@ impl Render for Spending {
 
         let riot = v.purchases.iter().filter(|p| p.source == Source::Riot).count();
         let line = if v.fetching {
-            "Reading your payments from Riot…".to_owned()
+            "Fetching your payments from Riot…".to_owned()
         } else if let Some(e) = &v.error {
             e.clone()
         } else if let Some(t) = v.fetched_at {
             format!("Updated {} · {riot} payment{}", ago(t, now), plural(riot))
         } else if v.signed_in {
-            "Not read yet".into()
+            "Not fetched yet".into()
         } else {
             "Needs the Riot Client or a sign-in".into()
         };
@@ -503,7 +532,7 @@ impl Render for Spending {
                 d.child(btn("riot-page", "Sign in on Riot’s page").small().icon("arrow-square-out-bold", 12.0).tone(Tone::Primary).on_click(act(|s, _, cx| s.fetch(false, true, cx))))
             })
             .child(
-                btn("riot-read", if v.fetched_at.is_some() { "Refresh" } else { "Read from Riot" })
+                btn("riot-read", if v.fetched_at.is_some() { "Refresh" } else { "Fetch from Riot" })
                     .small()
                     .icon("arrows-clockwise-bold", 13.0)
                     .tone(if v.needs_sign_in { Tone::Default } else { Tone::Primary })
@@ -548,11 +577,11 @@ impl Render for Spending {
         }
         let none = rows.is_empty().then(|| {
             div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child(if v.fetching {
-                "Reading your payments from Riot…"
+                "Fetching your payments from Riot…"
             } else if v.fetched_at.is_some() {
                 "Riot has no VALORANT payments on this account."
             } else {
-                "No purchases yet. Read them from Riot, or add one on the right."
+                "No purchases yet. Fetch them from Riot, or add one on the right."
             })
         });
         let side = self.side(&v, &s.by_year, window, cx);

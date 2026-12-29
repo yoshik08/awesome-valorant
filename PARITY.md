@@ -603,7 +603,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-7 | 132 | control | Btn: Clear all cache | built | mock: files gone, catalog rebuilt at the next start |
 | Settings-8 | 190 | part | Group: Updates | built | mock in Wine; screen not seen yet |
 | Settings-9 | 192 | part | Row: Debug build / Portable build · This build can't update itself. | built | says this trial version doesn’t update itself; no portable build yet |
-| Settings-10 | 193 | control | Btn: New version on GitHub | missing | waits for a place where versions are released |
+| Settings-10 | 193 | control | Btn: New version on GitHub | built | opens this repository's releases page; lint and tests only, not pressed |
 | Settings-11 | 204 | control | Toggle: Download updates automatically · New versions download in the background. You tap Update now, and Android asks you to confirm. | Android only | |
 | Settings-12 | 206 | control | Toggle: Install updates automatically · Downloads in the background and installs itself the next time you're away, with no prompts. | built | mock in Wine; screen not seen yet |
 | Settings-13 | 208 | part | Row: Version · … → … · … (…%) · checked … … | built | mock in Wine; screen not seen yet |
@@ -808,7 +808,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc catalog:refresh | core/app.ts:620 | built | after a game update; no screen of SexyVal asks for it either |
 | rpc clipboard:write | core/app.ts:989 | built | mock |
 | rpc debug:get | core/app.ts:1017 | built | unit tests; mock |
-| rpc encounters:get | core/app.ts:911 | built | mock |
+| rpc encounters:get | core/app.ts:911 | built | mock; the "Met 3× with" mark was missing until 2026-12-30, seen in a match window |
 | rpc encounters:recent | core/app.ts:915 | built | mock |
 | rpc health:get | core/app.ts:965 | built | mock |
 | rpc health:reconnect | core/app.ts:967 | built | mock |
@@ -897,7 +897,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc ui:report | core/app.ts:988 | built | not needed: the place is read when an update installs |
 | rpc update:check | main/main.ts:533 | built | unit tests; fake update server |
 | rpc update:install | main/main.ts:534 | built | fake update server; the installer is never started yet |
-| rpc update:openReleases | main/main.ts:535 | missing | the same |
+| rpc update:openReleases | main/main.ts:535 | built | the same |
 | rpc update:status | main/main.ts:532 | built | unit tests |
 | rpc val:addDevice | core/app.ts:665 | built | mock, off-screen run of the app, fake /val |
 | rpc val:cancelDevice | core/app.ts:669 | built | end-to-end test |

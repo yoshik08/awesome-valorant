@@ -147,7 +147,7 @@ impl Palette {
             _ = shell.update(cx, |s, cx| {
                 s.close_palette(window, cx);
                 match row {
-                    Row::Nav(i) => s.jump(NAVS[i].2, window, cx),
+                    Row::Nav(i) => s.jump(NAVS[i].2, cx),
                     Row::Skin(_) => {
                         if let Some(skin) = skin {
                             s.open_skin(OpenSkin { skin, ctx: SkinContext::default() }, window, cx);

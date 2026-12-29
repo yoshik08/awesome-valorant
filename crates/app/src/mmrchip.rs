@@ -21,13 +21,13 @@ fn tip(found: Option<(Confidence, usize)>) -> String {
 /// `v` is `None` while it loads. A click opens `who`'s MMR.
 pub fn mmr_chip(v: Option<&MmrView>, icon: Option<String>, who: String, shell: WeakEntity<Shell>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let said = match v {
-        Some(v) => div().child(label(v.solo.usable, &tier_name(v.solo.est_tier as f64, false))),
+        Some(v) => div().child(label(v.solo.usable, &tier_name(v.solo.est_tier as f64, false).to_uppercase())),
         None => div().w(px(96.0)).h(px(12.0)).child(skeleton(SharedString::from(format!("mmr-wait-{who}")), 6.0)),
     };
     div()
         .id(SharedString::from(format!("mmr-chip-{who}")))
         .flex()
-        .h(px(32.0))
+        .h(px(28.0))
         .items_center()
         .gap(px(6.0))
         .rounded_full()
@@ -35,8 +35,8 @@ pub fn mmr_chip(v: Option<&MmrView>, icon: Option<String>, who: String, shell: W
         .hover(|s| s.bg(white(0.14)))
         .cursor_pointer()
         .pl(px(6.0))
-        .pr(px(12.0))
-        .t_sm()
+        .pr(px(10.0))
+        .t_xs()
         .medium()
         .text_color(INK)
         .child(rank_icon(icon.as_ref(), 20.0, window, cx))

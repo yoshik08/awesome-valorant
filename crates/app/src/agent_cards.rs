@@ -40,6 +40,7 @@ impl LiveScreen {
             .child(div().truncate().t_head(19.0).text_color(INK).child(r.agent.as_ref().map_or_else(|| "—".to_owned(), |a| a.0.clone())))
             .child(div().t_sm().text_color(MUTED).child(self.name(r, id("name"))))
             .children(r.level.filter(|_| r.name.is_none()).map(|l| div().t_xs().text_color(FAINT).child(format!("Level {l}"))))
+            .children((!r.is_me).then(|| crate::met::chip(&r.puuid, id("met"), cx)).flatten().map(|c| div().flex().mt(px(4.0)).child(c)))
             .children(party.map(|(c, t)| div().flex().mt(px(6.0)).child(div().rounded_full().bg(alpha(c, 0.12)).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(c).child(t))));
         let facts = div()
             .flex()

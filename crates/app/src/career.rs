@@ -2,6 +2,7 @@
 
 use crate::backend::{Level, Model};
 use crate::charts;
+use crate::date_field::date_field;
 use crate::load::{self, Load};
 use crate::mmrchip::mmr_chip;
 use crate::motion::Scroller;
@@ -21,10 +22,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use sv_core::career::{FormView, verdict};
 use sv_core::mmr::MmrView;
+use sv_core::spending::ZONE;
+use sv_shared::archive::iso;
 use sv_shared::career::*;
 use sv_shared::live::{queue_name, tracker_url};
 use sv_shared::matches::Outcome;
 use sv_shared::rounds::{Reason, fmt_swing, round};
+use sv_shared::spending::parse_date;
 
 const TABS: [&str; 5] = ["Matches", "Analysis", "Rounds", "Lifetime", "Recent players"];
 const ROW: f32 = 57.0;
@@ -188,7 +192,6 @@ enum Pick {
     Agent,
     Map,
     Result,
-    Since,
 }
 
 /// What was picked for a player this run.
@@ -197,8 +200,16 @@ struct Look2 {
     queue: Option<String>,
     tab: usize,
     filter: Filter,
-    /// Which choice of "since" is on.
-    since: usize,
+}
+
+const LOOKUPS: usize = 6;
+
+/// `name` on top, once.
+fn added(mut l: Vec<String>, name: String) -> Vec<String> {
+    l.retain(|n| n.to_lowercase() != name.to_lowercase());
+    l.insert(0, name);
+    l.truncate(LOOKUPS);
+    l
 }
 
 type People = Vec<(Encounter, Option<(String, String)>)>;
@@ -225,6 +236,10 @@ pub struct Career {
     life: Load<Lifetime>,
     life_count: usize,
     people: Load<People>,
+    /// Filters the players you met.
+    met: Entity<InputState>,
+    /// The last few players looked up here, and who was added last.
+    looked: Vec<String>,
     chip: Load<MmrView>,
     menu: Option<(Pick, Instant)>,
     lookup: Entity<InputState>,
@@ -263,6 +278,8 @@ impl Career {
             life: Load::default(),
             life_count: 20,
             people: Load::default(),
+            met: cx.new(|cx| InputState::new(window, cx).placeholder("Filter")),
+            looked: Vec::new(),
             chip: Load::default(),
             menu: None,
             lookup,
@@ -471,12 +488,88 @@ impl Career {
         cx.notify();
     }
 
+    /// The players looked up last, newest first: `whose` keeps its own six.
+    fn lookups(&self, cx: &App) -> Vec<String> {
+        let all = self.model.read(cx).backend.settings.value("recentLookups").unwrap_or_default();
+        let list = self.owner.as_ref().and_then(|o| all[o].as_array().cloned()).unwrap_or_default();
+        list.iter().filter_map(|n| n.as_str().map(str::to_owned)).take(LOOKUPS).collect()
+    }
+
+    /// Someone else's page is open and has a name: that name goes to the top of the list.
+    fn remember(&mut self, cx: &mut Context<Self>) {
+        let Some(name) = self.profile.v.as_ref().filter(|p| self.target.is_some() && !p.is_me).and_then(|p| p.name.as_ref()).map(|(n, t)| format!("{n}#{t}")) else { return };
+        let Some(owner) = self.owner.clone().filter(|_| self.looked.first() != Some(&name)) else { return };
+        self.looked = added(self.lookups(cx), name);
+        let settings = &self.model.read(cx).backend.settings;
+        let mut all = settings.value("recentLookups").unwrap_or_default();
+        if !all.is_object() {
+            all = serde_json::json!({});
+        }
+        all[owner] = serde_json::json!(self.looked);
+        settings.set("recentLookups", all);
+    }
+
+    /// Hangs under the look-up field while one types in it.
+    fn recent(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if !self.lookup.read(cx).focus_handle(cx).is_focused(window) {
+            return None;
+        }
+        let q = self.lookup.read(cx).value().trim().to_lowercase();
+        let rows: Vec<_> = self
+            .lookups(cx)
+            .into_iter()
+            .filter(|n| n.to_lowercase().contains(&q))
+            .enumerate()
+            .map(|(i, name)| {
+                div()
+                    .id(("looked", i))
+                    .w_full()
+                    .truncate()
+                    .rounded(px(18.0))
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .t_sm()
+                    .text_color(INK)
+                    .hover(|s| s.bg(white(0.08)))
+                    .child(name.clone())
+                    // Before the field loses the keyboard, which would take this list away.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |s, _, window, cx| {
+                            cx.stop_propagation();
+                            s.lookup.update(cx, |i, cx| i.set_value(name.clone(), window, cx));
+                            s.find(window, cx);
+                        }),
+                    )
+            })
+            .collect();
+        (!rows.is_empty()).then(|| {
+            div().absolute().top(px(42.0)).right_0().w_full().child(
+                deferred(
+                    div()
+                        .occlude()
+                        .w_full()
+                        .rounded(px(22.0))
+                        .bg(MENU)
+                        .border_1()
+                        .border_color(white(0.12))
+                        .p(px(4.0))
+                        .child(div().px(px(12.0)).pt(px(6.0)).pb(px(4.0)).t_2xs().text_color(FAINT).child("Recent"))
+                        .children(rows),
+                )
+                .with_priority(2),
+            )
+        })
+    }
+
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let q = self.lookup.read(cx).value().trim().to_owned();
         if q.is_empty() || self.finding {
             return;
         }
         self.finding = true;
+        // The list of recent ones goes with the keyboard.
+        window.blur(cx);
         let b = self.model.read(cx).backend.clone();
         cx.spawn_in(window, async move |this, cx| {
             let c = b.career.clone();
@@ -574,7 +667,25 @@ impl Career {
         let current = rank("rank-now", p.rank.as_ref(), Some(p.rr), window, cx);
         let peak = rank("rank-peak", p.peak.as_ref(), None, window, cx);
         let card = p.card.as_ref().and_then(|c| art(std::slice::from_ref(c), 580.0, 188.0, Look::Cover, 0.0, 1.0, 0.0, window, cx));
-        let tracker = p.name.as_ref().and_then(|(n, t)| tracker_url(n, t)).map(|u| btn("tracker", "tracker.gg").small().icon("arrow-square-out-bold", 12.0).on_click(move |_, cx| cx.open_url(&u)));
+        let tracker = p.name.as_ref().and_then(|(n, t)| tracker_url(n, t)).map(|u| {
+            div()
+                .id("tracker")
+                .flex()
+                .h(px(28.0))
+                .items_center()
+                .gap(px(6.0))
+                .rounded_full()
+                .bg(white(0.08))
+                .hover(|s| s.bg(white(0.14)))
+                .px(px(10.0))
+                .t_xs()
+                .medium()
+                .text_color(INK)
+                .child("tracker.gg")
+                .child(icon("arrow-square-out-bold", 12.0, INK))
+                .tooltip(tooltip("Opens tracker.gg in your browser"))
+                .on_click(move |_, _, cx| cx.open_url(&u))
+        });
         let chip = self.chip.v.as_ref().map(|v| {
             let icon = self.model.read(cx).backend.players.content().rank(v.solo.est_tier).and_then(|r| r.icon);
             mmr_chip(Some(v), icon, v.puuid.clone(), self.shell.clone(), window, cx)
@@ -611,15 +722,15 @@ impl Career {
                                     .min_w_0()
                                     .child(div().t_head(20.0).text_color(INK).child(riot_id("career-name", p.name.as_ref(), if p.is_me { "You" } else { "Name unavailable" }, &self.model)))
                                     .child(div().mt(px(2.0)).h(px(16.0)).truncate().t_xs().text_color(MUTED).child(sub.join(" · ")))
-                                    .child(div().mt(px(10.0)).h(px(32.0)).flex().gap(px(8.0)).children(tracker).children(chip)),
+                                    .child(div().mt(px(10.0)).h(px(28.0)).flex().gap(px(8.0)).children(tracker).children(chip)),
                             )
                             .child(
                                 div()
                                     .flex()
                                     .flex_none()
                                     .gap(px(28.0))
-                                    .child(div().child(div().t_2xs().text_color(MUTED).child("Current")).child(current))
-                                    .child(div().child(div().t_2xs().text_color(MUTED).child("Peak")).child(peak)),
+                                    .child(div().child(div().mb(px(4.0)).t_2xs().text_color(MUTED).child("Current")).child(current))
+                                    .child(div().child(div().mb(px(4.0)).t_2xs().text_color(MUTED).child("Peak")).child(peak)),
                             ),
                     )
                     .child(
@@ -657,10 +768,12 @@ impl Career {
             )
     }
 
-    fn select(&self, pick: Pick, id: &'static str, label: String, width: f32, options: Vec<(SharedString, Option<SharedString>, bool, Click)>, window: &Window, cx: &Context<Self>) -> Div {
+    fn select(&self, pick: Pick, id: &'static str, label: String, wide: f32, options: Vec<(SharedString, Option<SharedString>, bool, Click)>, window: &Window, cx: &Context<Self>) -> Div {
         let (me, away) = (cx.entity(), cx.entity());
         let open = self.menu.filter(|m| m.0 == pick).map(|m| m.1);
-        Select { id, label: label.into(), width, open, options }.show(
+        Select { id, label: label.into(), width: 200.0, open, options }.show_as(
+            wide,
+            32.0,
             move |_, cx| {
                 me.update(cx, |s, cx| {
                     s.menu = if open.is_some() { None } else { Some((pick, Instant::now())) };
@@ -680,7 +793,6 @@ impl Career {
 
     fn filters(&self, window: &Window, cx: &Context<Self>) -> Div {
         const RESULTS: [(&str, Option<Outcome>); 4] = [("Any result", None), ("Wins", Some(Outcome::Won)), ("Losses", Some(Outcome::Lost)), ("Draws", Some(Outcome::Draw))];
-        const SINCE: [(&str, i64); 5] = [("Any time", 0), ("Today", 1), ("Last 7 days", 7), ("Last 30 days", 30), ("Last 90 days", 90)];
         let me = cx.entity();
         let set = |f: Box<dyn Fn(&mut Look2)>| {
             let me = me.clone();
@@ -706,14 +818,9 @@ impl Career {
         };
         let ((agent, agents), (map, maps)) = (list(false, "Any agent"), list(true, "Any map"));
         let results = RESULTS.iter().map(|(n, r)| ((*n).into(), None, f.result == *r, set(Box::new(|l| l.filter.result = *r)))).collect();
-        let now = self.model.read(cx).backend.time.wall_ms();
-        let since = SINCE
-            .iter()
-            .enumerate()
-            .map(|(i, (n, days))| ((*n).into(), None, self.look.since == i, set(Box::new(move |l| (l.since, l.filter.from) = (i, (*days > 0).then(|| when::midnight(now) - (days - 1) * 86_400_000))))))
-            .collect();
+        let since = cx.entity();
         let clear = (*f != Filter::default()).then(|| {
-            let go = set(Box::new(|l| (l.filter, l.since) = (Filter::default(), 0)));
+            let go = set(Box::new(|l| l.filter = Filter::default()));
             btn("clear-filters", "Clear").small().tone(Tone::Ghost).on_click(move |w, cx| go(w, cx))
         });
         div()
@@ -721,11 +828,19 @@ impl Career {
             .flex_wrap()
             .items_center()
             .gap(px(8.0))
-            .child(self.select(Pick::Queue, "pick-queue", name(&q), 190.0, queue, window, cx))
-            .child(self.select(Pick::Agent, "pick-agent", agent, 180.0, agents, window, cx))
-            .child(self.select(Pick::Map, "pick-map", map, 160.0, maps, window, cx))
-            .child(self.select(Pick::Result, "pick-result", RESULTS.iter().find(|r| r.1 == f.result).map_or("", |r| r.0).into(), 150.0, results, window, cx))
-            .child(self.select(Pick::Since, "pick-since", SINCE[self.look.since].0.into(), 160.0, since, window, cx))
+            .child(self.select(Pick::Queue, "pick-queue", name(&q), 132.0, queue, window, cx))
+            .child(self.select(Pick::Agent, "pick-agent", agent, 112.0, agents, window, cx))
+            .child(self.select(Pick::Map, "pick-map", map, 104.0, maps, window, cx))
+            .child(self.select(Pick::Result, "pick-result", RESULTS.iter().find(|r| r.1 == f.result).map_or("", |r| r.0).into(), 118.0, results, window, cx))
+            .child(
+                date_field("played-since", f.from.map(|t| (ZONE.date)(t)).map(|(y, m, d)| iso(y, m, d)), move |d, _, cx| {
+                    let from = d.and_then(|d| parse_date(&d, false, &ZONE));
+                    since.update(cx, |s, cx| s.set(|l| l.filter.from = from, cx))
+                })
+                .or("Played since")
+                .small()
+                .wide(144.0),
+            )
             .children(clear)
     }
 
@@ -785,7 +900,7 @@ impl Career {
             if rows.is_empty() && total > 0 && !self.paging && !busy {
                 return note(
                     format!("None of the {total} matches loaded so far fits these filters."),
-                    Some(btn("clear-2", "Clear filters").small().on_click(act(|s, cx| s.set(|l| (l.filter, l.since) = (Filter::default(), 0), cx)))),
+                    Some(btn("clear-2", "Clear filters").small().on_click(act(|s, cx| s.set(|l| l.filter = Filter::default(), cx)))),
                 );
             }
             if p.missing > 0 && !busy {
@@ -888,9 +1003,9 @@ impl Career {
         let me = cx.entity();
         let who = self.who(cx).unwrap_or_default();
         let four = |l: Vec<Div>| div().mt(px(16.0)).flex().gap(px(16.0)).children(l.into_iter().map(|d| d.flex_1()));
-        let head = |t: &'static str| div().t_head(16.0).text_color(INK).child(t);
+        let head = |t: SharedString| div().t_head(16.0).text_color(INK).child(t);
         let half = |t: &'static str, l: &[Reason], good: bool, none: &'static str| {
-            panel().flex_1().min_w_0().p(px(20.0)).child(head(t)).child(div().mt(px(12.0)).child(if l.is_empty() { div().t_sm().text_color(MUTED).child(none) } else { reasons(l, good) }))
+            panel().flex_1().min_w_0().p(px(20.0)).child(head(t.into())).child(div().mt(px(12.0)).child(if l.is_empty() { div().t_sm().text_color(MUTED).child(none) } else { reasons(l, good) }))
         };
         let mates = v.mates.iter().enumerate().map(|(i, m)| {
             div()
@@ -955,7 +1070,11 @@ impl Career {
                         div()
                             .flex()
                             .justify_between()
-                            .child(div().child(head("Round by round")).child(div().mt(px(4.0)).t_xs().text_color(MUTED).child(format!("Last {} matches, {} rounds replayed", f.matches, f.rounds))))
+                            .child(
+                                div()
+                                    .child(head(format!("Last {} matches, round by round", f.matches).into()))
+                                    .child(div().mt(px(4.0)).t_xs().text_color(MUTED).child(format!("{} rounds replayed", f.rounds))),
+                            )
                             .child(
                                 btn("form-again", if self.form.busy { "Working…" } else { "Refresh" })
                                     .small()
@@ -976,7 +1095,7 @@ impl Career {
                         stat("Util / round", f.casts_per_round.map_or("–".into(), |c| format!("{c:.1}")), INK),
                     ])),
             )
-            .child(div().flex().items_start().gap(px(16.0)).child(half("What wins you rounds", &f.strengths, true, "Nothing stands out yet.")).child(half(
+            .child(div().flex().gap(px(16.0)).child(half("What wins you rounds", &f.strengths, true, "Nothing stands out yet.")).child(half(
                 "What loses you rounds",
                 &f.weaknesses,
                 false,
@@ -985,13 +1104,13 @@ impl Career {
             .child(
                 panel()
                     .p(px(20.0))
-                    .child(head("Your lobbies, learned"))
+                    .child(head("Your lobbies, learned".into()))
                     .child(div().mt(px(4.0)).t_xs().text_color(MUTED).child(format!("The round model refitted on these {} rounds.", f.rounds)))
                     .child(four(vec![stat("First kill → round", percent(v.model[0]), INK), stat("5v5 after a plant", percent(v.model[1]), INK), stat("Full buy vs eco", percent(v.model[2]), INK)]))
                     .child(div().mt(px(8.0)).t_2xs().text_color(FAINT).child("Published: 68.6% · about 70% · 85.0%")),
             )
-            .when(!v.mates.is_empty(), |d| d.child(panel().p(px(20.0)).child(head("Teammates (2+ games with you)")).child(div().mt(px(4.0)).children(mates))))
-            .child(panel().p(px(20.0)).child(head("Match by match")).child(div().mt(px(4.0)).children(list)))
+            .when(!v.mates.is_empty(), |d| d.child(panel().p(px(20.0)).child(head("Teammates (2+ games with you)".into())).child(div().mt(px(4.0)).children(mates))))
+            .child(panel().p(px(20.0)).child(head("Match by match".into())).child(div().mt(px(4.0)).children(list)))
             .child(div().t_2xs().text_color(FAINT).child(WHAT))
     }
 
@@ -1132,8 +1251,10 @@ impl Career {
     fn people(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Some(l) = &self.people.v else { return div().h(px(256.0)).child(skeleton("people", 20.0)) };
         let names = self.model.read(cx).backend.players.content();
+        let q = self.met.read(cx).value().trim().to_lowercase();
         let rows: Vec<_> = l
             .iter()
+            .filter(|(_, n)| q.is_empty() || n.as_ref().is_some_and(|(n, t)| format!("{n}#{t}").to_lowercase().contains(&q)))
             .enumerate()
             .map(|(i, (e, name))| {
                 let side = |n: usize, w: usize, what: &str| (n > 0).then(|| format!("{n}× {what} ({w}–{})", n - w));
@@ -1150,7 +1271,7 @@ impl Career {
                     .border_t_1()
                     .border_color(white(0.06))
                     .hover(|s| s.bg(white(0.03)))
-                    .child(face(look.as_ref(), 32.0, 8.0, window, cx))
+                    .child(face(look.as_ref(), 32.0, 16.0, window, cx))
                     .child(
                         div().flex_1().min_w_0().child(div().t_sm().text_color(INK).child(riot_id(("person-name", i), name.as_ref(), "Unknown player", &self.model))).child(
                             div()
@@ -1167,9 +1288,19 @@ impl Career {
         let none = rows.is_empty();
         panel()
             .overflow_hidden()
-            .child(div().px(px(20.0)).py(px(12.0)).t_xs().text_color(MUTED).child(format!("Players you’ve met in 2+ matches · {}", l.len())))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.0))
+                    .px(px(20.0))
+                    .py(px(12.0))
+                    .child(div().t_xs().medium().text_color(MUTED).child(format!("Players you’ve met in 2+ matches · {}", l.len())))
+                    .child(div().flex().w(px(176.0)).h(px(32.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(&self.met).text_size(px(13.0)).px_0().appearance(false))),
+            )
             .children(rows)
-            .when(none, |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No repeat players in your saved matches yet.")))
+            .when(none, |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child(if l.is_empty() { "No repeat players in your cached matches yet." } else { "Nobody matches." })))
     }
 }
 
@@ -1191,6 +1322,8 @@ impl Render for Career {
         let mine = self.target.is_none();
         let shell = self.shell.clone();
         let find = cx.entity();
+        self.remember(cx);
+        let ready = !self.finding && self.model.read(cx).whose().is_some() && !self.lookup.read(cx).value().trim().is_empty();
         let top = div()
             .mb(px(16.0))
             .flex()
@@ -1207,9 +1340,10 @@ impl Render for Career {
             )
             .child(
                 div()
+                    .relative()
                     .flex()
                     .h(px(36.0))
-                    .w(px(288.0))
+                    .w(px(if win >= px(1280.0) { 288.0 } else { 240.0 }))
                     .items_center()
                     .rounded_full()
                     .bg(white(0.08))
@@ -1226,11 +1360,12 @@ impl Render for Career {
                             .rounded_full()
                             .t_xs()
                             .medium()
-                            .text_color(MUTED)
-                            .hover(|s| s.bg(white(0.1)).text_color(INK))
+                            .text_color(if ready { INK } else { FAINT })
+                            .when(ready, |d| d.hover(|s| s.bg(white(0.1))))
                             .child(if self.finding { "Looking…" } else { "Look up" })
                             .on_click(move |_, w, cx| find.update(cx, |s, cx| s.find(w, cx))),
-                    ),
+                    )
+                    .children(self.recent(window, cx)),
             );
         let page =
             if self.who(cx).is_none() {
@@ -1260,12 +1395,21 @@ impl Render for Career {
                         .children(err.map(error_note))
                         .child(head)
                         .children(saved.map(|t| saved_note(t, now)))
-                        .child(div().flex().child(segmented("career-tabs", TABS.into_iter().take(if mine { 5 } else { 4 }), tab, move |i, _, cx| me.update(cx, |s, cx| s.set(|l| l.tab = i, cx)))))
-                        .children(filters)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_between()
+                                .gap_x(px(16.0))
+                                .gap_y(px(12.0))
+                                .child(segmented("career-tabs", TABS.into_iter().take(if mine { 5 } else { 4 }), tab, move |i, _, cx| me.update(cx, |s, cx| s.set(|l| l.tab = i, cx))))
+                                .children(filters),
+                        )
                         .child(body),
                 )
             };
-        let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
+        let bar = self.scroll.bar();
         div()
             .relative()
             .size_full()

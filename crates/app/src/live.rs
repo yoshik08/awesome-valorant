@@ -330,7 +330,7 @@ impl LiveScreen {
 
     fn line(&self, r: &Row, enemy: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let id = |k: &str| SharedString::from(format!("{k}-{}-{}", r.team, r.puuid));
-        let face = r.agent.as_ref().and_then(|a| a.1.clone()).and_then(|i| art(&[i], 36.0, 36.0, Look::Cover, 12.0, 1.0, 0.0, window, cx));
+        let face = r.agent.as_ref().and_then(|a| a.1.clone()).and_then(|i| art(&[i], 36.0, 36.0, Look::Cover, 18.0, 1.0, 0.0, window, cx));
         let (doing, color) = match r.picking.as_deref() {
             None => ("", FAINT),
             Some("locked") => ("Locked · ", DEF),
@@ -342,6 +342,10 @@ impl LiveScreen {
             (Some(a), _) => a.0.clone(),
             _ => "—".into(),
         };
+        let level = r.level.map_or(String::new(), |l| format!(" · Lv {l}"));
+        let line = format!("{doing}{agent}{level}");
+        let paint = |c: Rgba, bold: bool| HighlightStyle { color: Some(crate::theme::hsla(c)), font_weight: bold.then_some(FontWeight::SEMIBOLD), ..Default::default() };
+        let colors = vec![(0..doing.len(), paint(color, color == DEF)), (line.len() - level.len()..line.len(), paint(FAINT, false))];
         let badge = |t: String, fg: Rgba, bg: Rgba| div().flex_none().rounded_full().bg(bg).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(fg).child(t);
         let party = r.party.map(|(n, size)| (rgb(PARTIES[n % PARTIES.len()]), format!("{} {} · {size}", if enemy { "Enemy party" } else { "Party" }, (b'A' + (n % 26) as u8) as char)));
         div()
@@ -350,7 +354,7 @@ impl LiveScreen {
             .items_center()
             .gap(px(12.0))
             .children(party.as_ref().map(|p| div().absolute().left(px(-10.0)).top_0().bottom_0().w(px(3.0)).rounded_full().bg(p.0)))
-            .child(div().relative().size(px(36.0)).flex_none().rounded(px(12.0)).bg(white(0.05)).children(face))
+            .child(div().relative().size(px(36.0)).flex_none().rounded_full().bg(white(0.05)).children(face))
             .child(
                 div()
                     .flex_1()
@@ -366,19 +370,15 @@ impl LiveScreen {
                             .text_color(INK)
                             .child(self.name(r, id("name")))
                             .when(r.is_me, |d| d.child(badge("You".into(), INK, white(0.15))))
-                            .children(party.map(|(c, t)| badge(t, c, alpha(c, 0.12)))),
+                            .children(party.map(|(c, t)| badge(t, c, alpha(c, 0.12))))
+                            .children((!r.is_me).then(|| crate::met::chip(&r.puuid, id("met"), cx)).flatten()),
                     )
-                    .child(
-                        div()
-                            .mt(px(1.0))
-                            .flex()
-                            .t_xs()
-                            .text_color(MUTED)
-                            .child(div().text_color(color).child(doing))
-                            .child(agent)
-                            .children(r.level.map(|l| div().text_color(FAINT).child(format!(" · Lv {l}"))))
-                            .children(self.mains(r, id("mains"), window, cx)),
-                    ),
+                    .child(div().mt(px(1.0)).flex().min_w_0().t_xs().text_color(MUTED).child(div().min_w_0().truncate().child(StyledText::new(line).with_highlights(colors))).children(self.mains(
+                        r,
+                        id("mains"),
+                        window,
+                        cx,
+                    ))),
             )
             .child(self.ranks(r, id("rank"), window, cx))
             .child(Self::score(r, id("score")))
@@ -435,7 +435,7 @@ impl LiveScreen {
     fn last_five(&self, r: &Row, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let (won, lost, kd, acs) = form(&r.past);
         let line = |p: &Past, window: &mut Window, cx: &mut Context<Self>| {
-            let face = p.agent.as_ref().and_then(|a| a.1.clone()).and_then(|i| art(&[i], 40.0, 40.0, Look::Cover, 12.0, 1.0, 0.0, window, cx));
+            let face = p.agent.as_ref().and_then(|a| a.1.clone()).and_then(|i| art(&[i], 40.0, 40.0, Look::Cover, 20.0, 1.0, 0.0, window, cx));
             let l = &p.line;
             let c = outcome(Some(l.result));
             div()
@@ -445,15 +445,15 @@ impl LiveScreen {
                 .px(px(12.0))
                 .py(px(10.0))
                 .child(div().w(px(6.0)).h(px(32.0)).rounded_full().bg(c))
-                .child(div().relative().size(px(40.0)).flex_none().rounded(px(12.0)).bg(white(0.05)).children(face))
-                .child(div().flex_1().min_w_0().child(div().t_base().semibold().text_color(INK).child(p.map.clone())).child(div().t_xs().text_color(MUTED).child(format!(
+                .child(div().relative().size(px(40.0)).flex_none().rounded_full().bg(white(0.05)).children(face))
+                .child(div().flex_1().min_w_0().child(div().body(16.0, 22.0).semibold().text_color(INK).child(p.map.clone())).child(div().t_xs().text_color(MUTED).child(format!(
                     "{} · {}",
                     p.agent.as_ref().map_or("—", |a| a.0.as_str()),
                     p.queue
                 ))))
                 .child(div().w(px(76.0)).text_right().t_sm().tabular().text_color(INK).child(format!("{}/{}/{}", l.kills, l.deaths, l.assists)))
                 .child(div().w(px(64.0)).text_right().t_sm().tabular().text_color(MUTED).child(if l.acs > 0 { format!("{} ACS", l.acs) } else { "–".into() }))
-                .child(div().w(px(52.0)).text_right().t_num(15.0).text_color(c).child(l.score.clone()))
+                .child(div().w(px(52.0)).text_right().t_num(16.0).text_color(c).child(l.score.clone()))
         };
         let lines: Vec<_> = r.past.iter().map(|p| line(p, window, cx)).collect();
         let part = |t: String, c: Rgba| div().text_color(c).child(t);
@@ -588,38 +588,37 @@ impl LiveScreen {
             } else {
                 "Red attacks first, Blue defends first. For this queue it is assumed from competitive, unverified."
             };
+            if !large {
+                let badge = div().id("side").rounded_full().bg(alpha(c, 0.2)).px(px(18.0)).py(px(7.0)).t_title(18.0).text_color(c).child(word);
+                return badge.tooltip(tooltip(why));
+            }
             div()
                 .id("side")
                 .flex()
                 .flex_col()
-                .w(px(if large { 152.0 } else { 120.0 }))
-                .h(px(if large { 108.0 } else { 84.0 }))
+                .w(px(152.0))
+                .h(px(108.0))
                 .items_center()
                 .justify_center()
                 .rounded(px(26.0))
                 .bg(Rgba { r: c.r * 0.18, g: c.g * 0.18, b: c.b * 0.18, a: 0.9 })
                 .text_color(c)
-                .child(div().t_title(if large { 48.0 } else { 34.0 }).child(word))
+                .child(div().t_title(48.0).child(word))
                 .child(div().mt(px(4.0)).t_xs().medium().child(long))
                 .tooltip(tooltip(why))
         });
-        let timer = div()
-            .flex()
-            .flex_none()
-            .items_end()
-            .gap(px(28.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .child(div().t_num(52.0).text_color(left.map_or(FAINT, |l| if l <= 10 { WARN } else { INK })).child(left.map_or("--".to_owned(), |l| l.to_string())))
-                    .child(div().t_xs().text_color(MUTED).child("seconds left")),
-            )
-            .children(which);
+        let timer = div().flex().flex_none().items_end().gap(px(28.0)).child(
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .child(div().t_num(56.0).line_height(px(56.0)).text_color(left.map_or(FAINT, |l| if l <= 10 { WARN } else { INK })).child(left.map_or("--".to_owned(), |l| l.to_string())))
+                .child(div().mt(px(6.0)).t_xs().text_color(MUTED).child("seconds left")),
+        );
         let shell = self.shell.clone();
-        let loadout = btn("to-loadout", "Loadout and skins").small().tone(Tone::Ghost).icon("arrow-right-bold", 13.0).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.go(View::Loadout, cx)));
-        let timer = div().flex().flex_col().flex_none().items_end().gap(px(10.0)).child(timer).child(loadout);
+        let loadout =
+            btn("to-loadout", "Loadout and skins").small().tone(Tone::Ghost).icon_after("arrow-right-bold", 13.0).on_click(move |_, cx| _ = shell.update(cx, |s, cx| s.go(View::Loadout, cx)));
+        let timer = timer.child(div().flex().flex_col().flex_none().items_end().gap(px(10.0)).children(which).child(loadout));
         let ranks = large.then(|| self.enemy_ranks(v, window, cx)).flatten();
         let chips = vec!["Agent select".into(), v.mode.clone(), v.queue.clone(), format!("Team {}", if v.team.is_empty() { "?" } else { &v.team })];
         let banner = self.banner(v.map.as_ref(), true, side, chips, timer, window, cx);
@@ -635,7 +634,7 @@ impl LiveScreen {
                     .h(px(44.0))
                     .items_center()
                     .justify_center()
-                    .rounded(px(12.0))
+                    .rounded(px(18.0))
                     .bg(if on { alpha(ATTACK, 0.2) } else { white(0.05) })
                     .when(on, |d| d.child(icon("lock-fill", 15.0, ATTACK)))
             };
@@ -765,7 +764,7 @@ impl LiveScreen {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().t_xs().text_color(FAINT).child("Click a player for ranks, SV Score, their last five, lifetime stats and estimated MMR. Click a name to copy it."))
+                    .child(div().t_xs().text_color(FAINT).child("Click a player for ranks, SV Score, their last five, lifetime stats and estimated MMR."))
                     .child(
                         div()
                             .flex()
@@ -831,6 +830,8 @@ impl LiveScreen {
         let name = m.me.as_ref().and_then(|r| r.name.clone()).map(|(n, t)| if t.is_empty() { n } else { format!("{n}#{t}") }).or_else(|| m.account_name()).unwrap_or("Live".into());
         let me = m.me.as_deref().cloned().unwrap_or_default();
         let past = self.last_five(&me, window, cx);
+        const SIDES: &str = "Red attacks first, Blue defends first.";
+        let win = f32::from(window.viewport_size().width);
         div()
             .max_w(px(1180.0))
             .mx_auto()
@@ -855,14 +856,18 @@ impl LiveScreen {
             )
             .children(q.map(|q| Self::queue(q, now)))
             .child(
-                div().flex().items_start().gap(px(20.0)).child(past).child(
+                div().flex().items_start().gap(px(if win >= 1280.0 { 24.0 } else { 20.0 })).child(past).child(
                     panel()
-                        .w(px(300.0))
+                        .w(px((win * 0.26).clamp(260.0, 340.0).floor()))
                         .flex_none()
                         .p(px(24.0))
                         .child(div().t_head(16.0).text_color(INK).child("Starting side"))
-                        .child(div().mt(px(8.0)).t_sm().text_color(INK).child("Red attacks first, Blue defends first."))
-                        .child(div().mt(px(2.0)).t_sm().text_color(MUTED).child("Agent select shows your side here."))
+                        .child(
+                            div().mt(px(8.0)).t_sm().text_color(MUTED).child(
+                                StyledText::new(format!("{SIDES} Agent select shows your side, and the overlay can show it over the game."))
+                                    .with_highlights([(0..SIDES.len(), HighlightStyle { color: Some(crate::theme::hsla(INK)), ..Default::default() })]),
+                            ),
+                        )
                         .child(div().mt(px(12.0)).t_xs().text_color(FAINT).child("Checked on competitive matches; other spike queues are assumed to match.")),
                 ),
             )
@@ -897,6 +902,8 @@ impl LiveScreen {
     }
 }
 
+const ABOUT: &str = "SV Score is SexyVal’s own 0–1000 rating from the last five matches (ACS, K/D, ADR, HS%, first bloods, wins). ≈ marks an estimated Tracker Score from recent scored matches. SV Score requires at least three matches with round data.";
+
 crate::shell::page!(LiveScreen);
 
 impl Render for LiveScreen {
@@ -918,8 +925,8 @@ impl Render for LiveScreen {
             Live::AgentSelect(v) => self.agent_select(v, side, now, window, cx),
             Live::InGame(v) => self.in_game(v, side, window, cx),
         };
-        let page = div().pb(px(40.0)).child(body).child(div().px(px(side)).pt(px(16.0)).t_xs().text_color(FAINT).child("SV Score is SexyVal’s own 0–1000 rating from the last five matches (ACS, K/D, ADR, HS%, first bloods, wins). ≈ marks an estimated Tracker Score from recent matches. SV Score needs three matches with round data."));
-        let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
+        let page = div().pb(px(40.0)).child(body).when(matches!(&*live, Live::InGame(_)), |d| d.child(div().px(px(side)).pt(px(16.0)).t_xs().text_color(FAINT).child(ABOUT)));
+        let bar = self.scroll.bar();
         div()
             .relative()
             .size_full()

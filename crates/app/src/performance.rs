@@ -79,26 +79,25 @@ impl Render for Performance {
             .items_center()
             .justify_between()
             .gap(px(24.0))
-            .py(px(14.0))
+            .py(px(16.0))
             .child(
                 div()
                     .min_w_0()
-                    .child(div().t_base().text_color(INK).child("Lightweight mode"))
-                    .child(div().mt(px(2.0)).t_sm().text_color(MUTED).child("Keeps Awesome Valorant out of the game’s way. Live, the overlay, account switching and your store never wait.")),
+                    .child(div().t_sm().text_color(INK).child("Lightweight mode"))
+                    .child(div().mt(px(2.0)).t_xs().text_color(MUTED).child("Keeps Awesome Valorant out of the game’s way. Live, the overlay, account switching and your store never wait.")),
             )
             .child(pick);
         let facts = [
             ("Now", if m.lite { "Lightweight" } else { "Normal" }.to_owned()),
             ("Valorant", if running { "Running" } else { "Not running" }.into()),
-            ("This app’s CPU", self.now.map_or("—".into(), |n| format!("{:.1} %", n.0))),
+            ("This app’s CPU", self.now.map_or("—".into(), |n| format!("{:.1}%", n.0))),
             ("This app’s memory", self.now.map_or("—".into(), |n| format!("{:.0} MB", n.1))),
         ];
-        let facts = div().py(px(16.0)).flex().gap(px(24.0)).children(facts.map(|(k, v)| div().flex_1().child(stat(k, v, INK))));
+        let facts = div().py(px(16.0)).flex().gap(px(24.0)).children(facts.map(|(k, v)| big_stat(k, v)));
         let waiting = b.waiting();
         let waits = (!waiting.is_empty()).then(|| div().py(px(12.0)).t_xs().text_color(MUTED).child(format!("Waiting for Valorant to close: {}", waiting.join(", "))).into_any_element());
         let effects = EFFECTS.map(|e| div().flex().gap(px(12.0)).t_sm().text_color(MUTED).child(dot(4.0, white(0.4)).mt(px(7.0))).child(div().min_w_0().child(e)));
         div()
-            .max_w(px(820.0))
             .flex()
             .flex_col()
             .gap(px(24.0))

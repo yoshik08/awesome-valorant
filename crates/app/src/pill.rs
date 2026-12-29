@@ -45,6 +45,11 @@ pub fn pinned(b: &Backend) -> bool {
     b.settings.text("accountMode").as_deref() == Some("pinned")
 }
 
+/// The line under the name that says something is wrong. The sidebar makes room for it.
+pub fn warns(m: &Model, r: &Report) -> bool {
+    m.is_connected() && r.overall != State::Healthy
+}
+
 pub fn health(m: &Model) -> Report {
     let s = m.session.as_ref();
     let shop = &m.shop;
@@ -355,7 +360,7 @@ impl Render for Pill {
         } else {
             (FAINT, "Connecting".into(), "Start the Riot Client".into())
         };
-        let warn = (m.is_connected() && report.overall != State::Healthy).then(|| report.summary.clone());
+        let warn = warns(m, &report).then(|| report.summary.clone());
         let me = cx.entity();
         let open = self.open;
         let panel = open.map(|(what, since)| {

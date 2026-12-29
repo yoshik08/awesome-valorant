@@ -1,6 +1,7 @@
 //! Missions, passes and agent contracts (`screens/Progress.tsx`).
 
 use crate::backend::{Level, Model};
+use crate::date_field::date_field;
 use crate::load::{self, Load};
 use crate::motion::Scroller;
 use crate::pictures::Look;
@@ -8,10 +9,10 @@ use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
 use crate::when;
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use sv_core::spending::ZONE;
+use sv_shared::archive::iso;
 use sv_shared::format::{countdown, fmt_num};
 use sv_shared::mastery::reward_item;
 use sv_shared::progression::{CHECKPOINT, Contract, Mission, Progression};
@@ -21,7 +22,7 @@ pub struct Missions {
     /// (whose, what, from last time)
     view: Load<(String, Progression, bool)>,
     owner: Option<String>,
-    date: Entity<InputState>,
+    date: String,
     future: Load<Vec<Mission>>,
     activating: Option<String>,
     scroll: Scroller,
@@ -32,14 +33,14 @@ fn label(t: impl Into<SharedString>) -> Div {
     div().t_xs().medium().text_color(MUTED).child(t.into())
 }
 fn line(d: Div) -> Div {
-    d.border_t_1().border_color(white(0.06))
+    d.border_t_1().border_color(white(0.08))
 }
 fn quiet(t: &'static str) -> Div {
     line(div()).px(px(20.0)).py(px(16.0)).t_sm().text_color(MUTED).child(t)
 }
 
 impl Missions {
-    pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(model: Entity<Model>, cx: &mut Context<Self>) -> Self {
         let _sub = cx.observe(&model, |s: &mut Self, m, cx| {
             let m = m.read(cx);
             let ready = m.is_connected() && s.view.v.as_ref().is_some_and(|v| v.2) && !s.view.busy && s.view.err.is_none();
@@ -49,8 +50,7 @@ impl Missions {
             cx.notify();
         });
         let (y, m, d) = (ZONE.date)(model.read(cx).backend.time.wall_ms() + 7 * 86_400_000);
-        let date = cx.new(|cx| InputState::new(window, cx).default_value(format!("{y:04}-{m:02}-{d:02}")));
-        Self { model, view: Load::default(), owner: None, date, future: Load::default(), activating: None, scroll: Scroller::default(), _sub }
+        Self { model, view: Load::default(), owner: None, date: iso(y, m, d), future: Load::default(), activating: None, scroll: Scroller::default(), _sub }
     }
 
     pub fn show(&mut self, cx: &mut Context<Self>) {
@@ -84,7 +84,7 @@ impl Missions {
 
     fn preview(&mut self, cx: &mut Context<Self>) {
         let b = self.model.read(cx).backend.clone();
-        let Some(at) = sv_shared::spending::parse_date(&self.date.read(cx).value(), false, &ZONE) else { return b.toast(Level::Error, "Write the date like 2026-12-29") };
+        let Some(at) = sv_shared::spending::parse_date(&self.date, false, &ZONE) else { return b.toast(Level::Error, "Pick a date first") };
         load::into(
             b,
             self,
@@ -147,7 +147,7 @@ impl Missions {
             .gap(px(16.0))
             .px(px(20.0))
             .py(px(12.0))
-            .child(dot(8.0, if m.complete { WIN } else { white(0.2) }))
+            .child(div().w(px(8.0)).flex_none().flex().justify_center().child(icon("diamond-fill", 13.0, if m.complete { WIN } else { white(0.2) })))
             .child(div().flex_1().min_w_0().child(div().truncate().t_sm().text_color(INK).child(m.title.clone())).child(div().mt(px(6.0)).max_w(px(360.0)).child(bar(
                 m.progress as f64,
                 m.target.max(1) as f64,
@@ -169,8 +169,10 @@ impl Missions {
                 .flex()
                 .items_center()
                 .gap(px(12.0))
-                .rounded(px(16.0))
-                .bg(white(0.04))
+                .rounded(px(10.0))
+                .border_1()
+                .border_color(white(0.08))
+                .bg(alpha(BLACK, 0.2))
                 .p(px(10.0))
                 .child(
                     div()
@@ -180,7 +182,7 @@ impl Missions {
                         .flex_none()
                         .items_center()
                         .justify_center()
-                        .map(|d| if i.icon.is_some() { d.children(picture) } else { d.child(icon("gift-duotone", 20.0, MUTED)) }),
+                        .map(|d| if i.icon.is_some() { d.children(picture) } else { d.rounded(px(10.0)).bg(white(0.05)).child(icon("gift-duotone", 20.0, MUTED)) }),
                 )
                 .child(div().min_w_0().child(label("Next reward")).child(div().truncate().t_sm().text_color(INK).child(i.name)))
         });
@@ -194,13 +196,14 @@ impl Missions {
                     .items_start()
                     .justify_between()
                     .gap(px(12.0))
-                    .child(div().min_w_0().child(label(title)).child(div().mt(px(4.0)).t_head(18.0).text_color(INK).child(c.name.clone())))
+                    .child(div().min_w_0().child(label(title)).child(div().mt(px(4.0)).t_head(20.0).line_height(px(26.0)).text_color(INK).child(c.name.clone())))
                     .child(
                         div()
                             .flex()
+                            .flex_none()
                             .items_end()
-                            .child(div().t_num(24.0).text_color(INK).child(c.level.to_string()))
-                            .child(div().mb(beside(24.0, 14.0, 20.0)).t_base().tabular().text_color(FAINT).child(format!("/{}", c.max_level))),
+                            .child(div().t_num(40.0).line_height(px(40.0)).text_color(INK).child(c.level.to_string()))
+                            .child(div().mb(px(5.0)).t_num(16.0).text_color(FAINT).child(format!("/{}", c.max_level))),
                     ),
             )
             .child(div().mt(px(16.0)).child(bar(c.xp_into_level as f64, c.xp_for_next.max(1) as f64, 6.0, WHITE)))
@@ -233,17 +236,15 @@ impl Render for Missions {
                     div()
                         .flex()
                         .items_end()
-                        .gap(px(6.0))
-                        .child(div().t_num(20.0).text_color(INK).child(level.to_string()))
-                        .child(div().mb(beside(20.0, 13.0, 18.0)).t_sm().tabular().text_color(MUTED).child(format!("· {} XP into level", fmt_num(xp)))),
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(div().t_num(28.0).line_height(px(32.0)).text_color(INK).child(level.to_string()))
+                        .child(div().mb(px(2.0)).t_num(13.0).text_color(MUTED).child(format!("· {} XP into level", fmt_num(xp)))),
                 ),
             );
         }
         let again = me.clone();
-        head =
-            head.child(right.child(
-                btn("missions-refresh", if self.view.busy { "Reading…" } else { "Refresh" }).disabled(self.view.busy || !connected).on_click(move |_, cx| again.update(cx, |s, cx| s.reload(cx))),
-            ));
+        head = head.child(right.child(btn("missions-refresh", "Refresh").disabled(self.view.busy || !connected).on_click(move |_, cx| again.update(cx, |s, cx| s.reload(cx)))));
         let mut body = div().child(head);
         if let Some(e) = &self.view.err {
             body = body.child(div().mb(px(16.0)).child(error_note(e.clone())));
@@ -271,7 +272,7 @@ impl Render for Missions {
                     .flex_1()
                     .items_center()
                     .gap(px(8.0))
-                    .rounded(px(16.0))
+                    .rounded(px(28.0))
                     .bg(if done { alpha(WIN, 0.1) } else { white(0.04) })
                     .py(px(12.0))
                     .child(div().t_xs().tabular().text_color(if done { WIN } else { MUTED }).child(if done { "Done".into() } else { format!("Checkpoint {}", i + 1) }))
@@ -300,17 +301,17 @@ impl Render for Missions {
                 .child(div().flex_none().t_xs().tabular().text_color(MUTED).child(right))
         };
         let day = |t: Option<i64>| t.map_or("–".into(), when::day);
-        let look = me.clone();
+        let (look, picked) = (me.clone(), me.clone());
         let future = match &self.future.v {
             None => quiet("Pick a date to see which weeklies are scheduled (from valorant-api.com)."),
-            Some(l) if l.is_empty() => quiet("No weeklies scheduled for that date in the public list."),
+            Some(l) if l.is_empty() => quiet("No weeklies scheduled for that date in the public catalog."),
             Some(l) => div().children(l.iter().map(|m| row(m, format!("{} · {} XP", fmt_num(m.target), fmt_num(m.xp))))),
         };
         let cell = ((width - 3.0) / 2.0).floor();
         let mut contracts = Vec::new();
         for c in &p.agent_contracts {
             let agent = c.relation_id.as_ref().and_then(|a| content.agent(&serde_json::json!(a)));
-            let face = face(agent.as_ref().and_then(|a| a.1.as_ref()), 40.0, 12.0, window, cx);
+            let face = face(agent.as_ref().and_then(|a| a.1.as_ref()), 40.0, 10.0, window, cx);
             let (id, on) = (c.id.clone(), me.clone());
             let waiting = self.activating.as_ref() == Some(&c.id);
             contracts.push(
@@ -332,8 +333,8 @@ impl Render for Missions {
                                     .flex()
                                     .items_center()
                                     .gap(px(8.0))
-                                    .child(div().truncate().t_base().semibold().text_color(INK).child(agent.map_or(c.name.clone(), |a| a.0)))
-                                    .when(c.active, |d| d.child(div().rounded_full().bg(alpha(WIN, 0.14)).px(px(8.0)).py(px(1.0)).t_2xs().semibold().text_color(WIN).child("Active"))),
+                                    .child(div().truncate().t_head(16.0).line_height(px(22.0)).text_color(INK).child(agent.map_or(c.name.clone(), |a| a.0)))
+                                    .when(c.active, |d| d.child(div().rounded(px(10.0)).bg(white(0.15)).px(px(6.0)).t_head(11.0).text_color(INK).child("Active"))),
                             )
                             .child(
                                 div()
@@ -388,22 +389,21 @@ impl Render for Missions {
                                 .flex_1()
                                 .min_w_0()
                                 .child(
-                                    div().flex().items_center().justify_between().px(px(20.0)).py(px(6.0)).child(label("Future weeklies")).child(
+                                    div().flex().items_center().justify_between().px(px(20.0)).py(px(8.0)).child(label("Future weeklies")).child(
                                         div()
                                             .flex()
                                             .gap(px(8.0))
                                             .child(
-                                                div()
-                                                    .flex()
-                                                    .w(px(120.0))
-                                                    .h(px(32.0))
-                                                    .items_center()
-                                                    .rounded_full()
-                                                    .bg(white(0.08))
-                                                    .px(px(12.0))
-                                                    .child(Input::new(&self.date).text_size(px(13.0)).px_0().appearance(false)),
+                                                date_field("future-week", Some(self.date.clone()), move |d, _, cx| {
+                                                    picked.update(cx, |s, cx| {
+                                                        s.date = d.unwrap_or_default();
+                                                        s.future = Load::default();
+                                                        cx.notify();
+                                                    })
+                                                })
+                                                .wide(148.0),
                                             )
-                                            .child(btn("preview-week", "Preview").small().on_click(move |_, cx| look.update(cx, |s, cx| s.preview(cx)))),
+                                            .child(btn("preview-week", "Preview").on_click(move |_, cx| look.update(cx, |s, cx| s.preview(cx)))),
                                     ),
                                 )
                                 .child(future),
@@ -414,7 +414,7 @@ impl Render for Missions {
                         panel()
                             .overflow_hidden()
                             .child(title("Agent contracts"))
-                            .child(div().flex().flex_wrap().gap(px(1.0)).border_t_1().border_color(white(0.06)).bg(white(0.06)).children(contracts).when(odd, |d| d.child(div().flex_1().bg(SURFACE)))),
+                            .child(div().flex().flex_wrap().gap(px(1.0)).border_t_1().border_color(white(0.08)).bg(white(0.08)).children(contracts).when(odd, |d| d.child(div().flex_1().bg(SURFACE)))),
                     )
                 }),
         );

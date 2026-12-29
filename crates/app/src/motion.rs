@@ -91,6 +91,7 @@ pub struct Scroller {
     last: Option<Instant>,
     /// Back to here as soon as the page is that long again, or never after a moment.
     want: Option<(f32, Instant)>,
+    pull: crate::rail::Pull,
 }
 
 impl Scroller {
@@ -102,6 +103,10 @@ impl Scroller {
     }
     pub fn view(&self) -> Bounds<Pixels> {
         self.handle.bounds()
+    }
+    /// Its scroll bar, when there is something to scroll.
+    pub fn bar(&self) -> Option<impl gpui_kit::IntoElement + use<>> {
+        (self.limit() > 1.0).then(|| crate::rail::rail(&self.handle, &self.pull, false, true))
     }
     /// Back to where a page was: its rows may take a moment to arrive.
     pub fn restore(&mut self, top: f32) {
@@ -137,6 +142,12 @@ impl Scroller {
             } else {
                 window.request_animation_frame();
             }
+        }
+        if self.pull.is_held() {
+            (self.target, self.last) = (None, None);
+        }
+        if let Some(to) = self.pull.asked() {
+            (self.target, self.last) = (Some(to), None);
         }
         let Some(target) = self.target else { return };
         let now = Instant::now();

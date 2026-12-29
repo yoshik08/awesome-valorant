@@ -51,6 +51,8 @@ static TABULAR: LazyLock<FontFeatures> = LazyLock::new(|| FontFeatures(Arc::new(
 
 /// Room every scrolling page keeps on its right for the scrollbar.
 pub const GUTTER: f32 = 12.0;
+/// Paths, addresses and Riot's answers.
+pub const MONO: &str = "Consolas";
 
 /// How far a small label beside a large number is lifted so both stand on one line, in a row aligned to its end.
 /// (GPUI's `items_baseline` lines up the boxes' bottoms, not the letters.) From the fonts' own ascent and descent.

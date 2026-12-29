@@ -255,7 +255,7 @@ impl MmrScreen {
 
     // ---------- drawing ----------
 
-    fn headline(&self, v: &MmrView, e: &Estimate, names: &Names, extra: Option<Div>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn headline(&self, v: &MmrView, e: &Estimate, names: &Names, under: Option<String>, extra: Option<Div>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let icon = |t: i64| names.rank(t).and_then(|r| r.icon);
         let yours = if v.is_me { "your" } else { "their" };
         let gap = (e.usable > 0 && e.my_tier >= 3).then(|| {
@@ -342,7 +342,8 @@ impl MmrScreen {
                         div().flex().items_center().gap(px(16.0)).child(rank_icon(if e.usable > 0 { icon(e.est_tier) } else { None }.as_ref(), 76.0, window, cx)).child(
                             div()
                                 .when(!v.is_me, |d| d.child(div().t_sm().text_color(MUTED).child(riot_id("mmr-name", v.name.as_ref(), "Player", &self.model))))
-                                .child(div().t_title(34.0).text_color(INK).child(if e.usable > 0 { format!("Estimated MMR · {}", name(e.est_tier as f64)) } else { "No estimate yet".into() })),
+                                .child(div().t_title(34.0).text_color(INK).child(if e.usable > 0 { format!("Estimated MMR · {}", name(e.est_tier as f64)) } else { "No estimate yet".into() }))
+                                .children(under.map(|t| div().mt(px(4.0)).t_sm().text_color(MUTED).child(t))),
                         ),
                     )
                     .child(
@@ -1139,7 +1140,7 @@ impl MmrScreen {
         if !team {
             let e = &v.solo;
             return column()
-                .child(self.headline(v, e, &names, None, window, cx))
+                .child(self.headline(v, e, &names, None, None, window, cx))
                 .when(e.usable > 0, |d| d.child(self.signals(v, &names, window, cx)).child(self.graph(e, v, &names, false)).child(self.forecast(e)))
                 .when(!e.matches.is_empty(), |d| d.child(self.table(e, v, &names, false, window, cx)))
                 .child(div().t_xs().text_color(FAINT).child(format!("Estimate from {} RR changes and lobby ranks. Riot doesn’t show real MMR.", if me { "your" } else { "their" })));
@@ -1165,27 +1166,31 @@ impl MmrScreen {
             return column().child(self.tiles(t, v.penalty)).child(say("Not enough matches yet", why)).child(self.squad(v, t, &names, window, cx)).child(foot);
         }
         let apart = t.lobby_avg_solo.zip(t.lobby_avg_stacked).filter(|(a, b)| (a - b).abs() >= 0.5);
+        let under = format!(
+            "Team estimate: lobbies corrected for who {} queued with.{}",
+            if me { "you" } else { "they" },
+            if v.solo.usable > 0 { format!(" Solo estimate: {}.", name(v.solo.est_tier as f64)) } else { String::new() }
+        );
+        let their = if me { ("Your", "your") } else { ("Their", "their") };
         let extra = div()
-            .child(div().mt(px(12.0)).t_sm().text_color(MUTED).child(format!(
-                "Team estimate: lobbies corrected for who {} queued with.{}",
-                if me { "you" } else { "they" },
-                if v.solo.usable > 0 { format!(" Solo estimate: {}.", name(v.solo.est_tier as f64)) } else { String::new() }
-            )))
-            .child(div().mt(px(8.0)).flex().gap(px(16.0)).t_sm().tabular().text_color(MUTED).child(format!("Split {} · Team lobbies {}", percent(t.w_split_used), percent(t.w_team_used))).children(
+            .child(div().mt(px(12.0)).flex().gap(px(16.0)).t_sm().tabular().text_color(MUTED).child(format!("Split {} · Team lobbies {}", percent(t.w_split_used), percent(t.w_team_used))).children(
                 t.team_signal.map(|s| div().text_color(FAINT).child(format!("Team-adjusted lobby signal ~{}{}", name(s), t.team_signal_se.map(|e| format!(" (±{e} div.)")).unwrap_or_default()))),
             ))
             .children(apart.map(|(solo, stacked)| {
-                div().mt(px(12.0)).t_sm().text_color(INK).child(format!(
-                    "Stacked lobbies average {}, solo lobbies {}. {} party pulls {} lobbies {}.",
+                let seen = self.model.read(cx).backend.players.content().rank(stacked.round() as i64).and_then(|r| r.icon);
+                div().mt(px(12.0)).flex().items_center().gap(px(8.0)).t_sm().text_color(INK).child(rank_icon(seen.as_ref(), 24.0, window, cx)).child(div().min_w_0().child(format!(
+                    "{} stacked lobbies average {}, {} solo lobbies {}. {} party pulls {} lobbies {}.",
+                    their.0,
                     name(stacked),
+                    their.1,
                     name(solo),
-                    if me { "Your" } else { "Their" },
-                    if me { "your" } else { "their" },
+                    their.0,
+                    their.1,
                     if stacked < solo { "down" } else { "up" }
-                ))
+                )))
             }));
         column()
-            .child(self.headline(v, e, &names, Some(extra), window, cx))
+            .child(self.headline(v, e, &names, Some(under), Some(extra), window, cx))
             .child(self.tiles(t, v.penalty))
             .child(self.squad(v, t, &names, window, cx))
             .child(self.graph(e, v, &names, true))
@@ -1309,7 +1314,7 @@ impl Render for MmrScreen {
             .children(v.filter(|v| now - v.at > 10 * 60_000).map(|v| div().mb(px(12.0)).child(saved_note(v.at, now))))
             .child(body)
             .when(mine && v.is_some(), |d| d.child(self.insights(cx)));
-        let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
+        let bar = self.scroll.bar();
         div()
             .relative()
             .size_full()

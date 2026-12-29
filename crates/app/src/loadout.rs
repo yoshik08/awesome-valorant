@@ -968,26 +968,33 @@ impl Render for LoadoutScreen {
             let presets = self.preset_panel(cx);
             let room = f32::from(win.height) - 40.0 - top - 16.0;
             aside = Some(
-                div().absolute().left(px(x)).top(px(top)).w(px(side)).h(px(room)).child(
-                    div().id("loadout-side").size_full().overflow_y_scroll().track_scroll(&self.side.handle).child(
-                        div()
-                            .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-                                if s.side.wheel(e) {
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                }
-                            }))
-                            .flex()
-                            .flex_col()
-                            .gap(px(20.0))
-                            .child(editor)
-                            .child(presets)
-                            .child(div().h(px(60.0))),
-                    ),
-                ),
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(top))
+                    .w(px(side))
+                    .h(px(room))
+                    .child(
+                        div().id("loadout-side").size_full().overflow_y_scroll().track_scroll(&self.side.handle).child(
+                            div()
+                                .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                                    if s.side.wheel(e) {
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }
+                                }))
+                                .flex()
+                                .flex_col()
+                                .gap(px(20.0))
+                                .child(editor)
+                                .child(presets)
+                                .child(div().h(px(60.0))),
+                        ),
+                    )
+                    .children(self.side.bar()),
             );
         }
-        let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(view.size.height));
+        let bar = self.scroll.bar();
         let floating = self.bar(window, cx);
         div()
             .relative()

@@ -51,13 +51,12 @@ impl Frame {
                     .top(px(14.0 * (1.0 - t)))
                     .opacity(t.max(0.01))
                     .w(px(self.width.min(f32::from(v.width) - 64.0)))
-                    .max_h(v.height - px(100.0))
-                    .overflow_y_scroll()
+                    .overflow_hidden()
                     .rounded(px(28.0))
                     .bg(SHEET)
                     .border_1()
                     .border_color(white(0.1))
-                    .child(body),
+                    .child(crate::rail::rolling((ElementId::from(self.id), "list"), body).max_height(v.height - px(102.0))),
             )
     }
 }

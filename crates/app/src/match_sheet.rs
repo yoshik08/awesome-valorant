@@ -111,6 +111,7 @@ impl MatchSheet {
                             .child(div().w(px(3.0)).h(px(24.0)).flex_none().rounded_full().bg(if won { WIN } else { LOSS }))
                             .child(face(v.agents[i].as_ref().and_then(|a| a.1.as_ref()), 28.0, 6.0, window, cx))
                             .child(div().min_w_0().text_color(INK).child(riot_id(("board-name", i), v.names[i].as_ref(), if Some(i) == v.me { "You" } else { "Name unavailable" }, &self.model)))
+                            .children((Some(i) != v.me).then(|| crate::met::chip_in(&v.d.match_id, &p.subject, ("board-met", i), cx)).flatten())
                             .child(
                                 div()
                                     .id(("board-open", i))
@@ -366,7 +367,11 @@ impl Render for MatchSheet {
         let (w, h) = ((f32::from(v.width) - 64.0).min(1160.0), f32::from(v.height) - 88.0);
         let title = match &self.view {
             Some(Ok(v)) => {
-                let score: Vec<String> = v.d.teams.iter().map(|t| t.rounds_won.to_string()).collect();
+                // Yours first, as the match lists write it.
+                let mut teams: Vec<_> = v.d.teams.iter().collect();
+                let mine = v.me.map(|m| &v.d.players[m].team_id);
+                teams.sort_by_key(|t| Some(&t.team_id) != mine);
+                let score: Vec<String> = teams.iter().map(|t| t.rounds_won.to_string()).collect();
                 div().child(div().t_xs().text_color(MUTED).child(format!("Match · {} · {}", queue_tag(v.d.queue_id.as_deref()), when::moment(v.d.start_time)))).child(
                     div().flex().gap(px(10.0)).t_head(18.0).text_color(INK).child(v.map.clone()).child(div().tabular().text_color(MUTED).child(if score.len() == 2 {
                         score.join(" – ")
@@ -414,7 +419,7 @@ impl Render for MatchSheet {
             }
         };
         let (close, away) = (self.close(), self.close());
-        let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
+        let bar = self.scroll.bar();
         div().id("match-back").absolute().size_full().occlude().flex().items_center().justify_center().pt(px(28.0)).bg(alpha(BLACK, 0.7 * t)).on_click(move |_, w, cx| away(w, cx)).child(
             div()
                 .id("match-sheet")

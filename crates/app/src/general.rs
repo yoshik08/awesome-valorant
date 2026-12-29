@@ -41,6 +41,9 @@ fn fact(k: &'static str, v: Option<String>) -> AnyElement {
         .into_any_element()
 }
 
+/// Where new versions are put, for a copy that doesn't update itself.
+const RELEASES: &str = "https://github.com/yoshik08/awesome-valorant/releases";
+
 impl Settings {
     pub(crate) fn set(&mut self, key: &str, v: Value, cx: &mut Context<Self>) {
         self.menu = None;
@@ -111,7 +114,10 @@ impl Settings {
         let b = self.model.read(cx).backend.clone();
         let mine = crate::news::VERSION;
         if !b.updater.is_on() {
-            return div().child(heading("Updates")).child(rows([split(words("Version", format!("{mine} · this trial version doesn’t update itself yet.")), div()).into_any_element()]));
+            let page = btn("open-releases", "New version on GitHub").small().tone(Tone::Ghost).on_click(|_, cx| cx.open_url(RELEASES));
+            return div()
+                .child(heading("Updates"))
+                .child(rows([split(words("Portable build", "This build can’t update itself."), page).into_any_element(), split(words("Version", mine), div()).into_any_element()]));
         }
         let auto = self.switch(
             "autoUpdate",

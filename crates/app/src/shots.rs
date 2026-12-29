@@ -253,7 +253,7 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                         "spending" => Tab::Spending,
                         _ => Tab::Daily,
                     };
-                    s.store.update(cx, |p, cx| p.show(tab, window, cx));
+                    s.store.update(cx, |p, cx| p.show(tab, cx));
                     s.go(View::Store, cx);
                 }
                 "collection" => {
@@ -513,6 +513,21 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                 PlatformInput::MouseMove(MouseMoveEvent { position: at, ..Default::default() }),
                 PlatformInput::MouseDown(MouseDownEvent { position: at, click_count: 1, ..Default::default() }),
                 PlatformInput::MouseUp(MouseUpEvent { position: at, click_count: 1, ..Default::default() }),
+            ] {
+                window.dispatch_event(e, cx);
+            }
+        }
+        // drag <x> <y> <to x> <to y>
+        "drag" => {
+            let p: Vec<f32> = arg.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+            let (from, to) = (point(px(p[0]), px(p[1])), point(px(p[2]), px(p[3])));
+            let held = Some(MouseButton::Left);
+            for e in [
+                PlatformInput::MouseMove(MouseMoveEvent { position: from, ..Default::default() }),
+                PlatformInput::MouseDown(MouseDownEvent { position: from, click_count: 1, ..Default::default() }),
+                PlatformInput::MouseMove(MouseMoveEvent { position: point((from.x + to.x) / 2.0, (from.y + to.y) / 2.0), pressed_button: held, ..Default::default() }),
+                PlatformInput::MouseMove(MouseMoveEvent { position: to, pressed_button: held, ..Default::default() }),
+                PlatformInput::MouseUp(MouseUpEvent { position: to, click_count: 1, ..Default::default() }),
             ] {
                 window.dispatch_event(e, cx);
             }

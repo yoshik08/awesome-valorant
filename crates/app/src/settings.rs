@@ -886,7 +886,7 @@ impl Settings {
                 list.push(div().py(px(16.0)).child(error_note(e.clone())).into_any_element());
             }
         }
-        div().max_w(px(820.0)).child(heading("Web store")).child(rows(list))
+        div().child(heading("Web store")).child(rows(list))
     }
 
     /// Pick a PIN here, type it on the phone with the Riot ID. Ten minutes, one phone, five wrong PINs at most.
@@ -1114,8 +1114,7 @@ impl Render for Settings {
             .child(div().mb(px(24.0)).t_page(win).text_color(INK).child("Settings"))
             .child(div().mb(px(32.0)).flex().child(segmented("settings-tabs", TABS, self.tab, move |i, _, cx| me.update(cx, |s, cx| s.show(i, cx))).beta(STRETCH)))
             .child(body);
-        let height = f32::from(self.scroll.view().size.height);
-        let bar = scrollbar(self.scroll.top(), self.scroll.limit(), height);
+        let bar = self.scroll.bar();
         let question = self.ask.clone().map(|a| self.question(&a, window, cx).into_any_element());
         div()
             .relative()

@@ -639,7 +639,7 @@ impl Render for Collection {
         } else {
             div().relative().w_full().h(px(count as f32 * stride - gap + 40.0)).children(cells).into_any_element()
         };
-        let bar = scrollbar(top, self.scroll.limit(), height);
+        let bar = self.scroll.bar();
         div().flex().flex_col().size_full().child(header).child(
             div()
                 .relative()
