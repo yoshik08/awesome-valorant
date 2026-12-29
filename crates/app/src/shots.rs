@@ -80,6 +80,16 @@ fn threads() -> Vec<(u32, String, f64)> {
     out
 }
 
+/// Milliseconds since this process was created.
+fn age() -> f64 {
+    use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+    let mut t = [windows::Win32::Foundation::FILETIME::default(); 4];
+    let [a, b, k, u] = &mut t;
+    _ = unsafe { GetProcessTimes(GetCurrentProcess(), a, b, k, u) };
+    let ticks = |f: windows::Win32::Foundation::FILETIME| ((u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)) as f64;
+    (ticks(unsafe { GetSystemTimePreciseAsFileTime() }) - ticks(t[0])) / 1e4
+}
+
 fn say(s: String) {
     eprintln!("[shots] {s}");
 }
@@ -94,6 +104,50 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                 if verb == "wait" {
                     cx.background_executor().timer(Duration::from_millis(arg.parse().unwrap_or(500))).await;
                     continue;
+                }
+                // Waits for the store's or collection's pictures, then says how long that took since the process began.
+                if verb == "settled" {
+                    let from = Instant::now();
+                    while from.elapsed() < Duration::from_secs(20) {
+                        let ready = cx.update(|_, cx| {
+                            let m = crate::backend::AppModel::global(cx).0.read(cx);
+                            m.shop.status == sv_shared::types::ShopStatus::Done && cx.global::<Pictures>().is_settled()
+                        });
+                        if ready.unwrap_or(true) {
+                            break;
+                        }
+                        cx.background_executor().timer(Duration::from_millis(2)).await;
+                    }
+                    say(format!("settled {arg}: {:.0} ms after the process began, {} ms after the step", age(), from.elapsed().as_millis()));
+                    continue;
+                }
+                // What stays when the window goes to the tray.
+                if verb == "tray" {
+                    _ = cx.update(|w, cx| {
+                        cx.set_quit_mode(QuitMode::Explicit);
+                        crate::pictures::clear(cx);
+                        sv_media::release_device();
+                        w.remove_window();
+                        let seconds = arg.parse().unwrap_or(5);
+                        cx.spawn(async move |cx| {
+                            cx.background_executor().timer(Duration::from_millis(500)).await;
+                            if let Err(e) = cx.update(|cx| cx.request_windowing(WindowingRequest::Headless)).await {
+                                say(format!("the graphics session stays: {e}"));
+                            }
+                            cx.background_executor().timer(Duration::from_secs(4)).await;
+                            say(format!("in the tray: {:.0} MB private; {}", memory().0, map()));
+                            let (c, t) = (cpu(), Instant::now());
+                            cx.background_executor().timer(Duration::from_secs(seconds)).await;
+                            say(format!("in the tray: {:.2} % of one core", (cpu() - c) / t.elapsed().as_secs_f64() * 100.0));
+                            // And back: the same way a click on the tray icon would.
+                            let t = Instant::now();
+                            let back = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(GraphicalEnvironment::detect()))).await;
+                            say(format!("graphics back: {back:?} after {} ms, {:.0} MB private", t.elapsed().as_millis(), memory().0));
+                            cx.update(|cx| cx.quit());
+                        })
+                        .detach();
+                    });
+                    return;
                 }
                 if verb == "scroll" {
                     scroll(&shell, arg.parse().unwrap_or(20), cx).await;
@@ -139,7 +193,11 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
                     s.go(View::Collection, cx);
                 }
                 "settings" => {
-                    s.settings.update(cx, |p, cx| p.show(if sub == "network" { crate::settings::NETWORK } else { crate::settings::ACCOUNTS }, cx));
+                    s.settings.update(cx, |p, cx| p.show(match sub {
+                        "network" => crate::settings::NETWORK,
+                        "overlays" => crate::settings::OVERLAYS,
+                        _ => crate::settings::ACCOUNTS,
+                    }, cx));
                     s.go(View::Settings, cx);
                 }
                 _ => s.go(View::Live, cx),
@@ -168,6 +226,14 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         "sign-in" => shell.read(cx).settings.clone().update(cx, |s, cx| s.sign_in(None, false, cx)),
         "consent" => shell.read(cx).settings.clone().update(cx, |s, cx| s.agree(cx)),
         "turn-on" => shell.read(cx).settings.clone().update(cx, |s, cx| s.turn_on(cx)),
+        "turn-off" => shell.read(cx).settings.clone().update(cx, |s, cx| s.turn_off(cx)),
+        "confirm" => shell.read(cx).settings.clone().update(cx, |s, cx| s.confirmed(cx)),
+        "overlay" => shell.read(cx).settings.clone().update(cx, |s, cx| s.sample_overlay(cx)),
+        "overlay-state" => say(format!("overlay: {:?}", shell.read(cx).settings.read(cx).overlay_state().map(|s| (s.visible, s.bounds)))),
+        "account" => {
+            let m = crate::backend::AppModel::global(cx).0.read(cx);
+            say(format!("source {:?}, accounts {:?}, val linked {}, last upload {}, error {:?}", m.source(), m.accounts.iter().map(|a| a.status).collect::<Vec<_>>(), m.val.linked, m.val.last_snapshot_at.is_some(), m.val.last_error));
+        }
         "pin" => shell.read(cx).settings.clone().update(cx, |s, cx| s.start_device(arg.into(), cx)),
         "click" => {
             let p: Vec<f32> = arg.split_whitespace().filter_map(|n| n.parse().ok()).collect();

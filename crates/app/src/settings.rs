@@ -15,9 +15,11 @@ use std::time::Duration;
 use sv_core::accounts::CompleteError;
 use sv_core::val_web_sync::{ServerRefresh, ValDevice, ValError, ValWebStatus};
 use sv_shared::connection::{AuthUrls, TokenSource};
+use sv_overlay::{Overlay, Panel, Place, Position, Side, Size};
 use sv_shared::types::{AccountInfo, AccountStatus};
 
 const TABS: [&str; 9] = ["General", "Overlays", "Accounts", "Data & Recovery", "Network", "Performance", "Stretch", "Boost", "Diagnostics"];
+pub const OVERLAYS: usize = 1;
 pub const ACCOUNTS: usize = 2;
 pub const NETWORK: usize = 4;
 
@@ -49,6 +51,8 @@ pub struct Settings {
     pin: String,
     pin_focus: FocusHandle,
     ask: Option<Ask>,
+    /// Only there while a sample is on screen.
+    overlay: Option<(Overlay, Task<()>)>,
     _subs: [Subscription; 1],
     _tick: Option<Task<()>>,
 }
@@ -83,7 +87,7 @@ fn words(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
 impl Settings {
     pub fn new(model: Entity<Model>, cx: &mut Context<Self>) -> Self {
         let subs = [cx.observe(&model, |_, _, cx| cx.notify())];
-        Self { model, tab: ACCOUNTS, scroll: Scroller::default(), busy: false, signing_in: false, consenting: false, agree: false, adding: false, pin: String::new(), pin_focus: cx.focus_handle(), ask: None, _subs: subs, _tick: None }
+        Self { model, tab: ACCOUNTS, scroll: Scroller::default(), busy: false, signing_in: false, consenting: false, agree: false, adding: false, pin: String::new(), pin_focus: cx.focus_handle(), ask: None, overlay: None, _subs: subs, _tick: None }
     }
 
     pub fn show(&mut self, tab: usize, cx: &mut Context<Self>) {
@@ -319,12 +323,16 @@ impl Settings {
             .into_plain()
     }
 
+    pub fn turn_off(&mut self, cx: &mut Context<Self>) {
+        self.confirm(Ask::TurnOff, cx);
+    }
+
     fn confirm(&mut self, ask: Ask, cx: &mut Context<Self>) {
         self.ask = Some(ask);
         cx.notify();
     }
 
-    fn confirmed(&mut self, cx: &mut Context<Self>) {
+    pub fn confirmed(&mut self, cx: &mut Context<Self>) {
         match self.ask.take() {
             Some(Ask::Remove { id, .. }) => {
                 let b = self.model.read(cx).backend.clone();
@@ -345,6 +353,70 @@ impl Settings {
             None => {}
         }
         cx.notify();
+    }
+
+    fn place(&self, cx: &App) -> Place {
+        let s = &self.model.read(cx).backend.settings;
+        let position = match s.text("overlayPosition").as_deref() {
+            // Checks never draw on a real screen.
+            _ if std::env::var_os("AV_OFFSCREEN").is_some() => Position::At(-20_000, -20_000),
+            Some("top-left") => Position::TopLeft,
+            Some("top-right") => Position::TopRight,
+            _ => Position::TopCenter,
+        };
+        Place { size: if s.text("overlayScale").as_deref() == Some("small") { Size::Small } else { Size::Medium }, position, monitor: None }
+    }
+
+    /// Shows a made-up match for five seconds, so the place and size can be judged without queueing.
+    pub fn sample_overlay(&mut self, cx: &mut Context<Self>) {
+        let overlay = match Overlay::new() {
+            Ok(o) => o,
+            Err(e) => return self.model.read(cx).backend.toast(Level::Error, format!("The overlay couldn’t open: {}", e.message())),
+        };
+        overlay.show(Panel { map: Some("Split".into()), icon: None, side: Some(Side::Attack), found: false }, self.place(cx));
+        let gone = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            _ = this.update(cx, |s, _| s.overlay = None);
+        });
+        self.overlay = Some((overlay, gone));
+    }
+
+    pub fn overlay_state(&self) -> Option<sv_overlay::State> {
+        self.overlay.as_ref().map(|o| o.0.state())
+    }
+
+    fn overlays(&self, cx: &mut Context<Self>) -> Div {
+        const PLACES: [(&str, &str); 3] = [("top-center", "Top center"), ("top-left", "Top left"), ("top-right", "Top right")];
+        const SIZES: [(&str, &str); 2] = [("small", "Small"), ("medium", "Medium")];
+        let s = self.model.read(cx).backend.settings.clone();
+        let at = |list: &[(&str, &str)], key: &str, default: usize| s.text(key).and_then(|v| list.iter().position(|x| x.0 == v)).unwrap_or(default);
+        let me = cx.entity();
+        let pick = |id: &'static str, list: &'static [(&'static str, &'static str)], key: &'static str, on: usize| {
+            let (s, me) = (s.clone(), me.clone());
+            segmented(id, list.iter().map(|x| x.1), on, move |i, _, cx| {
+                s.set(key, json!(list[i].0));
+                me.update(cx, |s, cx| {
+                    let place = s.place(cx);
+                    if let Some((o, _)) = &s.overlay {
+                        o.show(Panel { map: Some("Split".into()), icon: None, side: Some(Side::Attack), found: false }, place);
+                    }
+                    cx.notify();
+                });
+            })
+            .small()
+        };
+        let place = pick("overlay-place", &PLACES, "overlayPosition", at(&PLACES, "overlayPosition", 0));
+        let size = pick("overlay-size", &SIZES, "overlayScale", at(&SIZES, "overlayScale", 1));
+        let sample = me.clone();
+        div()
+            .max_w(px(820.0))
+            .child(heading("Agent select overlay"))
+            .child(rows([
+                split(words("Position", "Where it sits on the screen Valorant is on."), place).into_any_element(),
+                split(words("Size", "How big it is."), size).into_any_element(),
+                split(words("Sample", "Shows a made-up match for five seconds. Clicks go through it."), btn("sample", "Show").on_click(move |_, cx| sample.update(cx, |s, cx| s.sample_overlay(cx)))).into_any_element(),
+            ]))
+            .child(div().mt(px(10.0)).px(px(4.0)).t_xs().text_color(FAINT).child("Not built yet: showing it by itself in agent select, the match-found panel, the display choice and the ranks overlays."))
     }
 
     fn web_store(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -560,7 +632,7 @@ impl Settings {
         }
     }
 
-    fn question(&self, ask: &Ask, cx: &mut Context<Self>) -> impl IntoElement {
+    fn question(&self, ask: &Ask, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, text, go) = match ask {
             Ask::Remove { name, .. } => (format!("Remove {name}?"), "Its saved login is deleted. You can sign in again later.", "Remove"),
             Ask::TurnOff => ("Turn off the web store?".into(), "Your Riot cookies and saved store are deleted from the server right away.", "Turn off"),
@@ -569,7 +641,8 @@ impl Settings {
         let me = cx.entity();
         let no = me.clone();
         deferred(
-            div().absolute().top_0().left_0().size_full().occlude().flex().items_center().justify_center().bg(alpha(BLACK, 0.7)).child(
+            // Over the whole window, the sidebar and title bar included.
+            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.0), px(0.0))).child(div().w(window.viewport_size().width).h(window.viewport_size().height).occlude().flex().items_center().justify_center().bg(alpha(BLACK, 0.7)).child(
                 div()
                     .w(px(440.0))
                     .rounded(px(28.0))
@@ -593,7 +666,7 @@ impl Settings {
                             }))
                             .child(btn("yes", go).tone(Tone::Danger).on_click(move |_, cx| me.update(cx, |s, cx| s.confirmed(cx)))),
                     ),
-            ),
+            )),
         )
         .with_priority(3)
     }
@@ -616,6 +689,7 @@ impl Render for Settings {
         let side = if win >= px(1280.0) { 40.0 } else { 24.0 };
         let me = cx.entity();
         let body = match self.tab {
+            OVERLAYS => self.overlays(cx).into_any_element(),
             ACCOUNTS => self.accounts(cx).into_any_element(),
             NETWORK => self.web_store(window, cx).into_any_element(),
             t => not_built(TABS[t]).into_any_element(),
@@ -632,7 +706,7 @@ impl Render for Settings {
             .child(body);
         let height = f32::from(self.scroll.view().size.height);
         let bar = scrollbar(self.scroll.top(), self.scroll.limit(), height);
-        let question = self.ask.clone().map(|a| self.question(&a, cx).into_any_element());
+        let question = self.ask.clone().map(|a| self.question(&a, window, cx).into_any_element());
         div()
             .relative()
             .size_full()

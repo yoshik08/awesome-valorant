@@ -146,6 +146,12 @@ impl Pictures {
         Self { store, rt, gate: Arc::new(Semaphore::new(AT_ONCE)), entries: HashMap::new(), bytes: 0, clock: Rc::default(), screen: 0, shared_clock: Arc::default() }
     }
 
+    /// Everything asked for has arrived.
+    #[cfg(feature = "shots")]
+    pub fn is_settled(&self) -> bool {
+        !self.entries.is_empty() && !self.entries.values().any(|e| matches!(e.slot, Slot::Loading))
+    }
+
     /// Bytes of pixels held, for the diagnostics and measurements.
     pub fn held(&self) -> usize {
         self.bytes

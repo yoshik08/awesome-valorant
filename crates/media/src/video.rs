@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TY
 use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
-use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAS_STILL_DRAWING;
+use windows::Win32::Graphics::Dxgi::{DXGI_ERROR_WAS_STILL_DRAWING, IDXGIDevice3};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows::core::{BSTR, Interface, Result, implement};
@@ -102,6 +102,12 @@ impl Player {
             if com.is_ok() {
                 unsafe { CoUninitialize() };
             }
+            // The last clip closed: its buffers go now, the device itself a little later.
+            if LIVE.load(Ordering::SeqCst) == 1
+                && let Some(gpu) = GPU.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            {
+                give_back(gpu);
+            }
             LIVE.fetch_sub(1, Ordering::SeqCst);
         };
         if let Err(e) = std::thread::Builder::new().name("video".into()).spawn(run) {
@@ -187,7 +193,20 @@ static GPU: Mutex<Option<Gpu>> = Mutex::new(None);
 
 /// Lets go of the video device (the window went to the tray). The next clip makes a new one.
 pub fn release_device() {
-    *GPU.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if let Some(gpu) = GPU.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        give_back(&gpu);
+    }
+}
+
+/// The driver frees nothing until it is told the work is over: without this, a clip's buffers outlived its device.
+fn give_back((device, context): &Gpu) {
+    unsafe {
+        context.ClearState();
+        context.Flush();
+        if let Ok(d) = device.cast::<IDXGIDevice3>() {
+            d.Trim();
+        }
+    }
 }
 
 fn device() -> Result<Gpu> {

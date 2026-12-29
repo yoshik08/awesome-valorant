@@ -30,7 +30,7 @@ const start = (cmd, a, o, ready) => new Promise((ok, no) => {
   const kid = spawn(cmd, a, { stdio: ['ignore', 'pipe', 'inherit'], ...o })
   kids.push(kid)
   kid.on('error', no)
-  createInterface({ input: kid.stdout }).on('line', (l) => { const m = ready?.exec(l); if (m) ok(m[1]); else if (!ready) console.log(l) })
+  createInterface({ input: kid.stdout }).on('line', (l) => { const m = ready?.exec(l); if (m) ok(m[1]); else if (cmd.includes('fake-val')) console.log(`[val] ${l}`) })
 })
 const stop = () => { for (const k of kids) k.kill(); try { rmSync(tmp, { recursive: true, force: true }) } catch {} }
 process.on('SIGINT', () => { stop(); process.exit(1) })
