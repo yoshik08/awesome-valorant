@@ -37,8 +37,10 @@ fn the_same_catalog_as_sexyval_builds() {
     };
     let (theirs, browse) = (read("ref-catalog/catalog.json"), read("ref-catalog/browse.json"));
     let now = theirs["fetchedAt"].as_i64().unwrap();
-    let mine = build(list, version, None, Value::Null, &mut BTreeMap::new(), now).unwrap();
+    let mut mine = build(list, version, None, Value::Null, &mut BTreeMap::new(), now).unwrap();
     assert!(mine.catalog.skins.len() > 1300);
     assert_eq!(difference("catalog", &serde_json::to_value(&mine.catalog).unwrap(), &theirs), None);
+    // SexyVal keeps the ranks in a file of their own.
+    assert!(mine.browse.as_object_mut().unwrap().remove("ranks").is_some_and(|r| r.as_array().unwrap().len() > 20));
     assert_eq!(difference("browse", &mine.browse, &browse), None);
 }

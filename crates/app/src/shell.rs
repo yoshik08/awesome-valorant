@@ -2,6 +2,7 @@
 
 use crate::backend::{Level, Model};
 use crate::collection::Collection;
+use crate::live::LiveScreen;
 use crate::motion::{ease_out, entered, glide};
 use crate::pictures;
 use crate::settings::Settings;
@@ -90,6 +91,7 @@ pub struct Shell {
     model: Entity<Model>,
     pub view: View,
     since: Instant,
+    live: Entity<LiveScreen>,
     pub store: Entity<Store>,
     pub collection: Entity<Collection>,
     pub settings: Entity<Settings>,
@@ -118,11 +120,12 @@ impl Shell {
         let me = cx.weak_entity();
         let store = cx.new(|cx| Store::new(model.clone(), me.clone(), cx));
         let collection = cx.new(|cx| Collection::new(model.clone(), me, window, cx));
+        let live = cx.new(|cx| LiveScreen::new(model.clone(), cx));
         let settings = cx.new(|cx| Settings::new(model.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe_window_bounds(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, |_, window, cx| crate::preview::window_active(window.is_window_active(), cx))];
-        Self { model, view: View::Store, since: Instant::now(), store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
+        Self { model, view: View::Store, since: Instant::now(), live, store, collection, settings, sheet: None, focus, window: window.window_handle(), returned_to: None, _subs: subs }
     }
 
     pub fn go(&mut self, v: View, cx: &mut Context<Self>) {
@@ -219,10 +222,8 @@ impl Shell {
 
         let m = self.model.read(cx);
         let (color, head, sub) = if m.is_connected() {
-            let s = m.session.as_ref();
             let source = if m.backend.config.mock.is_some() { "Mock" } else if m.source() == TokenSource::SignIn { "Saved sign-in" } else { "Riot Client" };
-            let game = s.is_some_and(|s| s.valorant_running);
-            (WIN, m.account_name().unwrap_or("Connected".into()), if game { format!("{source} · Valorant open") } else { format!("{source} · Valorant closed") })
+            (WIN, m.account_name().unwrap_or("Connected".into()), format!("{source} · {}", m.live.phase().label()))
         } else if let Some(t) = &m.trouble {
             (WARN, "Waiting for Riot".into(), t.to_string())
         } else {
@@ -339,6 +340,7 @@ impl Render for Shell {
         // Reused as it is until it has something new to show: a playing video redraws the window 60 times a second.
         let full = StyleRefinement::default().size_full();
         let screen = match self.view {
+            View::Live => self.live.clone().cached(full).into_any_element(),
             View::Store => self.store.clone().cached(full).into_any_element(),
             View::Collection => self.collection.clone().cached(full).into_any_element(),
             View::Settings => self.settings.clone().cached(full).into_any_element(),

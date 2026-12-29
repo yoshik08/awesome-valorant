@@ -63,6 +63,8 @@ pub struct SessionOptions {
     pub cache: PathBuf,
     /// Mock mode: the mock server's `/pd`.
     pub override_pd: Option<String>,
+    /// And its `/glz`.
+    pub override_glz: Option<String>,
     pub http: Arc<dyn Http>,
     pub time: Arc<dyn Time>,
     pub accounts: Option<Arc<Accounts>>,
@@ -358,6 +360,18 @@ impl Session {
             Ok(res) if res.status == 200 => !sv_shared::collection::parse_owned_items(&res.json(), super::item_types::AGENTS).0.is_empty(),
             _ => false,
         }
+    }
+
+    pub(super) fn glz_base(&self) -> Result<String, RiotError> {
+        let s = self.state();
+        let real = || s.region.as_ref().map(|(region, shard, _)| format!("https://glz-{region}-1.{shard}.a.pvp.net"));
+        self.o.override_glz.clone().or_else(real).ok_or_else(|| RiotError::Waiting("Region not resolved".into()))
+    }
+
+    /// The Riot Client's friends list, you included.
+    pub async fn presences(&self) -> Option<Value> {
+        let lock = self.state().lock.clone()?;
+        self.local(&lock, "/chat/v4/presences").await.ok().filter(|r| r.status == 200).map(|r| r.json())
     }
 
     fn pd_base(&self, shard: &str) -> String {

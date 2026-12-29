@@ -1,0 +1,367 @@
+//! The Live screen (`screens/Live.tsx`): waiting, menus, queue, agent select and the match. SV Score, the last five and
+//! the opened player row need match history, which isn't built yet; the screen says so.
+
+use crate::backend::{Level, Model};
+use crate::motion::Scroller;
+use crate::pictures::Look;
+use crate::theme::white;
+use crate::theme::*;
+use crate::ui::*;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use std::time::Duration;
+use sv_shared::format::clock;
+use sv_shared::live::{AgentSelect, Game, Live, MapInfo, Queue, Rank, Ranks, Row, StartSide};
+
+const ATTACK: Rgba = Rgba { r: 1.0, g: 0.42, b: 0.38, a: 1.0 };
+const PARTIES: [u32; 5] = [0xf5c451, 0x5ab0ff, 0xc38cff, 0x5fd39a, 0xff8a5c];
+
+pub struct LiveScreen {
+    model: Entity<Model>,
+    scroll: Scroller,
+    _tick: Task<()>,
+    _model: Subscription,
+}
+
+impl LiveScreen {
+    pub fn new(model: Entity<Model>, cx: &mut Context<Self>) -> Self {
+        // Only queue and agent select count seconds.
+        let _tick = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                let Ok(()) = this.update(cx, |s: &mut Self, cx| {
+                    if matches!(*s.model.read(cx).live, Live::Queue(_) | Live::AgentSelect(_)) {
+                        cx.notify();
+                    }
+                }) else {
+                    return;
+                };
+            }
+        });
+        let _model = cx.observe(&model, |_, _, cx| cx.notify());
+        Self { model, scroll: Scroller::default(), _tick, _model }
+    }
+
+    fn copy(&self, text: String, said: String) -> Click {
+        let model = self.model.clone();
+        click(move |_, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            model.update(cx, |m, cx| m.toast(Level::Ok, said.clone().into(), cx));
+        })
+    }
+
+    fn name(&self, r: &Row, id: SharedString) -> AnyElement {
+        match &r.name {
+            Some((name, tag)) => {
+                let full = if tag.is_empty() { name.clone() } else { format!("{name}#{tag}") };
+                let on = self.copy(full.clone(), format!("Copied {full}"));
+                div()
+                    .id(id)
+                    .min_w_0()
+                    .flex()
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .child(div().min_w_0().truncate().child(name.clone()))
+                    .when(!tag.is_empty(), |d| d.child(div().flex_none().text_color(FAINT).child(format!("#{tag}"))))
+                    .on_click(move |_, w, cx| on(w, cx))
+                    .into_any_element()
+            }
+            // Riot gave no name: the agent stands in for it.
+            None if r.no_name => div().child(r.agent.as_ref().map_or_else(|| format!("Player {}", r.number), |a| a.0.clone())).into_any_element(),
+            None => div().w(px(112.0)).h(px(14.0)).child(skeleton(id, 7.0)).into_any_element(),
+        }
+    }
+
+    fn row(&self, r: &Row, enemy: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let id = |k: &str| SharedString::from(format!("{k}-{}-{}", r.team, r.puuid));
+        let face = r.agent.as_ref().and_then(|a| a.1.clone()).and_then(|i| art(&[i], 36.0, 36.0, Look::Cover, 12.0, 1.0, 0.0, window, cx));
+        let (doing, color) = match r.picking.as_deref() {
+            None => ("", FAINT),
+            Some("locked") => ("Locked · ", DEF),
+            Some("selected") => ("Picking · ", FAINT),
+            Some(_) => ("Choosing · ", FAINT),
+        };
+        let agent = match (&r.agent, &r.name) {
+            (Some(_), None) if r.no_name => format!("Player {}", r.number),
+            (Some(a), _) => a.0.clone(),
+            _ => "—".into(),
+        };
+        let badge = |t: String, fg: Rgba, bg: Rgba| div().flex_none().rounded_full().bg(bg).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(fg).child(t);
+        let party = r.party.map(|(n, size)| (rgb(PARTIES[n % PARTIES.len()]), format!("{} {} · {size}", if enemy { "Enemy party" } else { "Party" }, (b'A' + (n % 26) as u8) as char)));
+        div()
+            .relative()
+            .mx(px(8.0))
+            .rounded(px(22.0))
+            .px(px(10.0))
+            .py(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .when(r.is_me, |d| d.bg(white(0.05)))
+            .children(party.as_ref().map(|p| div().absolute().left_0().top(px(6.0)).bottom(px(6.0)).w(px(3.0)).rounded_full().bg(p.0)))
+            .child(div().relative().size(px(36.0)).flex_none().rounded(px(12.0)).bg(white(0.05)).children(face))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .h(px(18.0))
+                            .t_sm()
+                            .medium()
+                            .text_color(INK)
+                            .child(self.name(r, id("name")))
+                            .when(r.is_me, |d| d.child(badge("You".into(), INK, white(0.15))))
+                            .children(party.map(|(c, t)| badge(t, c, alpha(c, 0.12)))),
+                    )
+                    .child(div().mt(px(1.0)).flex().t_xs().text_color(MUTED).child(div().text_color(color).child(doing)).child(agent).children(r.level.map(|l| div().text_color(FAINT).child(format!(" · Lv {l}"))))),
+            )
+            .child(self.ranks(r, id("rank"), window, cx))
+    }
+
+    fn ranks(&self, r: &Row, id: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut badge = |rank: Option<&Rank>, size: f32, cx: &mut Context<Self>| {
+            let picture = rank.and_then(|r| r.icon.clone()).and_then(|i| art(&[i], size, size, Look::Contain, 0.0, 1.0, 0.0, window, cx));
+            div().relative().size(px(size)).flex_none().when(rank.is_none(), |d| d.rounded_full().border_1().border_color(white(0.15))).children(picture)
+        };
+        let now = r.rank().cloned();
+        let box_ = div().id(id.clone()).flex().flex_none().w(px(60.0)).items_center().gap(px(6.0));
+        match &r.ranks {
+            Ranks::Error if now.is_none() => box_.t_sm().text_color(FAINT).child("—").tooltip(tooltip("Rank unavailable")),
+            Ranks::Loading if now.is_none() => box_.child(div().size(px(24.0)).child(skeleton(SharedString::from(format!("{id}-now")), 12.0))).child(div().size(px(18.0)).child(skeleton(SharedString::from(format!("{id}-peak")), 9.0))),
+            Ranks::Done { rr, peak, act, .. } => {
+                let text = now.as_ref().map_or("Unrated".to_owned(), |r| format!("{} · {rr} RR", title_case(&r.name)));
+                let best = peak.as_ref().map_or("No peak rank".to_owned(), |p| format!("Peak {}{}", title_case(&p.name), act.as_ref().map(|a| format!(" · {a}")).unwrap_or_default()));
+                let up = peak.is_some().then(|| div().absolute().right(px(-4.0)).top(px(-4.0)).rounded_full().bg(BLACK).child(icon("arrow-up-bold", 9.0, INK)));
+                box_.child(badge(now.as_ref(), 24.0, cx)).child(badge(peak.as_ref(), 18.0, cx).children(up)).tooltip(tooltip(format!("{text}\n{best}")))
+            }
+            _ => box_.child(badge(now.as_ref(), 24.0, cx)),
+        }
+    }
+
+    fn team(&self, title: String, rows: &[Row], enemy: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let lines: Vec<_> = rows.iter().map(|r| self.row(r, enemy, window, cx)).collect();
+        panel()
+            .w(relative(0.5))
+            .flex_grow(1.0)
+            .min_w_0()
+            .pb(px(8.0))
+            .child(div().flex().items_center().gap(px(10.0)).px(px(20.0)).pt(px(20.0)).pb(px(8.0)).child(dot(10.0, if enemy { ATTACK } else { DEF })).child(div().t_head(16.0).text_color(INK).child(title)))
+            .child(div().flex().px(px(18.0)).py(px(6.0)).gap(px(12.0)).t_xs().text_color(FAINT).child(div().flex_1().child("Player")).child(div().w(px(60.0)).child("Rank")))
+            .children(lines)
+            .when(rows.is_empty(), |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child("No players reported.")))
+    }
+
+    fn banner(&self, map: Option<&MapInfo>, tall: bool, side: f32, chips: Vec<String>, right: impl IntoElement, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let view = self.scroll.view().size.width;
+        let width = f32::from(if view > px(0.0) { view } else { window.viewport_size().width - px(236.0) });
+        let height = if tall { (f32::from(window.viewport_size().height) * 0.22).clamp(150.0, 232.0) } else { 120.0 };
+        let picture = map.and_then(|m| m.splash.clone()).and_then(|s| art(&[s], width, height, Look::Cover, 0.0, 1.0, 0.0, window, cx));
+        let title = map.map_or("Unknown map".to_owned(), |m| m.name.clone());
+        let chips = chips.into_iter().enumerate().map(|(i, t)| div().rounded_full().px(px(12.0)).py(px(4.0)).t_xs().semibold().bg(if i == 0 { WHITE } else { white(0.12) }).text_color(if i == 0 { BLACK } else { INK }).child(t));
+        let chips = div().flex().flex_wrap().items_center().gap(px(8.0)).children(chips);
+        let head = div().face("SV Display", if tall { 47.0 } else { 34.0 }, if tall { 48.0 } else { 36.0 }).text_color(INK).child(title);
+        div()
+            .relative()
+            .h(px(height))
+            .overflow_hidden()
+            .child(div().absolute().size_full().opacity(if tall { 1.0 } else { 0.6 }).children(picture))
+            .child(div().absolute().size_full().bg(linear_gradient(90.0, linear_color_stop(BLACK, 0.0), linear_color_stop(alpha(BLACK, 0.45), 1.0))))
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(if tall { 112.0 } else { 64.0 })).bg(linear_gradient(0.0, linear_color_stop(BLACK, 0.0), linear_color_stop(alpha(BLACK, 0.0), 1.0))))
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .px(px(side))
+                    .pb(px(if tall { 28.0 } else { 20.0 }))
+                    .map(|d| if tall { d.child(div().min_w_0().child(head).child(div().mt(px(10.0)).child(chips))).child(right) } else { d.child(head).child(chips) }),
+            )
+    }
+
+    fn agent_select(&self, v: &AgentSelect, side: f32, now: i64, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let left = v.ends_at.map(|e| ((e - now).max(0) + 999) / 1000);
+        let which = v.side.map(|s| {
+            let (word, long, c) = if s == StartSide::Attack { ("ATK", "Attack first", ATTACK) } else { ("DEF", "Defense first", DEF) };
+            let why = if v.side_verified { "Red attacks first, Blue defends first. Checked on competitive matches." } else { "Red attacks first, Blue defends first. For this queue it is assumed from competitive, unverified." };
+            div().id("side").flex().flex_col().w(px(120.0)).h(px(84.0)).items_center().justify_center().rounded(px(26.0)).bg(Rgba { r: c.r * 0.18, g: c.g * 0.18, b: c.b * 0.18, a: 0.9 }).text_color(c).child(div().t_title(34.0).child(word)).child(div().mt(px(4.0)).t_xs().medium().child(long)).tooltip(tooltip(why))
+        });
+        let timer = div()
+            .flex()
+            .flex_none()
+            .items_end()
+            .gap(px(28.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .child(div().t_num(52.0).text_color(left.map_or(FAINT, |l| if l <= 10 { WARN } else { INK })).child(left.map_or("--".to_owned(), |l| l.to_string())))
+                    .child(div().t_xs().text_color(MUTED).child("seconds left")),
+            )
+            .children(which);
+        let chips = vec!["Agent select".into(), v.mode.clone(), v.queue.clone(), format!("Team {}", if v.team.is_empty() { "?" } else { &v.team })];
+        let banner = self.banner(v.map.as_ref(), true, side, chips, timer, window, cx);
+        let locked = v.allies.iter().filter(|p| p.picking.as_deref() == Some("locked")).count();
+        let ours = self.team(format!("Your team · {locked}/{} locked", v.allies.len()), &v.allies, false, window, cx);
+        let theirs = if v.enemies.is_empty() {
+            let lock = |i: usize| {
+                let on = i < v.enemy_locked;
+                div().flex().w(px(36.0)).h(px(44.0)).items_center().justify_center().rounded(px(12.0)).bg(if on { alpha(ATTACK, 0.2) } else { white(0.05) }).when(on, |d| d.child(icon("lock-fill", 15.0, ATTACK)))
+            };
+            panel()
+                .w(relative(0.5))
+                .min_w_0()
+                .px(px(24.0))
+                .py(px(20.0))
+                .child(div().t_head(16.0).text_color(INK).child("Enemy team"))
+                .child(div().mt(px(4.0)).t_sm().text_color(MUTED).child("Riot hasn’t shared opponent IDs yet. Ranks will appear when the roster arrives."))
+                .child(
+                    div()
+                        .mt(px(16.0))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().flex().gap(px(8.0)).children((0..v.enemy_size.clamp(1, 12)).map(lock)))
+                        .child(div().flex().items_end().gap(px(6.0)).child(div().t_num(26.0).text_color(INK).child(format!("{}/{}", v.enemy_locked, v.enemy_size))).child(div().mb(px(4.0)).t_xs().text_color(MUTED).child("locked"))),
+                )
+        } else {
+            self.team(format!("Enemy team · {}/{} locked", v.enemy_locked, v.enemy_size), &v.enemies, true, window, cx)
+        };
+        div().child(banner).child(div().px(px(side)).pt(px(28.0)).flex().items_start().gap(px(16.0)).child(ours).child(theirs))
+    }
+
+    fn in_game(&self, v: &Game, side: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let banner = self.banner(v.map.as_ref(), false, side, vec!["In game".into(), v.mode.clone(), v.queue.clone()], div(), window, cx);
+        let ids = |rows: &[Row]| rows.iter().filter_map(|r| r.name.as_ref()).map(|(n, t)| if t.is_empty() { n.clone() } else { format!("{n}#{t}") }).collect::<Vec<_>>();
+        let (a, b) = (ids(&v.mine), ids(&v.theirs));
+        let n = a.len() + b.len();
+        let all = [a.join("\n"), b.join("\n")].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+        let copy = self.copy(all, format!("Copied {n} names"));
+        let teams = if v.ffa {
+            let everyone: Vec<Row> = v.mine.iter().chain(&v.theirs).cloned().collect();
+            div().max_w(px(860.0)).mx_auto().flex().child(self.team(format!("Players · {}", everyone.len()), &everyone, false, window, cx))
+        } else {
+            div().flex().items_start().gap(px(20.0)).child(self.team("Your team".into(), &v.mine, false, window, cx)).child(self.team("Enemy team".into(), &v.theirs, true, window, cx))
+        };
+        div()
+            .child(banner)
+            .child(div().px(px(side)).pt(px(16.0)).flex().items_center().justify_between().child(div().t_xs().text_color(FAINT).child("Click a name to copy it.")).child(btn("copy-names", "Copy names").small().tone(Tone::Ghost).icon("copy-regular", 14.0).disabled(n == 0).on_click(move |w, cx| copy(w, cx))))
+            .child(div().px(px(side)).pt(px(12.0)).child(teams))
+    }
+
+    fn queue(q: &Queue, now: i64) -> Div {
+        let secs = q.since.map(|s| (now - s).max(0) as f64 / 1000.0);
+        let penalty = q.penalty.map(|p| {
+            div().id("penalty").rounded_full().bg(alpha(LOSS, 0.14)).px(px(10.0)).py(px(3.0)).t_2xs().semibold().text_color(LOSS).child(format!("RR −{}%", (p * 100.0).round())).tooltip(tooltip("Riot’s RR penalty for this party: every player earns and loses this much less RR."))
+        });
+        panel()
+            .mb(px(24.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(24.0))
+            .py(px(20.0))
+            .child(
+                div().flex().items_center().gap(px(14.0)).child(dot(10.0, WIN)).child(
+                    div()
+                        .child(div().flex().items_center().gap(px(10.0)).child(div().t_head(18.0).text_color(INK).child(format!("In queue · {}", q.name))).children(penalty))
+                        .child(div().mt(px(2.0)).t_sm().text_color(MUTED).child("Agent select opens here the moment a match is found.")),
+                ),
+            )
+            .child(div().flex().flex_col().items_end().child(div().t_num(40.0).text_color(INK).child(secs.map_or("--".into(), clock))).child(div().t_xs().text_color(MUTED).child("in queue")))
+    }
+
+    fn menus(&self, q: Option<&Queue>, side: f32, now: i64, window: &Window, cx: &App) -> Div {
+        let m = self.model.read(cx);
+        let name = m.my_name.clone().or_else(|| m.account_name()).unwrap_or("Live".into());
+        div()
+            .max_w(px(1180.0))
+            .mx_auto()
+            .px(px(side))
+            .pt(px(24.0))
+            .child(
+                div()
+                    .mb(px(32.0))
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .gap(px(32.0))
+                    .child(div().t_page(window.viewport_size().width).text_color(INK).child(name))
+                    .child(div().max_w(px(320.0)).text_right().t_sm().text_color(MUTED).child(if q.is_some() { "Searching for a match." } else { "You are in the menus. Agent select and live matches show up here on their own." })),
+            )
+            .children(q.map(|q| Self::queue(q, now)))
+            .child(
+                panel()
+                    .p(px(24.0))
+                    .child(div().t_head(16.0).text_color(INK).child("Starting side"))
+                    .child(div().mt(px(8.0)).t_sm().text_color(INK).child("Red attacks first, Blue defends first."))
+                    .child(div().mt(px(2.0)).t_sm().text_color(MUTED).child("Agent select shows your side here."))
+                    .child(div().mt(px(12.0)).t_xs().text_color(FAINT).child("Checked on competitive matches; other spike queues are assumed to match.")),
+            )
+    }
+
+    fn waiting(message: String) -> Div {
+        let ring = |size: f32, o: f32| div().absolute().left(px(64.0 - size / 2.0)).top(px(64.0 - size / 2.0)).size(px(size)).rounded_full().border_1().border_color(white(o));
+        let ping = div().absolute().rounded_full().border_1().border_color(white(0.5)).with_animation("ping", Animation::new(Duration::from_millis(2400)).repeat().with_max_fps(30.0), |d, t| {
+            let s = 20.0 + 90.0 * t;
+            d.left(px(64.0 - s / 2.0)).top(px(64.0 - s / 2.0)).size(px(s)).opacity(1.0 - t)
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .text_center()
+            .child(div().relative().size(px(128.0)).child(ring(111.0, 0.1)).child(ring(73.0, 0.08)).child(ring(34.0, 0.07)).child(ping).child(div().absolute().left(px(61.0)).top(px(61.0)).size(px(6.0)).rounded_full().bg(WHITE)))
+            .child(div().mt(px(32.0)).t_title(30.0).text_color(INK).child("Waiting for Valorant"))
+            .child(div().mt(px(10.0)).max_w(px(384.0)).t_base().text_color(MUTED).child(message))
+            .child(div().mt(px(6.0)).t_sm().text_color(FAINT).child("Checking every few seconds. Start the game and this page fills in by itself."))
+    }
+}
+
+/// "DIAMOND 1" -> "Diamond 1".
+fn title_case(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c.flat_map(char::to_lowercase)).collect()).unwrap_or_default()
+}
+
+impl Render for LiveScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::pictures::screen_drawn(cx);
+        self.scroll.follow(window, cx);
+        let (live, now, trouble) = {
+            let m = self.model.read(cx);
+            (m.live.clone(), m.backend.time.wall_ms(), m.trouble.clone())
+        };
+        let side = if window.viewport_size().width >= px(1280.0) { 40.0 } else { 24.0 };
+        let body = match &*live {
+            Live::Closed => {
+                let why = trouble.map_or("Valorant is closed. Store and Collection still work.".to_owned(), |t| t.to_string());
+                return div().size_full().child(Self::waiting(why));
+            }
+            Live::Menus => self.menus(None, side, now, window, cx),
+            Live::Queue(q) => self.menus(Some(q), side, now, window, cx),
+            Live::AgentSelect(v) => self.agent_select(v, side, now, window, cx),
+            Live::InGame(v) => self.in_game(v, side, window, cx),
+        };
+        let page = div().pb(px(40.0)).child(body).child(div().px(px(side)).pt(px(16.0)).t_xs().text_color(FAINT).child("Not built yet: SV Score, last five matches, most-played agents and opening a player."));
+        let bar = scrollbar(self.scroll.top(), self.scroll.limit(), f32::from(self.scroll.view().size.height));
+        div()
+            .relative()
+            .size_full()
+            .child(div().id("live").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
+                if s.scroll.wheel(e) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            })).child(page)))
+            .children(bar)
+    }
+}

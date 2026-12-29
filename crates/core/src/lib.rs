@@ -11,6 +11,7 @@ pub mod files;
 pub mod http;
 pub mod images;
 pub mod jar;
+pub mod live;
 pub mod riot;
 pub mod saved;
 pub mod shop;

@@ -265,6 +265,26 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
             let at = window.mouse_position();
             window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: at, delta: ScrollDelta::Lines(point(0.0, -arg.parse().unwrap_or(3.0))), ..Default::default() }), cx);
         }
+        // The mock's own switch: idle, queue, pregame, ingame, noval.
+        "phase" => {
+            let b = crate::backend::AppModel::global(cx).0.read(cx).backend.clone();
+            let url = format!("{}/__mock/phase?set={arg}", b.config.mock.clone().unwrap_or_default());
+            b.ask(url);
+        }
+        "fault" => {
+            let b = crate::backend::AppModel::global(cx).0.read(cx).backend.clone();
+            b.ask(format!("{}/__mock/fault?{arg}", b.config.mock.clone().unwrap_or_default()));
+        }
+        "live" => {
+            let l = crate::backend::AppModel::global(cx).0.read(cx).live.clone();
+            let count = |r: &[sv_shared::live::Row]| (r.len(), r.iter().filter(|r| r.name.is_some()).count(), r.iter().filter(|r| matches!(r.ranks, sv_shared::live::Ranks::Done { .. })).count());
+            let rows = match &*l {
+                sv_shared::live::Live::AgentSelect(a) => format!("allies {:?} enemies {:?} side {:?}", count(&a.allies), count(&a.enemies), a.side),
+                sv_shared::live::Live::InGame(g) => format!("mine {:?} theirs {:?}", count(&g.mine), count(&g.theirs)),
+                _ => String::new(),
+            };
+            say(format!("live {arg}: {} {rows} (players, named, ranked)", l.phase().label()));
+        }
         "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),
         "release-video" => sv_media::release_device(),

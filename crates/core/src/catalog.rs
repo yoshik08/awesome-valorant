@@ -22,6 +22,7 @@ const CHECK_EVERY: i64 = 6 * 60 * MINUTE;
 /// Weekly and event content lands without a patch.
 const MAX_AGE: i64 = 3 * 24 * 60 * MINUTE;
 /// The store naming unknown skins asks for a new catalog at most this often.
+const LISTS_VERSION: i64 = 1;
 const ASK_EVERY: i64 = 15 * MINUTE;
 
 pub fn load(file: &Path) -> Catalog {
@@ -44,6 +45,9 @@ struct Head {
 #[derive(Default, Serialize, Deserialize)]
 struct Checked {
     at: i64,
+    /// Bumped when `browse.json` gains a list, so an older one is rebuilt. (1: ranks.)
+    #[serde(default)]
+    lists: i64,
 }
 
 pub struct CatalogService {
@@ -67,6 +71,11 @@ impl CatalogService {
     /// The saved one. Blocking.
     pub fn saved(&self) -> Catalog {
         load(&self.dir.join("catalog.json"))
+    }
+
+    /// Agents, maps, ranks and seasons. Blocking.
+    pub fn browse(&self) -> Value {
+        files::read_json(&self.dir.join("browse.json")).ok().unwrap_or_default()
     }
 
     /// Two retries: the API is public but sometimes resets or answers 5xx.
@@ -97,19 +106,19 @@ impl CatalogService {
         let (catalog, checked) = (self.dir.join("catalog.json"), self.dir.join("checked.json"));
         let (head, seen) = {
             let (a, b) = (catalog.clone(), checked.clone());
-            let read = move || (files::read_json::<Head>(&a).ok(), files::read_json::<Checked>(&b).ok().unwrap_or_default().at);
+            let read = move || (files::read_json::<Head>(&a).ok(), files::read_json::<Checked>(&b).ok().unwrap_or_default());
             tokio::task::spawn_blocking(read).await.map_err(|e| e.to_string())?
         };
-        if let Some(h) = head.filter(|h| !force && h.schema == Some(SCHEMA) && h.version.is_some()) {
+        if let Some(h) = head.filter(|h| !force && h.schema == Some(SCHEMA) && h.version.is_some() && seen.lists == LISTS_VERSION) {
             let built = h.fetched_at as i64;
             if now - built < MAX_AGE {
-                if now - built.max(seen) < CHECK_EVERY {
+                if now - built.max(seen.at) < CHECK_EVERY {
                     return Ok(None);
                 }
                 // Offline: what there is stays.
                 let Ok(live) = self.fetch("version").await else { return Ok(None) };
                 if version_of(&live) == h.version {
-                    self.write(checked, &Checked { at: now }).await;
+                    self.write(checked, &Checked { at: now, lists: LISTS_VERSION }).await;
                     return Ok(None);
                 }
             }
@@ -135,6 +144,7 @@ impl CatalogService {
         self.write(self.dir.join("first-seen.json"), &seen).await;
         self.write(self.dir.join("browse.json"), &browse).await;
         self.write(catalog, &new).await;
+        self.write(checked, &Checked { at: now, lists: LISTS_VERSION }).await;
         Ok(Some(new))
     }
 
@@ -235,16 +245,18 @@ mod tests {
         let api = Arc::new(Api { version: Mutex::new("1"), skins: Mutex::new(vec!["a"]), ..Default::default() });
         let s = service(&d, &api);
         assert_eq!(s.update(false).await.unwrap().unwrap().skins.len(), 1);
-        assert_eq!((s.saved().status, s.saved().version.as_deref(), api.asks()), (CatalogStatus::Ready, Some("1"), 13));
+        assert_eq!((s.saved().status, s.saved().version.as_deref(), api.asks()), (CatalogStatus::Ready, Some("1"), LISTS.len()));
         // Fresh: nothing is asked. After six hours: only the version.
         assert!(s.update(false).await.unwrap().is_none());
         assert_eq!(api.asks(), 0);
+        let forget = || files::write_json(&d.path().join("checked.json"), &Checked { at: 0, lists: LISTS_VERSION }).unwrap();
         age(&d, CHECK_EVERY + 1);
+        forget();
         assert!(s.update(false).await.unwrap().is_none());
         assert!(s.update(false).await.unwrap().is_none());
         assert_eq!(api.asks(), 1);
         // A new game version: a new catalog, and only its new skin counts as new.
-        std::fs::remove_file(d.path().join("checked.json")).unwrap();
+        forget();
         *api.version.lock().unwrap() = "2";
         api.skins.lock().unwrap().push("b");
         let c = s.update(false).await.unwrap().unwrap();

@@ -124,6 +124,8 @@ fn open(mock: &Mock, val_base: &str, linked: bool) -> App {
         shooter_log: mock.dir.join("no-log"),
         cache: data.join("connection-cache.json"),
         override_pd: Some(format!("{}/pd", mock.base)),
+
+        override_glz: None,
         http: http.clone(),
         time: time.clone(),
         accounts: Some(accounts.clone()),

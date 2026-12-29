@@ -4,6 +4,7 @@ Newest first. Each one says why, so it isn't argued again next session.
 
 ## 2026-12-29
 
+- **Ranks live in `browse.json`** beside agents and maps, not in a `competitivetiers` file of their own. `checked.json` holds a number that forces a rebuild when that file gains a list.
 - **A clip that is still arriving plays from an address on this PC** (`http://127.0.0.1:<port>/<secret>/<n>.mp4`), a whole one from its file. Windows' player can't read a growing file, and this way the preview, the big player and the saved copy share one download. The address holds a random secret, exists only while the clip plays, and only gives out clips from Riot's video hosts.
 - **The catalog differs from SexyVal in three small ways, on purpose.** (1) "First seen" is stamped only for skins that are new. SexyVal stamps every old skin again on its second build, because it stores 0 and reads that as "never seen". (2) It really is rebuilt after three days; SexyVal resets that clock at every version check. (3) The version is also looked at while the app keeps running, not only at its start.
 - **A store with an unknown skin is shown at once as "New skin"** and gets its names a moment later. SexyVal waits for the lookup first, which without internet takes many seconds.

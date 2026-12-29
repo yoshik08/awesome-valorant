@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 pub const SCHEMA: i64 = 4;
 
 /// What a rebuild asks for, under `https://valorant-api.com/v1/`.
-pub const LISTS: [&str; 13] = ["weapons", "contenttiers", "themes", "buddies", "sprays", "playercards", "playertitles", "agents?isPlayableCharacter=true", "maps", "missions", "contracts", "seasons", "version"];
+pub const LISTS: [&str; 14] = ["weapons", "contenttiers", "themes", "buddies", "sprays", "playercards", "playertitles", "agents?isPlayableCharacter=true", "maps", "missions", "contracts", "seasons", "competitivetiers", "version"];
 const AGENTS: &str = LISTS[7];
 
 fn text(v: &Value) -> Option<String> {
@@ -294,6 +294,12 @@ fn browse_contract(c: &Value) -> Value {
     ])
 }
 
+/// The newest set of ranks (`core/services/assets.ts`), kept with the rest instead of in a file of its own.
+fn browse_ranks(sets: &[Value]) -> Vec<Value> {
+    let rank = |t: &Value| object([("tier", Some(count(&t["tier"]))), ("name", t.get("tierName").cloned()), ("icon", opt(text(&t["smallIcon"]))), ("color", opt(color(&t["color"])))]);
+    sets.last().map(|s| list(&s["tiers"]).iter().map(rank).collect()).unwrap_or_default()
+}
+
 fn browse_season(s: &Value) -> Value {
     object([
         ("id", Some(lc(&s["uuid"]).into())),
@@ -381,6 +387,7 @@ pub fn build(mut get: impl FnMut(&str) -> Option<Vec<Value>>, version: Option<St
     keep("maps", get("maps").map(|l| l.iter().filter(|m| text(&m["tacticalDescription"]).is_some()).map(browse_map).collect()));
     keep("missions", get("missions").map(|l| l.iter().map(browse_mission).collect()));
     keep("seasons", get("seasons").map(|l| l.iter().map(browse_season).collect()));
+    keep("ranks", get("competitivetiers").map(|l| browse_ranks(&l)));
     if let Some(m) = mastery {
         browse.insert("masteryCards".into(), m);
     }

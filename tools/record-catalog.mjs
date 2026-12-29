@@ -5,7 +5,7 @@
 import { build } from '../.ref/sexyval-3.0.1/node_modules/esbuild/lib/main.js'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 for (const d of ['scratch/ref-catalog', 'scratch/raw']) mkdirSync(d, { recursive: true })
-const lists = ['weapons', 'contenttiers', 'themes', 'buddies', 'sprays', 'playercards', 'playertitles', 'agents?isPlayableCharacter=true', 'maps', 'missions', 'contracts', 'seasons', 'version']
+const lists = ['weapons', 'contenttiers', 'themes', 'buddies', 'sprays', 'playercards', 'playertitles', 'agents?isPlayableCharacter=true', 'maps', 'missions', 'contracts', 'seasons', 'competitivetiers', 'version']
 await Promise.all(lists.map(async (n) => writeFileSync(`scratch/raw/${n.split('?')[0]}.json`, await (await fetch(`https://valorant-api.com/v1/${n}`)).text())))
 await build({ entryPoints: ['.ref/sexyval-3.0.1/core/services/catalog.ts'], bundle: true, format: 'esm', platform: 'node', outfile: 'scratch/ref-catalog/catalog.mjs' })
 const { CatalogService } = await import('../scratch/ref-catalog/catalog.mjs')

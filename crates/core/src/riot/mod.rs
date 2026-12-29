@@ -6,7 +6,7 @@ mod session;
 pub use local::{Lockfile, SessionInfo, parse_lockfile, parse_shooter_log, parse_valorant_session};
 pub use session::{AccountMode, Session, SessionOptions, SessionState, Waiting};
 
-use crate::http::{NoAnswer, Response};
+use crate::http::{NoAnswer, Request, Response};
 use serde_json::{Value, json};
 use sv_shared::types::ShopView;
 
@@ -41,17 +41,12 @@ impl From<Waiting> for RiotError {
 }
 
 impl Session {
-    /// A pd call for the active account. Tokens Riot turns down are replaced once.
-    async fn pd(&self, owner: &str, make: impl Fn(&str) -> (Option<Value>, String)) -> Result<Response, RiotError> {
+    /// A call for the active account, `make` giving it from the base address. Tokens Riot turns down are replaced once.
+    async fn call(&self, owner: &str, glz: bool, make: impl Fn(&str) -> Request) -> Result<Response, RiotError> {
         for attempt in 0..2 {
-            let (headers, base) = self.request_parts(owner)?;
-            let (body, path) = make(owner);
-            let url = format!("{base}{path}");
-            let r = match body {
-                Some(b) => crate::http::Request::post(url, b),
-                None => crate::http::Request::get(url),
-            };
-            let r = headers.iter().fold(r, |r, (k, v)| r.header(k, v.clone()));
+            let (headers, pd) = self.request_parts(owner)?;
+            let base = if glz { self.glz_base()? } else { pd };
+            let r = headers.iter().fold(make(&base), |r, (k, v)| r.header(k, v.clone()));
             let res = self.http().send(r).await?;
             if attempt == 0 && matches!(res.status, 400 | 401) {
                 self.refresh_tokens().await;
@@ -60,6 +55,33 @@ impl Session {
             return if res.is_success() { Ok(res) } else { Err(RiotError::Http(res.status)) };
         }
         unreachable!("the second attempt always returns")
+    }
+
+    async fn pd(&self, owner: &str, make: impl Fn(&str) -> (Option<Value>, String)) -> Result<Response, RiotError> {
+        let (body, path) = make(owner);
+        self.call(owner, false, |base| match &body {
+            Some(b) => Request::post(format!("{base}{path}"), b.clone()),
+            None => Request::get(format!("{base}{path}")),
+        })
+        .await
+    }
+
+    /// A read about the running game; `None`: not in one.
+    pub async fn glz(&self, owner: &str, path: String) -> Result<Option<Value>, RiotError> {
+        match self.call(owner, true, |base| Request::get(format!("{base}{path}"))).await {
+            Ok(r) => Ok(Some(r.json()).filter(|j| !j.is_null())),
+            Err(RiotError::Http(404)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Anyone's rank history, asked as `owner`.
+    pub async fn mmr(&self, owner: &str, who: &str) -> Result<Value, RiotError> {
+        Ok(self.pd(owner, |_| (None, format!("/mmr/v1/players/{who}"))).await?.json())
+    }
+
+    pub async fn names(&self, owner: &str, who: &[String]) -> Result<Value, RiotError> {
+        Ok(self.call(owner, false, |base| Request::put(format!("{base}/name-service/v2/players"), json!(who))).await?.json())
     }
 
     /// `POST /store/v3/storefront` (what the game calls), then the older GET.

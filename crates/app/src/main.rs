@@ -4,6 +4,7 @@
 mod assets;
 mod backend;
 mod collection;
+mod live;
 mod motion;
 mod pictures;
 mod player;

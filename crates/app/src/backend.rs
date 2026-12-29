@@ -20,6 +20,7 @@ use sv_core::files;
 use sv_core::http::{Http, Net, Request};
 use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
+use sv_core::live::LiveService;
 use sv_core::riot::{AccountMode, RiotError, Session, SessionOptions, SessionState, item_types};
 use sv_core::saved::{LastAccount, SavedStores, SavedViews};
 use sv_core::shop::{SkinLookup, has_balance, parse_storefront, parse_wallet, view_of};
@@ -29,7 +30,8 @@ use sv_shared::cache::{Area, budget, cache_settings};
 use sv_shared::catalog_build::shared_name_prefix;
 use sv_shared::collection::{OwnedSets, parse_owned_items};
 use sv_shared::connection::{AuthUrls, TokenSource};
-use sv_shared::plain_error::store_error_text;
+use sv_shared::live::{Live, Names};
+use sv_shared::plain_error::{riot_status_text, store_error_text};
 use sv_shared::pricing::{ObservedPrice, OfferPrices, PriceList, PriceMap, build_price_map, record_prices};
 use sv_shared::types::{AccountInfo, Catalog, CatalogStatus, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
 use sv_shared::val_web::ValCookie;
@@ -63,6 +65,8 @@ pub enum Event {
     /// The account last on screen, while nobody is signed in yet.
     Last(Option<LastAccount>),
     Catalog(Arc<Catalog>, Arc<HashMap<String, usize>>),
+    /// The game now, and your own Riot ID.
+    Live(Box<Live>, Option<String>),
     Accounts,
     Val,
     Toast(Level, SharedString),
@@ -103,6 +107,9 @@ impl SettingsFile {
     }
     pub fn text(&self, key: &str) -> Option<String> {
         self.values.lock().unwrap().get(key).and_then(Value::as_str).map(str::to_owned)
+    }
+    pub fn number(&self, key: &str) -> Option<f64> {
+        self.values.lock().unwrap().get(key).and_then(Value::as_f64)
     }
     pub fn cache_limit_mb(&self) -> u64 {
         self.values.lock().unwrap().get("cacheLimitMb").and_then(Value::as_f64).map_or(512, |n| n as u64)
@@ -185,6 +192,8 @@ pub struct Backend {
     recheck: Arc<tokio::sync::Notify>,
     catalog: Mutex<Arc<Catalog>>,
     pub catalogs: CatalogService,
+    live: Arc<LiveService>,
+    live_changed: Arc<tokio::sync::Notify>,
 }
 
 impl Backend {
@@ -238,6 +247,7 @@ impl Backend {
             shooter_log: d.join("no-shooter-log"),
             cache: d.join("connection-cache.json"),
             override_pd: Some(format!("{}/pd", config.mock.as_deref().unwrap_or("http://127.0.0.1:9"))),
+            override_glz: Some(format!("{}/glz", config.mock.as_deref().unwrap_or("http://127.0.0.1:9"))),
             http: http.clone(),
             time: time.clone(),
             accounts: Some(accounts.clone()),
@@ -257,10 +267,13 @@ impl Backend {
             },
             rt.handle().clone(),
         );
+        let live_changed = Arc::new(tokio::sync::Notify::new());
+        let poke = live_changed.clone();
+        let live = LiveService::new(session.clone(), time.clone(), move || poke.notify_one());
         accounts.start();
         sync.start();
         drop(_in);
-        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs });
+        let b = Arc::new_cyclic(|me| Self { me: me.clone(), rt, config, accounts, session, val: sync, settings, time, clips, index, stores, views, last, told: Mutex::default(), http, bundles: Mutex::default(), shop, events, recheck, catalog: Mutex::default(), catalogs, live, live_changed });
         (b, images, inbox)
     }
 
@@ -294,6 +307,10 @@ impl Backend {
 
     /// A new catalog, for the store's names and the screens.
     async fn adopt(&self, c: Catalog) {
+        if let Some(b) = self.me.upgrade() {
+            // Agents, maps and ranks for the Live screen: written together with the catalog.
+            tokio::task::spawn_blocking(move || b.live.set_names(Names::read(&b.catalogs.browse())));
+        }
         let made = tokio::task::spawn_blocking(move || {
             let at = sv_shared::collection::skin_index(&c.skins);
             (Arc::new(c), Arc::new(at))
@@ -302,6 +319,46 @@ impl Backend {
             *self.catalog.lock().unwrap() = c.clone();
             self.say(Event::Catalog(c, at));
         }
+    }
+
+    /// Follows the game: menus, queue, agent select, match.
+    fn keep_live(self: &Arc<Self>) {
+        let b = Arc::downgrade(self);
+        let changed = self.live_changed.clone();
+        self.rt.spawn(async move {
+            let (mut wait, mut trouble) = (0u64, None::<String>);
+            loop {
+                let Some(b) = b.upgrade() else { return };
+                let poll = b.settings.number("pollMs").map_or(5000, |n| (n as u64).clamp(2000, 30_000));
+                // The game opening or closing shows at the next look, not at the connection check after it.
+                _ = b.session.ensure().await;
+                let next = match b.live.look().await {
+                    Ok(phase) => {
+                        (wait, trouble) = (0, None);
+                        phase.delay_ms(poll)
+                    }
+                    Err(RiotError::Waiting(_) | RiotError::AccountChanged) => 3000,
+                    Err(e) => {
+                        // What is on screen stays; asking again too soon only makes it worse.
+                        wait = (wait * 2).clamp(10_000, 60_000);
+                        let text = if let RiotError::Http(s) = e { riot_status_text(s) } else { sv_shared::plain_error::NETWORK.to_owned() };
+                        log::warn!("live: {e}");
+                        if trouble.as_ref() != Some(&text) {
+                            b.toast(Level::Warn, text.clone());
+                            trouble = Some(text);
+                        }
+                        wait
+                    }
+                };
+                b.say(Event::Live(Box::new(b.live.view()), b.live.my_name()));
+                let until = tokio::time::Instant::now() + Duration::from_millis(next);
+                // Names and ranks arrive in bursts: one redraw for each burst.
+                while tokio::time::timeout_at(until, changed.notified()).await.is_ok() {
+                    tokio::time::sleep(Duration::from_millis(80)).await;
+                    b.say(Event::Live(Box::new(b.live.view()), b.live.my_name()));
+                }
+            }
+        });
     }
 
     /// The saved catalog, then a newer one when there is reason to look: at the start, and every six hours after that.
@@ -619,6 +676,13 @@ impl Backend {
         }
     }
 
+    /// For the checks: the mock's own controls.
+    #[cfg(feature = "shots")]
+    pub fn ask(self: &Arc<Self>, url: String) {
+        let b = self.clone();
+        self.rt.spawn(async move { _ = b.http.send(Request::get(url)).await });
+    }
+
     pub fn check_now(&self) {
         self.recheck.notify_one();
     }
@@ -665,6 +729,8 @@ pub struct Model {
     pub owned: Option<Arc<Owned>>,
     pub owned_error: Option<SharedString>,
     pub shop: ShopView,
+    pub live: Arc<Live>,
+    pub my_name: Option<String>,
     /// Whose saved store and collection are shown while nobody is signed in.
     last: Option<LastAccount>,
     pub session: Option<SessionState>,
@@ -717,6 +783,8 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             owned: None,
             owned_error: None,
             shop: ShopView::default(),
+            live: Arc::default(),
+            my_name: None,
             last: None,
             session: None,
             trouble: None,
@@ -740,6 +808,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
     let backend = model.read(cx).backend.clone();
     backend.keep_catalog();
     backend.keep_index();
+    backend.keep_live();
     model
 }
 
@@ -788,6 +857,13 @@ impl Model {
                 self.catalog = c;
                 self.skin_at = at;
                 self.price();
+            }
+            Event::Live(l, name) => {
+                if *self.live == *l && self.my_name == name {
+                    return;
+                }
+                self.live = Arc::new(*l);
+                self.my_name = name;
             }
             Event::Accounts => self.accounts = self.backend.accounts.list(),
             Event::Val => self.val = self.backend.val.status(),

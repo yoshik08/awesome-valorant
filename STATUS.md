@@ -2,13 +2,27 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+## 2026-12-29, night: the Live screen, first part
+
+| Piece | Built | Tested on the mock |
+| --- | --- | --- |
+| Follows the game: closed, menus, queue, agent select, match; one look a second in queue and agent select | yes | a whole mock match, off-screen |
+| Both teams: agent, Riot ID, level, picking or locked, rank, peak with its act, parties | yes | 10 of 10 named and ranked 2.5 s into the match; side by side with 21 and 22 |
+| Map, mode, queue, timer, starting side, opponents' locks until Riot gives their ids, RR penalty | yes | same; the penalty and party marks in unit tests only |
+| "Too many requests" and Riot being down: what is known stays, retried later, said once | yes | faults injected in the mock: all 10 ranks there afterwards |
+| Click a name or Copy names | yes | not clicked in a check yet |
+
+166 tests pass, lint is clean. 90 MB private with a match open, 3.4 % of one core while it is on screen.
+
+Not built: SV Score, last five, most-played agents, opening a player, Compact/Detailed, "met before", the five cards of agent select on tall windows, the Riot Client's event socket (a match is found by looking, within a second in queue), the full request limiter (rank reads are limited to four at once and pause for 10 s after a 429). They need match history, which is next.
+
 ## 2026-12-29, evening: tray, close to tray, one copy
 
 Built, tested on the mock off-screen: closing the window keeps the app in the tray at **21 MB private and 0.00 % of a core** (three trips there and back; 109 to 114 MB with the window, same screen as before). A second copy on the same data asks the first to show itself and leaves. Switch in Settings › General. 157 tests pass, lint is clean.
 
 **Not seen by anyone yet:** the real icon beside the clock, its menu (Show, Quit) and a click on it; checks run without an icon. Not built: the menu's overlay switch (the overlay doesn't work by itself yet), connection text in the tooltip, starting hidden at login. A window opened from the tray keeps its screen, not its scroll position or filters.
 
-Next: request limiter and live loop with the Live screen, then history, store sync, archive, vault.
+Next: match history with SV Score and the last five, then store sync, archive, vault.
 
 ## 2026-12-29, later: phase 2 started, the cache is in
 
