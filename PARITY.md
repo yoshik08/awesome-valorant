@@ -1060,7 +1060,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Match-found and agent-select overlay | main/overlay.ts | missing | the panel itself is built and tested; nothing triggers it yet |
 | Ranks overlay, Tab hold | main/rosterOverlay.ts, main/tabHold.ts | missing |  |
 | Request limiter (4 at a time, 429 back-off) | core/riot | missing |  |
-| Single instance, launch hidden at login, closeToTray | main/main.ts:239-300 | missing | measured from a script: 57 MB with the window closed |
+| Single instance, launch hidden at login, closeToTray | main/main.ts:239-300 | missing | single instance and close to tray work (21 MB, mock); launch hidden at login does not exist yet |
 | Quit waits for saves, at most 8 s | main/main.ts:776 | missing |  |
 
 ## Notifications
