@@ -11,6 +11,8 @@ use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
 use crate::when;
+use futures::StreamExt;
+use futures::channel::mpsc::unbounded;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -429,7 +431,20 @@ impl Career {
         self._page = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(wait)).await;
             let c = b.career.clone();
-            let got = b.rt.spawn(async move { c.more(&p, &queue).await }).await.unwrap_or_else(|_| Err(String::new()));
+            let (tx, mut rx) = unbounded();
+            let job = b.rt.spawn(async move { c.more(&p, &queue, move |rows| _ = tx.unbounded_send(rows)).await });
+            while let Some(mut rows) = rx.next().await {
+                while let Ok(newer) = rx.try_recv() {
+                    rows = newer;
+                }
+                _ = this.update(cx, |s, cx| {
+                    if let Some(p) = &mut s.profile.v {
+                        merge_rows(&mut p.rows, &rows);
+                    }
+                    cx.notify();
+                });
+            }
+            let got = job.await.unwrap_or_else(|_| Err(String::new()));
             _ = this.update(cx, |s, cx| {
                 s.paging = false;
                 match got {

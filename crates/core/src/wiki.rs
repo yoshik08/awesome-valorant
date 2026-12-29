@@ -1,6 +1,7 @@
 //! `core/services/priceScrape.ts`: the Valorant wiki's prices, read again for each new game version, in the background.
 //! What ships with the app stays the base, and a failed or thin answer changes nothing.
 
+use crate::disk_cache::DiskCache;
 use crate::files;
 use crate::http::{Http, Request};
 use crate::time::Time;
@@ -18,6 +19,7 @@ const FEWEST: usize = 100;
 
 pub struct Wiki {
     file: PathBuf,
+    index: Arc<DiskCache>,
     http: Arc<dyn Http>,
     time: Arc<dyn Time>,
     /// Between two pages: it is somebody else's website.
@@ -28,9 +30,9 @@ pub struct Wiki {
 
 impl Wiki {
     /// `file`: `skin-prices.json` in the data folder. Blocking.
-    pub fn load(file: PathBuf, http: Arc<dyn Http>, time: Arc<dyn Time>) -> Self {
+    pub fn load(file: PathBuf, index: Arc<DiskCache>, http: Arc<dyn Http>, time: Arc<dyn Time>) -> Self {
         let list = files::read_json::<Scraped>(&file).ok().filter(|l| l.prices.len() > FEWEST);
-        Self { file, http, time, pause: Duration::from_millis(400), list: Mutex::new(list), one: Default::default() }
+        Self { file, index, http, time, pause: Duration::from_millis(400), list: Mutex::new(list), one: Default::default() }
     }
 
     fn list(&self) -> MutexGuard<'_, Option<Scraped>> {
@@ -94,10 +96,8 @@ impl Wiki {
         }
         let list = Scraped { date: utc_date(self.time.wall_ms()), game_version: Some(version.into()), source: SOURCE.into(), count: n, prices };
         *self.list() = Some(list.clone());
-        let file = self.file.clone();
-        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || files::write_json(&file, &list)).await {
-            log::warn!("wiki: not saved: {e}");
-        }
+        let (file, index) = (self.file.clone(), self.index.clone());
+        _ = tokio::task::spawn_blocking(move || index.write_json(&file, &list)).await;
         Ok(n)
     }
 }
@@ -136,7 +136,7 @@ mod tests {
     async fn one_look_for_each_game_version_and_a_thin_answer_changes_nothing() {
         let d = TempDir::new("wiki");
         let site = Arc::new(Site { skins: Mutex::new(150), vp: Mutex::new(1775), asked: Mutex::default() });
-        let open = || Wiki { pause: Duration::ZERO, ..Wiki::load(d.path().join("skin-prices.json"), site.clone(), SystemTimes::new()) };
+        let open = || Wiki { pause: Duration::ZERO, ..Wiki::load(d.path().join("skin-prices.json"), DiskCache::load(d.path().into(), SystemTimes::new(), || 512), site.clone(), SystemTimes::new()) };
         let base = PriceList { date: "2026-11-05".into(), prices: BTreeMap::from([("s0".to_owned(), 875), ("old".to_owned(), 5350)]) };
         let w = open();
         assert_eq!(w.over(&base).prices, base.prices);

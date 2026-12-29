@@ -369,7 +369,7 @@ impl Backend {
         let index = DiskCache::load(d.clone(), time.clone(), move || limit.cache_limit_mb());
         let images = Arc::new(ImageStore::new(d.join("assets").join("img"), http.clone(), index.clone()).with_own(d.join("lineups")));
         let catalogs = Arc::new(CatalogService::new(d.join("catalog"), http.clone(), time.clone(), index.clone()));
-        let wiki = Wiki::load(d.join("skin-prices.json"), http.clone(), time.clone());
+        let wiki = Wiki::load(d.join("skin-prices.json"), index.clone(), http.clone(), time.clone());
         let (archive, watch) = (StoreArchive::load(d), Watchlist::load(d.join("wishlist.json")));
         let stores = SavedStores::load(d.join("store-cache.json"), index.clone());
         let views = SavedViews::new(d, index.clone());
@@ -378,6 +378,7 @@ impl Backend {
         let (own_key, news) = (settings.clone(), events.clone());
         let henrik = Arc::new(Henrik::load(
             d.clone(),
+            index.clone(),
             config.mock.as_ref().map_or_else(|| HENRIK.to_owned(), |m| format!("{m}/henrik")),
             http.clone(),
             time.clone(),
@@ -463,7 +464,7 @@ impl Backend {
         let poke = live_changed.clone();
         let news = live_changed.clone();
         let players = Players::new(session.clone(), time.clone(), d.join("matches"), move || news.notify_one());
-        players.keep_ranks(d.join("rank-cache.json"), index.clone());
+        players.keep_known(d, index.clone());
         let live = LiveService::new(players.clone(), time.clone(), move || poke.notify_one());
         let loadout = LoadoutService::new(session.clone(), d.join("loadout-presets.json"));
         let career = CareerService::new(players.clone(), d.clone(), index.clone(), time.clone());
@@ -1067,7 +1068,7 @@ impl Backend {
                 b.stores.clear();
             }
             if is("Players") {
-                b.players.clear_ranks();
+                b.players.clear_known();
             }
             b.index.info(clear.as_deref())
         })
@@ -1078,7 +1079,7 @@ impl Backend {
         // First: a native desktop matters more than anything saved below.
         self.pc.stop();
         self.clips.stop();
-        self.players.save_ranks();
+        self.players.save_known();
         self.index.flush();
         self.archive.save();
         self.watch.save();

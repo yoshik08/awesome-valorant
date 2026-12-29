@@ -3,7 +3,7 @@
 
 use crate::disk_cache::DiskCache;
 use crate::files;
-use crate::players::{Players, priority};
+use crate::players::{Lines, Players, priority};
 use crate::riot::RiotError;
 use crate::saved::SavedViews;
 use crate::time::Time;
@@ -403,8 +403,9 @@ impl CareerService {
         p
     }
 
-    /// The matches below what is shown. What did arrive is kept, so asking again costs only the rest.
-    pub async fn more(self: &Arc<Self>, p: &Profile, queue: &str) -> Result<Older, String> {
+    /// The matches below what is shown. What did arrive is kept, so asking again costs only the rest. `show` gets them as
+    /// they come, from the top without a gap: a row that is there never moves for one above it.
+    pub async fn more(self: &Arc<Self>, p: &Profile, queue: &str, show: impl Fn(Vec<CareerRow>) + Send + Sync) -> Result<Older, String> {
         let (who, generation) = (p.puuid.as_str(), self.players.session.generation());
         let oldest = p.rows.last().map_or(i64::MAX, |r| r.start);
         let start = p.next.unwrap_or(0);
@@ -425,7 +426,28 @@ impl CareerService {
             }
             page.ids.into_iter().map(|x| x.0).collect::<Vec<_>>()
         };
-        let lines = join_all(ids.iter().enumerate().map(|(i, id)| async move { (id, self.players.lines(id, priority::PAGE - i as f64 / 10_000.0).await) })).await;
+        let content = self.players.content();
+        let row = |id: &String, l: &Lines, updates: &[Update]| CareerRow::new(l.iter().find(|x| x.0 == who).map(|x| &x.1), updates.iter().find(|u| u.match_id == *id), &content);
+        let here: Mutex<Vec<Option<Option<CareerRow>>>> = Mutex::new(vec![None; ids.len()]);
+        let lines = join_all(ids.iter().enumerate().map(|(i, id)| {
+            let (here, row, show) = (&here, &row, &show);
+            async move {
+                let l = self.players.lines(id, priority::PAGE - i as f64 / 10_000.0).await;
+                let top = {
+                    let mut h = here.lock().unwrap_or_else(|e| e.into_inner());
+                    // One that failed leaves a gap: what is below it waits for the next try.
+                    if let Ok(l) = &l {
+                        h[i] = Some(l.as_ref().and_then(|l| row(id, l, &p.updates)));
+                    }
+                    h.iter().map_while(Option::as_ref).flatten().cloned().collect::<Vec<_>>()
+                };
+                if !top.is_empty() && self.players.session.generation() == generation {
+                    show(top);
+                }
+                (id, l)
+            }
+        }))
+        .await;
         let mut updates = p.updates.clone();
         let ranked: Vec<&String> = lines.iter().filter(|(_, l)| matches!(l, Ok(Some(l)) if l.first().is_some_and(|x| x.1.queue_id.as_deref() == Some("competitive")))).map(|x| x.0).collect();
         // RR has a list of its own: read further only while a match on this page has none.
@@ -448,14 +470,7 @@ impl CareerService {
         if lines.iter().any(|(_, l)| l.is_err()) {
             return Err("Riot is busy. Trying again shortly.".into());
         }
-        let content = self.players.content();
-        out.rows = lines
-            .iter()
-            .filter_map(|(id, l)| {
-                let line = l.as_ref().ok()?.as_ref()?.iter().find(|x| x.0 == who).map(|x| &x.1);
-                CareerRow::new(line, updates.iter().find(|u| u.match_id == **id), &content)
-            })
-            .collect();
+        out.rows = lines.iter().filter_map(|(id, l)| row(id, l.as_ref().ok()?.as_ref()?, &updates)).collect();
         Ok(out)
     }
 

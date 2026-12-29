@@ -4,16 +4,16 @@
 
 use crate::disk_cache::DiskCache;
 use crate::files;
-use crate::rank_cache::RankCache;
+use crate::player_cache::{LastFive, PlayerCache};
 use crate::riot::{RiotError, Session};
 use crate::time::Time;
 use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
-use sv_shared::live::{Names, Ranks};
+use sv_shared::live::{Names, Ranks, Standing};
 use sv_shared::matches::{Details, Summary};
 
 /// Who goes first at Riot (`PRIORITY` of `core/riot/api.ts`): the live game, then the profile on screen, then the rest.
@@ -71,7 +71,7 @@ pub struct Players {
     content: Mutex<Arc<Names>>,
     s: Mutex<State>,
     changed: Box<dyn Fn() + Send + Sync>,
-    saved: OnceLock<RankCache>,
+    saved: OnceLock<(PlayerCache<Standing>, PlayerCache<LastFive>)>,
 }
 
 impl Players {
@@ -254,22 +254,47 @@ impl Players {
 
     // ---------- ranks ----------
 
-    /// Keeps ranks in `file` from one start to the next.
-    pub fn keep_ranks(&self, file: PathBuf, index: Arc<DiskCache>) {
-        _ = self.saved.set(RankCache::load(file, index));
+    /// Keeps ranks and everyone's newest matches from one start to the next. `data`: the data folder. Blocking.
+    pub fn keep_known(&self, data: &Path, index: Arc<DiskCache>) {
+        _ = self.saved.set((PlayerCache::load(data.join("rank-cache.json"), index.clone()), PlayerCache::load(data.join("last5-index.json"), index)));
     }
 
-    /// Writes ranks that wait to be written. Blocking.
-    pub fn save_ranks(&self) {
-        if let Some(c) = self.saved.get() {
-            c.save();
+    /// Writes what waits to be written. Blocking.
+    pub fn save_known(&self) {
+        if let Some((ranks, fives)) = self.saved.get() {
+            ranks.save();
+            fives.save();
         }
     }
 
     /// The cache was cleared.
-    pub fn clear_ranks(&self) {
-        if let Some(c) = self.saved.get() {
-            c.clear();
+    pub fn clear_known(&self) {
+        if let Some((ranks, fives)) = self.saved.get() {
+            ranks.clear();
+            fives.clear();
+        }
+    }
+
+    /// A few seconds from now, with whatever else has come in by then.
+    fn save_soon(&self) {
+        self.spawn(|me| {
+            async move {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                _ = tokio::task::spawn_blocking(move || me.save_known()).await;
+            }
+            .boxed()
+        });
+    }
+
+    /// The newest matches this player had when last seen.
+    pub fn last_five(&self, who: &str) -> Option<Vec<String>> {
+        self.saved.get()?.1.get(who).map(|f| f.ids)
+    }
+
+    pub fn keep_five(&self, who: &str, ids: &[String]) {
+        let Some((_, fives)) = self.saved.get().filter(|_| !ids.is_empty()) else { return };
+        if fives.set(who, LastFive { at: self.time.wall_ms(), ids: ids.to_vec() }) {
+            self.save_soon();
         }
     }
 
@@ -279,7 +304,7 @@ impl Players {
         if matches!(now, Some(Ranks::Done { .. })) {
             return now;
         }
-        self.saved.get().and_then(|c| c.get(who)).map(|s| self.content().show(&s)).or(now)
+        self.saved.get().and_then(|c| c.0.get(who)).map(|s| self.content().show(&s)).or(now)
     }
 
     /// Reads a rank that is missing or older than ten minutes, beside whatever goes on.
@@ -323,16 +348,9 @@ impl Players {
             }
         };
         if let Some((c, v)) = self.saved.get().zip(fresh)
-            && c.set(who, v)
+            && c.0.set(who, v)
         {
-            // A few seconds later, with whatever else has come in by then.
-            self.spawn(|me| {
-                async move {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    _ = tokio::task::spawn_blocking(move || me.save_ranks()).await;
-                }
-                .boxed()
-            });
+            self.save_soon();
         }
         (self.changed)();
         out
@@ -441,8 +459,20 @@ impl Players {
             return Ok(Some(l.clone()));
         }
         let Some(d) = self.details(id, priority).await? else { return Ok(None) };
-        let made = tokio::task::spawn_blocking(move || Arc::new(d.summaries())).await;
-        let Ok(l) = made else { return Ok(None) };
+        Ok(self.lines_of(id, d).await)
+    }
+
+    /// The same without asking Riot.
+    pub async fn saved_lines(&self, id: &str) -> Option<Lines> {
+        if let Some(l) = self.state().lines.get(id) {
+            return Some(l.clone());
+        }
+        let d = self.saved_details(id).await?;
+        self.lines_of(id, d).await
+    }
+
+    async fn lines_of(&self, id: &str, d: Arc<Details>) -> Option<Lines> {
+        let l = tokio::task::spawn_blocking(move || Arc::new(d.summaries())).await.ok()?;
         let mut s = self.state();
         if s.lines.insert(id.into(), l.clone()).is_none() {
             s.line_order.push_back(id.into());
@@ -452,6 +482,6 @@ impl Players {
                 s.lines.remove(&old);
             }
         }
-        Ok(Some(l))
+        Some(l)
     }
 }

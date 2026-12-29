@@ -213,6 +213,28 @@ impl LiveService {
         }
     }
 
+    /// Somebody seen before: their last five of then, from the saved matches, until Riot's list is here.
+    async fn seen_before(&self, who: &str, generation: u64) {
+        let Some(ids) = self.players.last_five(who).filter(|_| !self.state().known.history.contains_key(who)) else { return };
+        let mut found = Vec::new();
+        for id in ids {
+            if let Some(l) = self.players.saved_lines(&id).await {
+                found.push((id, l));
+            }
+        }
+        {
+            let mut s = self.state();
+            if found.is_empty() || s.generation != generation || s.known.history.contains_key(who) {
+                return;
+            }
+            s.known.history.insert(who.into(), found.iter().map(|f| f.0.clone()).collect());
+            for (id, l) in found {
+                s.known.matches.entry(id).or_insert(Some(l));
+            }
+        }
+        (self.changed)();
+    }
+
     /// The five newest matches of one player, the newest of everyone first.
     async fn read_history(self: Arc<Self>, who: String) {
         let generation = self.session.generation();
@@ -225,7 +247,8 @@ impl LiveService {
                 s.history_after.insert(who.clone(), self.time.wall_ms() + LIST_RETRY);
             }
         };
-        let ids = match self.players.history(&who, 0, 5, "", priority::LIVE_LIST).await {
+        let (list, ()) = tokio::join!(self.players.history(&who, 0, 5, "", priority::LIVE_LIST), self.seen_before(&who, generation));
+        let ids = match list {
             Ok(j) => newest(&j, 5),
             Err(e) => return again(Some(e)),
         };
@@ -235,6 +258,7 @@ impl LiveService {
                 return;
             }
             s.known.history.insert(who.clone(), ids.clone());
+            self.players.keep_five(&who, &ids);
             if s.known.matches.len() > 300 {
                 let used: HashSet<String> = s.known.history.values().flatten().cloned().collect();
                 s.known.matches.retain(|id, _| used.contains(id));

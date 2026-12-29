@@ -109,6 +109,14 @@ impl DiskCache {
         self.trim(a);
     }
 
+    /// Writes a cache file as JSON. What doesn't get saved is asked for again some time. Blocking.
+    pub fn write_json<T: serde::Serialize + ?Sized>(&self, file: &Path, data: &T) {
+        match serde_json::to_vec(data).map_err(Into::into).and_then(|b| crate::files::write_atomic(file, &b).map(|()| b.len() as u64)) {
+            Ok(n) => self.wrote(file, n),
+            Err(e) => log::warn!("{} not saved: {e}", file.file_name().unwrap_or_default().display()),
+        }
+    }
+
     pub fn touch(&self, file: &Path) {
         let now = self.time.wall_ms();
         let mut s = self.state();

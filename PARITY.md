@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 808 built, 5 missing**, 38 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 811 built, 2 missing**, 38 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -944,7 +944,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | event cache:expired | saved copy too old | built | an open Career screen asks again a minute and a half after a match |
 | event mmr-team | team MMR part | built | mock |
 | event profile-late | late Career part | Android only |  |
-| event profile-page | Career page | missing | older matches arrive a page at a time, not row by row |
+| event profile-page | Career page | built | mock |
 | event profile-part | Career part | built | mock |
 | event store-archive | a store or bundle was saved | built | mock |
 | event vault-tip | backup reminder | built | mock |
@@ -1016,8 +1016,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file first-seen.json | built | mock |
 | file rank-cache.json | built | unit tests |
 | file encounters-v1.json | built | mock |
-| file last5-index.json | missing | last-five results are read again after a start; the matches themselves are saved |
-| file last5-summaries-v1.json | missing | the same |
+| file last5-index.json | built | unit tests; mock |
+| file last5-summaries-v1.json | built | not needed: the ids above and the saved matches give the same at once |
 | file last-account.json | built | shown while nobody is signed in |
 | file last-version.txt | built | unit test |
 | file resume.json | built | unit test, SexyVal’s own file |

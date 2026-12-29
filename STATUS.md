@@ -29,11 +29,11 @@ Worked on Linux. **The app also runs there under Wine** (`tools/linux/`: `setup.
 | Skin videos in full screen (button or F, Esc leaves), the big play button while Data saver holds a clip back | yes | unit test only: videos don't play in Wine. **Not seen yet** |
 | A click on a name copies it on every screen; Collection says how old a saved copy is; "Clear" after a phone wasn't added | yes | on the mock. **Not seen yet** |
 | Agent select on a window from 1500 × 860: your team as portrait cards | yes | on the mock in Wine; the portraits come from valorant-api.com and were never seen. The lock-in animation isn't there. **Not seen yet** |
-| Known ranks show at once after a start; an open Career or Agent Mastery screen updates by itself after a match | yes | unit tests; never after a real match |
+| Ranks and last five of players seen before show at once after a start; older matches in Career appear one after another; an open Career or Agent Mastery screen updates by itself after a match | yes | unit tests; on the mock in Wine; never after a real match |
 
-**Still missing** (5 rows in `PARITY.md`): the "New version on GitHub" button (there is no place for versions yet), older matches in Career row by row instead of a page at a time, and the last five of players seen before right after a start (they are read again).
+**Still missing** (2 rows in `PARITY.md`, one thing): the "New version on GitHub" button. There is no place for versions yet.
 
-**The Windows job is green** since 5be6545: format, lint and 275 tests on a real Windows machine; one test is skipped there because it needs that day's lists from valorant-api.com (`tools/record-catalog.mjs`), as it always said.
+**The Windows job is green** since 5be6545, the last time for abf03fa: format, lint and 314 tests on a real Windows machine; one test is skipped there because it needs that day's lists from valorant-api.com (`tools/record-catalog.mjs`), as it always said.
 
 `sv_core::pc::REAL` is `false`: until the owner says yes, displays are only read, Boost's commands go to a pretend Windows and Valorant's own files are left alone. The tabs say so.
 

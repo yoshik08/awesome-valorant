@@ -3,6 +3,7 @@
 //!
 //! The key is a secret. It goes to HenrikDev as a header and nowhere else, the log included.
 
+use crate::disk_cache::DiskCache;
 use crate::http::{Http, Request};
 use crate::time::Time;
 use crate::{diary, files};
@@ -92,20 +93,29 @@ pub struct Henrik {
     key: Box<dyn Fn() -> String + Send + Sync>,
     changed: Box<dyn Fn() + Send + Sync>,
     data: PathBuf,
+    index: Arc<DiskCache>,
     inner: Mutex<Inner>,
     one: tokio::sync::Mutex<()>,
 }
 
 impl Henrik {
     /// `data`: where `offers.json` and `content-names.json` are. Blocking.
-    pub fn load(data: PathBuf, base: String, http: Arc<dyn Http>, time: Arc<dyn Time>, key: Box<dyn Fn() -> String + Send + Sync>, changed: Box<dyn Fn() + Send + Sync>) -> Self {
+    pub fn load(
+        data: PathBuf,
+        index: Arc<DiskCache>,
+        base: String,
+        http: Arc<dyn Http>,
+        time: Arc<dyn Time>,
+        key: Box<dyn Fn() -> String + Send + Sync>,
+        changed: Box<dyn Fn() + Send + Sync>,
+    ) -> Self {
         fn saved<T: DeserializeOwned>(f: PathBuf) -> Option<T> {
             files::read_json(&f).ok()
         }
         let offers = saved::<SavedOffers>(data.join("offers.json")).filter(|o| o.v == 1 && !o.offers.is_empty());
         let names = saved::<SavedNames>(data.join("content-names.json")).filter(|n| n.v == 1).map(|n| n.names).unwrap_or_default();
         let inner = Inner { status: Status { fetched_at: offers.as_ref().map(|o| o.fetched_at), ..Default::default() }, offers, names: Arc::new(names), ..Default::default() };
-        Self { http, time, base, key, changed, data, inner: Mutex::new(inner), one: Default::default() }
+        Self { http, time, base, key, changed, data, index, inner: Mutex::new(inner), one: Default::default() }
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -137,10 +147,8 @@ impl Henrik {
     }
 
     async fn save(&self, name: &str, v: impl Serialize + Send + 'static) {
-        let file = self.data.join(name);
-        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || files::write_json(&file, &v)).await {
-            log::warn!("{name} not saved: {e}");
-        }
+        let (file, index) = (self.data.join(name), self.index.clone());
+        _ = tokio::task::spawn_blocking(move || index.write_json(&file, &v)).await;
     }
 
     /// Asks again for another key, another game version, a list that is a day old, or when told to. Otherwise the saved
@@ -294,7 +302,8 @@ mod tests {
 
     fn open(d: &TempDir, server: &Arc<Server>, time: &Arc<TestTime>, key: &Arc<Mutex<&'static str>>) -> Henrik {
         let key = key.clone();
-        Henrik::load(d.path().into(), "http://mock/henrik".into(), server.clone(), time.clone(), Box::new(move || key.lock().unwrap().to_string()), Box::new(|| {}))
+        let index = DiskCache::load(d.path().into(), time.clone(), || 512);
+        Henrik::load(d.path().into(), index, "http://mock/henrik".into(), server.clone(), time.clone(), Box::new(move || key.lock().unwrap().to_string()), Box::new(|| {}))
     }
 
     #[tokio::test]

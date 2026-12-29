@@ -12,14 +12,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use sv_shared::types::{ShopStatus, ShopView};
 
-fn write<T: Serialize>(index: &DiskCache, file: &Path, data: &T) {
-    let done = serde_json::to_vec(data).map_err(Into::into).and_then(|b| files::write_atomic(file, &b).map(|()| b.len() as u64));
-    match done {
-        Ok(n) => index.wrote(file, n),
-        Err(e) => log::warn!("not saved for next time: {e}"),
-    }
-}
-
 pub struct SavedStores {
     file: PathBuf,
     index: Arc<DiskCache>,
@@ -67,7 +59,7 @@ impl SavedStores {
         let Some(p) = v.puuid.clone().filter(|p| is_whole(p, v)) else { return };
         let mut all = self.all();
         all.insert(p, v.clone());
-        write(&self.index, &self.file, &*all);
+        self.index.write_json(&self.file, &*all);
     }
 
     /// The cache was cleared.
@@ -112,7 +104,7 @@ impl SavedViews {
 
     /// Blocking.
     pub fn keep<T: Serialize>(&self, group: &str, key: &str, v: &T) {
-        write(&self.index, &self.file(group, key), v);
+        self.index.write_json(&self.file(group, key), v);
     }
 }
 
