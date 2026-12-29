@@ -9,7 +9,7 @@ rm -rf scratch; ln -sfn "$FIRST/scratch" scratch; ln -sfn "$FIRST/.ref" .ref
 . tools/linux/env.sh
 mkdir -p "$OUT"
 for D in target target-see; do
-  [ ! -d "$OUT/$D" ] || continue
+  [ -d "$L/$D" ] && [ ! -d "$OUT/$D" ] || continue
   cp -al "$L/$D" "$OUT/$D.new"
   # This workspace's own crates are built here: another checkout's would be taken for ours.
   find "$OUT/$D.new" -maxdepth 4 \( -path '*/build/sv-*' -o -path '*/build/awesome-valorant*' -o -path '*/build/fake-val*' -o -name incremental \) -prune -exec rm -rf {} +
