@@ -33,7 +33,7 @@ Worked on Linux. **The app also runs there under Wine** (`tools/linux/`: `setup.
 
 **Still missing** (2 rows in `PARITY.md`, one thing): the "New version on GitHub" button. There is no place for versions yet.
 
-**The Windows job is green** since 5be6545, the last time for abf03fa: format, lint and 314 tests on a real Windows machine; one test is skipped there because it needs that day's lists from valorant-api.com (`tools/record-catalog.mjs`), as it always said.
+**The Windows job is green** since 5be6545, the last time for 75c7c4d: format, lint and 314 tests on a real Windows machine; one test is skipped there because it needs that day's lists from valorant-api.com (`tools/record-catalog.mjs`), as it always said.
 
 `sv_core::pc::REAL` is `false`: until the owner says yes, displays are only read, Boost's commands go to a pretend Windows and Valorant's own files are left alone. The tabs say so.
 

@@ -4,6 +4,7 @@ Newest first. Each one says why, so it isn't argued again next session.
 
 ## 2026-12-29
 
+- **The repo is public** (owner's words, 2026-12-29). Its whole history, the test data and the job logs that could be read were looked through first: no keys, no cookies, nothing from a real account. A push is now seen by everyone at once, so real screenshots, names and Riot's answers stay out, as before. No licence was chosen: others may read the code, not reuse it.
 - **Stretch and Boost are in, and can't change anything yet.** One switch in the code, `sv_core::pc::REAL`, stands between them and Windows. It is flipped only after the owner's yes (PROMPT.md: "Ask before a real run").
 - **No helper program.** SexyVal ships `stretch.exe`; here a second copy of the app itself guards the display (`--guard-display`) and runs the short list of administrator commands (`--run-for-boost`).
 - **The administrator list is stricter than SexyVal's**: each command has to match as a whole. SexyVal's would let `reg delete <key> /f` through, which removes the entire key.
@@ -14,7 +15,7 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **Lightweight mode is GPUI's own "reduce motion"** plus below-normal priority. The list in Settings names only what this app really does.
 - **Diagnostics keeps answers as text, already without secrets**, at most 200 KB each and only in memory. Match details aren't among them: they are large and hold nothing new.
 - **"Refresh now" asks Riot for the same five things as SexyVal** (profile, missions, loadout, store, collection) and says how many came.
-- **Release notes come with the app**, from `CHANGELOG.md`, instead of from GitHub: always the right ones, without internet, and it works while the repo is private. A test fails when a version has none.
+- **Release notes come with the app**, from `CHANGELOG.md`, instead of from GitHub: always the right ones, without internet, and it works before there are any releases. A test fails when a version has none.
 - **Updates speak SexyVal's language** (`latest.yml`, SHA-512, an NSIS installer run with `--updated /S --force-run`), so either app could update the other in phase 5. No address is built in: the owner decides where releases live.
 - **"Check now" works with automatic updates switched off.** In SexyVal the button does nothing then. What it finds is downloaded and waits for "Update now".
 - **The app opens on Live**, as SexyVal does. It opened on Store only because Live didn't exist yet; the start in `BASELINE.md` was measured that way.
