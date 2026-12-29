@@ -148,7 +148,7 @@ impl Shell {
         let lineups = cx.new(|cx| Lineups::new(model.clone(), me.clone(), window, cx));
         let pill = cx.new(|cx| Pill::new(model.clone(), me, cx));
         let replays = cx.new(|cx| Replays::new(model.clone(), cx));
-        let settings = cx.new(|cx| Settings::new(model.clone(), cx));
+        let settings = cx.new(|cx| Settings::new(model.clone(), window, cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![
@@ -364,6 +364,7 @@ impl Shell {
                 View::Loadout => self.loadout.update(cx, |l, cx| l.close(cx)),
                 View::Mastery => self.mastery.update(cx, |l, cx| l.close(cx)),
                 View::Replays => self.replays.update(cx, |l, cx| l.close(cx)),
+                View::Settings => self.settings.update(cx, |s, cx| s.close(cx)),
                 _ => {}
             }
             return;

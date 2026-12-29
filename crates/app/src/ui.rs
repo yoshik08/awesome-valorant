@@ -199,6 +199,7 @@ pub fn toggle(
     cx: &mut App,
     change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let hint: SharedString = hint.into();
     let [t] = glide((ElementId::from(id), "knob"), [f32::from(u8::from(on))], 320, window, cx);
     let track = Rgba { r: 1.0 + (WIN.r - 1.0) * t, g: 1.0 + (WIN.g - 1.0) * t, b: 1.0 + (WIN.b - 1.0) * t, a: 0.16 + 0.84 * t };
     div()
@@ -209,7 +210,7 @@ pub fn toggle(
         .justify_between()
         .gap(px(24.0))
         .py(px(14.0))
-        .child(div().min_w_0().child(div().t_base().text_color(INK).child(label.into())).child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint.into())))
+        .child(div().min_w_0().child(div().t_base().text_color(INK).child(label.into())).when(!hint.is_empty(), |d| d.child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint))))
         .child(div().relative().flex_none().w(px(44.0)).h(px(26.0)).rounded_full().bg(track).child(div().absolute().top(px(2.0)).left(px(2.0 + 18.0 * t)).size(px(22.0)).rounded_full().bg(WHITE)))
         .on_click(move |_, w, cx| change(!on, w, cx))
         .into_any_element()

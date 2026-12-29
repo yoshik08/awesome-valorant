@@ -9,7 +9,7 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-After the overlays, Ctrl+K, account switcher and health (2026-12-29): **5 matches, 590 built, 227 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-29): **5 matches, 645 built, 172 missing**, 34 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -230,20 +230,20 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| DataRecovery-1 | 25 | state | ErrorNote: … | missing | |
-| DataRecovery-2 | 49 | control | Btn: Snapshot now | missing | |
-| DataRecovery-3 | 53 | control | Btn: Open folder | missing | |
-| DataRecovery-4 | 81 | heading | Versions | missing | |
-| DataRecovery-5 | 94 | control | Btn: Restore | missing | |
-| DataRecovery-6 | 116 | heading | Back up somewhere safe | missing | |
-| DataRecovery-7 | 121 | control | Toggle: Include cached match details · Larger file (… matches), so replays and lifetime stats work offline right away. | missing | |
-| DataRecovery-8 | 123 | control | Btn: Export .sxyval… | missing | |
-| DataRecovery-9 | 126 | control | Btn: Import… | missing | |
-| DataRecovery-10 | 144 | control | Toggle: Remind me to back up · An occasional tip (about once a month). | missing | |
-| DataRecovery-11 | 147 | state | Note: The vault lives outside the install folder, so uninstalling or reinstalling SexyVal keeps it, and a fresh install restores what’s missing on first start. It doesn’t | missing | |
-| DataRecovery-12 | 167 | control | Btn: Open vault folder | missing | |
-| DataRecovery-13 | 170 | control | Btn: Dismiss | missing | |
-| DataRecovery-14 | 173 | control | Btn: Don’t remind me | missing | |
+| DataRecovery-1 | 25 | state | ErrorNote: … | built | mock in Wine; screen not seen yet |
+| DataRecovery-2 | 49 | control | Btn: Snapshot now | built | mock in Wine; screen not seen yet |
+| DataRecovery-3 | 53 | control | Btn: Open folder | built | mock in Wine; screen not seen yet |
+| DataRecovery-4 | 81 | heading | Versions | built | mock in Wine; screen not seen yet |
+| DataRecovery-5 | 94 | control | Btn: Restore | built | mock in Wine; screen not seen yet |
+| DataRecovery-6 | 116 | heading | Back up somewhere safe | built | mock in Wine; screen not seen yet |
+| DataRecovery-7 | 121 | control | Toggle: Include cached match details · Larger file (… matches), so replays and lifetime stats work offline right away. | built | mock in Wine; screen not seen yet |
+| DataRecovery-8 | 123 | control | Btn: Export .sxyval… | built | mock in Wine; screen not seen yet |
+| DataRecovery-9 | 126 | control | Btn: Import… | built | mock in Wine; screen not seen yet |
+| DataRecovery-10 | 144 | control | Toggle: Remind me to back up · An occasional tip (about once a month). | built | mock in Wine; screen not seen yet |
+| DataRecovery-11 | 147 | state | Note: The vault lives outside the install folder, so uninstalling or reinstalling SexyVal keeps it, and a fresh install restores what’s missing on first start. It doesn’t | built | mock in Wine; screen not seen yet |
+| DataRecovery-12 | 167 | control | Btn: Open vault folder | built | mock in Wine; screen not seen yet |
+| DataRecovery-13 | 170 | control | Btn: Dismiss | built | mock in Wine; screen not seen yet |
+| DataRecovery-14 | 173 | control | Btn: Don’t remind me | built | mock in Wine; screen not seen yet |
 
 ### screens/Hub
 
@@ -752,20 +752,20 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| SystemSettings-1 | 21 | control | … | missing | |
-| SystemSettings-2 | 47 | control | Toggle: Stretched resolution | missing | |
-| SystemSettings-3 | 50 | control | Chip: … | missing | |
-| SystemSettings-4 | 54 | control | Chip: Custom | missing | |
-| SystemSettings-5 | 58 | control | × Set | missing | |
-| SystemSettings-6 | 67 | control | Width | missing | |
-| SystemSettings-7 | 69 | control | Height | missing | |
-| SystemSettings-8 | 79 | control | Select: | missing | |
-| SystemSettings-9 | 82 | control | Toggle: Native while alt-tabbed | missing | |
-| SystemSettings-10 | 91 | state | ErrorNote: … | missing | |
-| SystemSettings-11 | 110 | control | Toggle: Game boost | missing | |
-| SystemSettings-12 | 120 | control | Toggle: … · … | missing | |
-| SystemSettings-13 | 134 | control | Btn: Apply | missing | |
-| SystemSettings-14 | 137 | control | Btn: Restore my settings | missing | |
+| SystemSettings-1 | 21 | control | … | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-2 | 47 | control | Toggle: Stretched resolution | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-3 | 50 | control | Chip: … | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-4 | 54 | control | Chip: Custom | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-5 | 58 | control | × Set | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-6 | 67 | control | Width | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-7 | 69 | control | Height | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-8 | 79 | control | Select: | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-9 | 82 | control | Toggle: Native while alt-tabbed | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-10 | 91 | state | ErrorNote: … | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-11 | 110 | control | Toggle: Game boost | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-12 | 120 | control | Toggle: … · … | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-13 | 134 | control | Btn: Apply | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-14 | 137 | control | Btn: Restore my settings | built | dry run only; mock in Wine; screen not seen yet |
 
 
 ## `SexyValApi`
@@ -796,9 +796,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc accounts:switch | core/app.ts:746 | built | unit test |
 | rpc accounts:use | core/app.ts:711 | built | unit test |
 | rpc app:whatsNew | core/app.ts:951 | missing |  |
-| rpc boost:preset | main/main.ts:563 | missing |  |
-| rpc boost:restorePreset | main/main.ts:564 | missing |  |
-| rpc boost:status | main/main.ts:562 | missing |  |
+| rpc boost:preset | main/main.ts:563 | built | unit tests; dry run |
+| rpc boost:restorePreset | main/main.ts:564 | built | unit tests; dry run |
+| rpc boost:status | main/main.ts:562 | built | unit tests; dry run |
 | rpc browse:get | core/app.ts:621 | built | mock |
 | rpc cache:info | renderer only | Android only |  |
 | rpc cache:peek | renderer only | Android only |  |
@@ -892,8 +892,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc state:get | core/app.ts:1006 | missing | the account and store part only |
 | rpc store:bundles | core/app.ts:633 | built | mock |
 | rpc store:history | core/app.ts:634 | built | mock |
-| rpc stretch:monitors | main/main.ts:561 | missing |  |
-| rpc stretch:status | main/main.ts:556 | missing |  |
+| rpc stretch:monitors | main/main.ts:561 | built | unit tests; reads the real displays |
+| rpc stretch:status | main/main.ts:556 | built | unit tests; dry run |
 | rpc ui:report | core/app.ts:988 | missing |  |
 | rpc update:check | main/main.ts:533 | missing |  |
 | rpc update:install | main/main.ts:534 | missing |  |
@@ -906,14 +906,14 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | rpc val:disconnect | core/app.ts:663 | built | mock, off-screen run of the app, fake /val |
 | rpc val:status | core/app.ts:658 | built | mock, off-screen run of the app, fake /val |
 | rpc val:syncNow | core/app.ts:664 | built | end-to-end test |
-| rpc vault:export | core/app.ts:926 | missing |  |
-| rpc vault:import | core/app.ts:932 | missing |  |
-| rpc vault:openFolder | main/main.ts:526 | missing |  |
-| rpc vault:reminderSeen | core/app.ts:925 | missing |  |
-| rpc vault:reminders | core/app.ts:924 | missing |  |
-| rpc vault:restore | core/app.ts:940 | missing |  |
-| rpc vault:snapshot | core/app.ts:923 | missing |  |
-| rpc vault:status | core/app.ts:922 | missing |  |
+| rpc vault:export | core/app.ts:926 | built | unit tests; mock |
+| rpc vault:import | core/app.ts:932 | built | unit tests; mock |
+| rpc vault:openFolder | main/main.ts:526 | built | unit tests; mock |
+| rpc vault:reminderSeen | core/app.ts:925 | built | unit tests; mock |
+| rpc vault:reminders | core/app.ts:924 | built | unit tests; mock |
+| rpc vault:restore | core/app.ts:940 | built | unit tests; mock |
+| rpc vault:snapshot | core/app.ts:923 | built | unit tests; mock |
+| rpc vault:status | core/app.ts:922 | built | unit tests; mock |
 | rpc warehouse:export | core/app.ts:699 | missing |  |
 | rpc warehouse:get | core/app.ts:693 | missing |  |
 | rpc warp:install | main/main.ts:650 | missing |  |
@@ -947,7 +947,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | event profile-page | Career page | missing |  |
 | event profile-part | Career part | missing |  |
 | event store-archive | a store or bundle was saved | missing |  |
-| event vault-tip | backup reminder | missing |  |
+| event vault-tip | backup reminder | built | mock |
 
 ## Settings
 
@@ -982,12 +982,12 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting mmrView | missing |  |
 | setting autoUpdate | missing |  |
 | setting accountMode | built | mock, off-screen run of the app |
-| setting stretchEnabled | missing |  |
-| setting stretchRes | missing |  |
-| setting stretchDevice | missing |  |
-| setting stretchNativeOnAltTab | missing |  |
-| setting boostEnabled | missing |  |
-| setting boostTweaks | missing |  |
+| setting stretchEnabled | built | unit tests |
+| setting stretchRes | built | unit tests |
+| setting stretchDevice | built | unit tests |
+| setting stretchNativeOnAltTab | built | unit tests |
+| setting boostEnabled | built | unit tests |
+| setting boostTweaks | built | unit tests |
 | setting netMode | missing |  |
 | setting proxyUrl | missing |  |
 | setting perfMode | missing |  |
@@ -1029,10 +1029,10 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | file loadout-presets.json | built | mock |
 | file matches/, views/, mmr-updates/, mastery/, warehouse/, videos/ and cache-index.json | built | mock |
 | file <match>.vrf.json | built | mock |
-| file vault-state.json and the Vault folder | missing |  |
-| file stretch-state.txt | missing |  |
-| file boost-journal.json | missing |  |
-| file elevated-commands.txt, elevated-result.txt | missing |  |
+| file vault-state.json and the Vault folder | built | unit tests |
+| file stretch-state.txt | built | unit tests |
+| file boost-journal.json | built | unit tests; same JSON as SexyVal’s |
+| file elevated-commands.txt, elevated-result.txt | built | unit tests, dry run; never run as administrator |
 
 ## Background jobs
 
@@ -1049,14 +1049,14 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Match archive after a match (+90 s) and every 15 min | core/app.ts:428-486 | missing |  |
 | Mastery after a match (+120 s) | core/app.ts:488 | built | mock |
 | Friend watch | core/app.ts:464 | built | mock |
-| Backups (Data vault) | core/services/vault.ts:220 | missing |  |
+| Backups (Data vault) | core/services/vault.ts:220 | built | unit tests; mock |
 | Price list scrape per game version, offers | core/services/priceScrape.ts, offers.ts | missing |  |
 | Disk cache scan and limit, saved clips | main/services/diskCache.ts, main/videoStore.ts | built | original tests ported; mock runs: shared download, restart, offline, 64 MB limit, clear |
 | Catalog check | core/services/catalog.ts | built | original rules; differences in DECISIONS.md |
 | Update check, download, install at a safe moment | main/update.ts:71-111 | missing |  |
 | Lightweight mode while Valorant runs | main/services/perf.ts:21 | built | background work waits; the overlay window and polling part comes with Settings › Performance |
-| Stretch watcher and restore | main/services/stretch.ts | missing |  |
-| Boost journal and restore | main/services/system.ts | missing |  |
+| Stretch watcher and restore | main/services/stretch.ts | built | unit tests; dry run only |
+| Boost journal and restore | main/services/system.ts | built | unit tests; dry run only |
 | Match-found and agent-select overlay | main/overlay.ts | missing | the panel itself is built and tested; nothing triggers it yet |
 | Ranks overlay, Tab hold | main/rosterOverlay.ts, main/tabHold.ts | missing |  |
 | Request limiter (4 at a time, 429 back-off) | core/riot | built | mock |

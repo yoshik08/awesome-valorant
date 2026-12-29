@@ -2,6 +2,18 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+## 2026-12-29, night: Linux session. Vault, Stretch and Boost
+
+Worked on Linux. **The app also runs there under Wine** (`tools/linux/`: `setup.sh` once, then `lint.sh`, `test.sh`, `see.sh`), so screens could be looked at and clicked through against the mock. That isn't Windows: "seen in Wine" below still means **screen not seen yet** on the owner's PC.
+
+| Piece | Built | Tested |
+| --- | --- | --- |
+| Data & Recovery: vault, versions, restore, export, import, monthly tip | yes | unit tests on Windows (GitHub) and Wine; every button on the mock in Wine. **Screen not seen yet** |
+| Stretch: display mode while Valorant runs, Valorant's settings file, native while alt-tabbed, back after a crash | yes, **dry run only** | 10 tests against a pretend Windows; on the mock in Wine. **Screen not seen yet**. Never changed a real display |
+| Boost: ten Windows settings with a journal, the elevated task, the graphics preset | yes, **dry run only** | 8 tests against a pretend Windows. **Screen not seen yet**. Never changed a real setting, never asked for an administrator |
+
+`sv_core::pc::REAL` is `false`: until the owner says yes, displays are only read, Boost's commands go to a pretend Windows and Valorant's own files are left alone. The tabs say so.
+
 ## 2026-12-29, evening: overlays and search done; vault, Stretch and Boost half done
 
 Committed and tested on the mock (227 tests at ee6ffe3): the overlays (map and side, match found, ranks in agent select, while loading and on Tab), Ctrl+K, the account switcher, connection health, the "Sign-in needed" box. Hold Tab was only simulated: the key is never read on the mock. Nobody has seen an overlay over the real game.

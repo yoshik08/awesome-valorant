@@ -4,6 +4,12 @@ Newest first. Each one says why, so it isn't argued again next session.
 
 ## 2026-12-29
 
+- **Stretch and Boost are in, and can't change anything yet.** One switch in the code, `sv_core::pc::REAL`, stands between them and Windows. It is flipped only after the owner's yes (PROMPT.md: "Ask before a real run").
+- **No helper program.** SexyVal ships `stretch.exe`; here a second copy of the app itself guards the display (`--guard-display`) and runs the short list of administrator commands (`--run-for-boost`).
+- **The administrator list is stricter than SexyVal's**: each command has to match as a whole. SexyVal's would let `reg delete <key> /f` through, which removes the entire key.
+- **Three faults of SexyVal are not copied.** (1) After one alt-tab it forgets the native resolution, and the desktop stays stretched when the game ends. (2) A Boost setting the administrator refused shows as "Active" after the next game. (3) Stretch switched on during a match never reaches Valorant's file if the app closes first.
+- **Without a copy of the original, Valorant's file isn't written.** SexyVal goes on when the copy fails.
+- **Screens can be checked on Linux.** `tools/linux` builds for Windows with MinGW and runs under Wine, with two small changes to GPUI that only that build uses. It saves GitHub minutes; it doesn't replace a look on Windows.
 - **Ranks live in `browse.json`** beside agents and maps, not in a `competitivetiers` file of their own. `checked.json` holds a number that forces a rebuild when that file gains a list.
 - **A clip that is still arriving plays from an address on this PC** (`http://127.0.0.1:<port>/<secret>/<n>.mp4`), a whole one from its file. Windows' player can't read a growing file, and this way the preview, the big player and the saved copy share one download. The address holds a random secret, exists only while the clip plays, and only gives out clips from Riot's video hosts.
 - **The catalog differs from SexyVal in three small ways, on purpose.** (1) "First seen" is stamped only for skins that are new. SexyVal stamps every old skin again on its second build, because it stores 0 and reads that as "never seen". (2) It really is rebuilt after three days; SexyVal resets that clock at every version check. (3) The version is also looked at while the app keeps running, not only at its start.

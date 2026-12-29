@@ -112,6 +112,6 @@ fn ranks_go_beside_valorants_own_rows() {
     assert!(near(s.bounds.2, 410.0 * fit) && near(s.bounds.3, (740.0 - 314.0) * fit), "{:?}", s.bounds);
     // Between the two teams there is nothing: the strip with the round's sides stays readable.
     let p = s.picture.unwrap();
-    let alpha = |y: f32| p.bgra[(((y - 314.0) * fit) as u32 * p.width * 4 + p.width * 2 + 3) as usize];
+    let alpha = |y: f32| p.bgra[((((y - 314.0) * fit) as u32 * p.width + p.width / 2) * 4 + 3) as usize];
     assert!(alpha(400.0) > 200 && alpha(530.0) == 0 && alpha(600.0) > 200);
 }

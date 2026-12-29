@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use sv_core::accounts::{AccountEvent, Accounts, AccountsOptions, SignIn};
@@ -26,6 +27,7 @@ use sv_core::lineups::LineupService;
 use sv_core::live::LiveService;
 use sv_core::loadout::LoadoutService;
 use sv_core::mastery::MasteryService;
+use sv_core::pc::{Pc, ThisPc, Wanted};
 use sv_core::players::Players;
 use sv_core::progression::ProgressionService;
 use sv_core::replays::ReplayService;
@@ -45,6 +47,7 @@ use sv_shared::connection::{AuthUrls, TokenSource};
 use sv_shared::live::{Live, Names, Phase, Row};
 use sv_shared::plain_error::{riot_status_text, store_error_text};
 use sv_shared::pricing::{ObservedPrice, OfferPrices, PriceList, PriceMap, build_price_map, record_prices};
+use sv_shared::stretch::Res;
 use sv_shared::types::{AccountInfo, Catalog, CatalogStatus, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
 use sv_shared::val_web::ValCookie;
 
@@ -63,6 +66,8 @@ pub struct Config {
     pub valorant: PathBuf,
     /// Snapshots of your data, outside the data folder.
     pub vault: PathBuf,
+    /// The same folder as `valorant`, only where Stretch and Boost may write to it.
+    pub game_files: Option<PathBuf>,
 }
 
 impl Config {
@@ -76,7 +81,8 @@ impl Config {
         // A run on other data never touches the real vault.
         let vault = if mock.is_some() || var("AWESOME_VALORANT_DATA").is_some() { data.join("Vault") } else { local_app.join("Awesome Valorant").join("Vault") };
         let demos = if mock.is_some() { data.join("demos") } else { game.join("Demos") };
-        Self { data, demos, valorant: game.join("Config"), vault, mock, val_base: local("SEXYVAL_VAL_BASE") }
+        let game_files = (mock.is_some() || sv_core::pc::REAL).then(|| game.join("Config"));
+        Self { data, demos, valorant: game.join("Config"), vault, game_files, mock, val_base: local("SEXYVAL_VAL_BASE") }
     }
 }
 
@@ -100,6 +106,8 @@ pub enum Event {
     /// Every bundle and store seen so far.
     Archive(Vec<ArchivedBundle>, Vec<ShopDay>),
     Spending,
+    /// Stretch or Boost did something.
+    Pc,
     /// Time for the tip about a backup.
     VaultTip,
     /// A Windows notification.
@@ -129,6 +137,8 @@ pub struct Owned {
 pub struct SettingsFile {
     file: PathBuf,
     values: Mutex<Map<String, Value>>,
+    /// Hears which setting was written.
+    changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
 }
 
 impl SettingsFile {
@@ -138,7 +148,7 @@ impl SettingsFile {
         let (clips, limit) = cache_settings(&values);
         values.entry("cacheVideos").or_insert(json!(clips));
         values.entry("cacheLimitMb").or_insert(json!(limit));
-        Self { file, values: Mutex::new(values) }
+        Self { file, values: Mutex::new(values), changed: OnceLock::new() }
     }
     pub fn bool(&self, key: &str, default: bool) -> bool {
         self.values.lock().unwrap().get(key).and_then(Value::as_bool).unwrap_or(default)
@@ -149,6 +159,9 @@ impl SettingsFile {
     pub fn number(&self, key: &str) -> Option<f64> {
         self.values.lock().unwrap().get(key).and_then(Value::as_f64)
     }
+    pub fn value(&self, key: &str) -> Option<Value> {
+        self.values.lock().unwrap().get(key).cloned()
+    }
     pub fn cache_limit_mb(&self) -> u64 {
         self.values.lock().unwrap().get("cacheLimitMb").and_then(Value::as_f64).map_or(512, |n| n as u64)
     }
@@ -157,6 +170,25 @@ impl SettingsFile {
         all.insert(key.into(), v);
         if let Err(e) = files::write_json(&self.file, &*all) {
             log::warn!("settings not saved: {e}");
+        }
+        drop(all);
+        if let Some(f) = self.changed.get() {
+            f(key);
+        }
+    }
+
+    /// Stretch and Boost, checked: the file may have been edited by hand.
+    pub fn wanted(&self) -> Wanted {
+        let res = self.value("stretchRes").and_then(|r| serde_json::from_value::<Res>(r).ok()).filter(|r| (640..=7680).contains(&r.w) && (480..=4320).contains(&r.h));
+        let is_display = |d: &String| d.strip_prefix(r"\\.\DISPLAY").is_some_and(|n| (1..=2).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()));
+        let tweaks = self.value("boostTweaks").unwrap_or_default();
+        Wanted {
+            stretch: self.bool("stretchEnabled", false),
+            res: res.unwrap_or(sv_shared::stretch::PRESETS[0]),
+            device: self.text("stretchDevice").filter(is_display),
+            native_on_alt_tab: self.bool("stretchNativeOnAltTab", false),
+            boost: self.bool("boostEnabled", false),
+            tweaks: sv_shared::boost::TWEAKS.iter().filter_map(|t| Some((t.id, tweaks[t.key].as_bool()?))).collect(),
         }
     }
 }
@@ -246,6 +278,9 @@ pub struct Backend {
     others_at: std::sync::atomic::AtomicI64,
     pub syncs: Mutex<std::collections::BTreeMap<String, AccountSync>>,
     pub vault: Arc<Vault>,
+    pub pc: Pc,
+    /// Boost's "gets out of the way" is on.
+    quiet: Arc<AtomicBool>,
     pub live: Arc<LiveService>,
     pub loadout: LoadoutService,
     pub progression: ProgressionService,
@@ -334,13 +369,14 @@ impl Backend {
             accounts: Some(accounts.clone()),
             mode: Box::new(move || if modes.text("accountMode").as_deref() == Some("pinned") { AccountMode::Pinned } else { AccountMode::Follow }),
         }));
-        let (saving, max, lite, game) = (settings.clone(), settings.clone(), settings.clone(), session.clone());
+        let quiet = Arc::new(AtomicBool::new(false));
+        let (saving, max, lite, game, out_of_the_way) = (settings.clone(), settings.clone(), settings.clone(), session.clone(), quiet.clone());
         let clips = Clips::new(
             ClipOptions {
                 dir: d.join("videos"),
                 cdn: net,
                 saving: Box::new(move || saving.bool("cacheVideos", false) && !saving.bool("dataSaver", false)),
-                background: Box::new(move || !is_lite(&lite, &game)),
+                background: Box::new(move || !is_lite(&lite, &game, &out_of_the_way)),
                 max_bytes: Box::new(move || budget(max.cache_limit_mb(), Area::Videos)),
                 index: Some(index.clone()),
                 linger: ClipOptions::LINGER,
@@ -392,6 +428,17 @@ impl Backend {
                 changed: Box::new(move || _ = to_spending.unbounded_send(Event::Spending)),
             },
         );
+        let (wanted, hush, to_pc, mock_game) = (settings.clone(), quiet.clone(), events.clone(), session.clone());
+        // On the mock its phase is the game; Windows' own list of programs has nothing to do with it.
+        let game: Option<Box<dyn Fn() -> bool + Send>> = config.mock.is_some().then(|| Box::new(move || mock_game.snapshot().valorant_running) as _);
+        let pc = Pc::start(sv_core::pc::Options {
+            data: d.clone(),
+            valorant: config.game_files.clone(),
+            windows: Box::new(ThisPc::new(d, config.mock.is_some(), game)),
+            wanted: Box::new(move || wanted.wanted()),
+            quiet: Box::new(move |on| hush.store(on, Relaxed)),
+            changed: Box::new(move || _ = to_pc.unbounded_send(Event::Pc)),
+        });
         accounts.start();
         sync.start();
         drop(_in);
@@ -423,6 +470,8 @@ impl Backend {
             others_at: Default::default(),
             syncs: Mutex::default(),
             vault,
+            pc,
+            quiet,
             live,
             loadout,
             progression,
@@ -434,6 +483,12 @@ impl Backend {
             career,
             live_changed,
         });
+        let me = Arc::downgrade(&b);
+        _ = b.settings.changed.set(Box::new(move |key| {
+            if let Some(b) = me.upgrade().filter(|_| key.starts_with("stretch") || key.starts_with("boost")) {
+                b.pc.settings_changed();
+            }
+        }));
         if recovered > 0 {
             b.toast(Level::Ok, format!("Restored {recovered} missing item{} from your vault", if recovered == 1 { "" } else { "s" }));
         }
@@ -452,7 +507,7 @@ impl Backend {
                 if tick % 2 == 0 {
                     b.save_kept().await;
                 }
-                let scan = !scanned && tick >= 3 && !is_lite(&b.settings, &b.session);
+                let scan = !scanned && tick >= 3 && !b.is_lite();
                 scanned |= scan;
                 if scan || tick % 5 == 0 {
                     _ = tokio::task::spawn_blocking(move || {
@@ -546,7 +601,6 @@ impl Backend {
     /// The other saved accounts' stores, for the archive and their watchlists: at the start, a minute after every
     /// rotation and at least once an hour. Lightweight mode puts it off.
     fn keep_others(self: &Arc<Self>) {
-        use std::sync::atomic::Ordering::Relaxed;
         let b = Arc::downgrade(self);
         self.rt.spawn(async move {
             loop {
@@ -556,7 +610,7 @@ impl Backend {
                 let met = |p: &Option<String>| p.as_ref().is_none_or(|p| b.syncs.lock().unwrap().contains_key(p));
                 let new = b.accounts.list().iter().any(|a| !a.active && a.status == sv_shared::types::AccountStatus::Ok && !met(&a.puuid));
                 let due = last == 0 || new || next_fetch(last, &b.archive.ends(now), last) <= now;
-                if !due || b.session.snapshot().region.is_none() || (last != 0 && is_lite(&b.settings, &b.session)) {
+                if !due || b.session.snapshot().region.is_none() || (last != 0 && b.is_lite()) {
                     continue;
                 }
                 b.others_at.store(now, Relaxed);
@@ -602,6 +656,10 @@ impl Backend {
         self.watch.toggle(puuid, skin);
         let b = self.clone();
         self.rt.spawn(async move { b.save_kept().await });
+    }
+
+    pub fn is_lite(&self) -> bool {
+        is_lite(&self.settings, &self.session, &self.quiet)
     }
 
     fn known(&self) -> Arc<Catalog> {
@@ -679,7 +737,7 @@ impl Backend {
             loop {
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 let Some(b) = b.upgrade() else { return };
-                if !is_lite(&b.settings, &b.session) {
+                if !b.is_lite() {
                     b.social.news().await.into_iter().for_each(|m| b.say(Event::Tell("Friend".into(), m)));
                 }
             }
@@ -718,7 +776,7 @@ impl Backend {
                 let Some(b) = b.upgrade() else { return };
                 let none = b.known().skins.is_empty();
                 // Only the first look may happen while Valorant runs.
-                if start || none || !is_lite(&b.settings, &b.session) {
+                if start || none || !b.is_lite() {
                     match b.catalogs.update(false).await {
                         Ok(Some(c)) => {
                             b.adopt(c).await;
@@ -761,6 +819,8 @@ impl Backend {
 
     /// Quitting: unfinished clips take their files with them, and the index is saved.
     pub fn close(&self) {
+        // First: a native desktop matters more than anything saved below.
+        self.pc.stop();
         self.clips.stop();
         self.index.flush();
         self.archive.save();
@@ -1082,7 +1142,10 @@ impl Backend {
 }
 
 /// Lightweight mode (`shared/perf.ts`): by itself while Valorant runs, unless Settings say otherwise.
-fn is_lite(settings: &SettingsFile, session: &Session) -> bool {
+fn is_lite(settings: &SettingsFile, session: &Session, quiet: &AtomicBool) -> bool {
+    if quiet.load(Relaxed) {
+        return true;
+    }
     match settings.text("perfMode").as_deref() {
         Some("always") => true,
         Some("normal") => false,
@@ -1254,6 +1317,7 @@ impl Model {
             }
             Event::Archive(b, d) => (self.bundles, self.days) = (Arc::new(b), Arc::new(d)),
             Event::Spending => self.spending += 1,
+            Event::Pc => {}
             Event::VaultTip => self.vault_tip = true,
             Event::Tell(title, text) => {
                 if self.backend.settings.bool("notifications", true) {

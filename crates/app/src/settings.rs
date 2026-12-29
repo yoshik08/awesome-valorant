@@ -69,6 +69,7 @@ pub struct Settings {
     cache_message: Option<(String, Rgba)>,
     limits: Option<Instant>,
     pub recovery: Entity<crate::recovery::Recovery>,
+    pub pc: Entity<crate::pc_settings::PcSettings>,
     /// Only there while a sample is on screen.
     overlay: Option<(Overlay, Task<()>)>,
     _subs: [Subscription; 1],
@@ -103,12 +104,14 @@ fn words(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
 }
 
 impl Settings {
-    pub fn new(model: Entity<Model>, cx: &mut Context<Self>) -> Self {
+    pub fn new(model: Entity<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let subs = [cx.observe(&model, |_, _, cx| cx.notify())];
         let recovery = cx.new(|_| crate::recovery::Recovery::new(model.clone()));
+        let pc = cx.new(|cx| crate::pc_settings::PcSettings::new(model.clone(), window, cx));
         Self {
             model,
             recovery,
+            pc,
             tab: GENERAL,
             scroll: Scroller::default(),
             busy: false,
@@ -140,9 +143,21 @@ impl Settings {
         if tab == DATA {
             self.recovery.update(cx, |r, cx| r.read(cx));
         }
+        if matches!(tab, STRETCH | BOOST) {
+            self.pc.update(cx, |p, cx| p.show(tab == BOOST, cx));
+        }
         if tab == OVERLAYS {
             cx.global::<crate::overlays::TheOverlays>().0.clone().update(cx, |o, cx| o.check_mode(cx));
         }
+        cx.notify();
+    }
+
+    /// Escape: whatever is open over the page.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.ask = None;
+        self.limits = None;
+        self.recovery.update(cx, |r, cx| r.close(cx));
+        self.pc.update(cx, |p, cx| p.close(cx));
         cx.notify();
     }
 
@@ -1033,6 +1048,7 @@ impl Render for Settings {
             GENERAL => self.general(window, cx).into_any_element(),
             OVERLAYS => self.overlays(window, cx).into_any_element(),
             DATA => self.recovery.clone().into_any_element(),
+            STRETCH | BOOST => self.pc.clone().into_any_element(),
             ACCOUNTS => self.accounts(cx).into_any_element(),
             NETWORK => self.web_store(window, cx).into_any_element(),
             t => not_built(TABS[t]).into_any_element(),

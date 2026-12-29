@@ -21,6 +21,7 @@ mod overlays;
 mod palette;
 mod party;
 mod past;
+mod pc_settings;
 mod pictures;
 mod pill;
 mod player;
@@ -177,6 +178,10 @@ fn wait_for_the_old_one() {
 
 fn main() {
     _ = log::set_logger(&Log).map(|()| log::set_max_level(log::LevelFilter::Info));
+    // A second copy with one small job for Stretch or Boost, not the app.
+    if let Some(code) = sv_core::pc::helper(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     wait_for_the_old_one();
     let config = backend::Config::from_env();
     let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen()) else { return };

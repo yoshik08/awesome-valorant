@@ -16,7 +16,6 @@ use sv_overlay::{Overlay, Place, Position, Side, Size};
 use sv_shared::live::StartSide;
 use sv_shared::overlay::{Director, DisplayMode, Line, MapPanel, Phase, RanksPanel, Showing, Wanted, short_tier, tier_name};
 
-const GAME: &str = "VALORANT-Win64-Shipping.exe";
 const TAB_EVERY: Duration = Duration::from_millis(25);
 
 /// Where Settings want the map panel, and on which display.
@@ -263,9 +262,9 @@ impl TabWatch {
         let run = move || {
             let (mut front, mut is_game, mut last) = (0, false, false);
             while go.load(Relaxed) {
-                let pid = foreground();
+                let pid = sv_core::pc::foreground();
                 if pid != front {
-                    (front, is_game) = (pid, is_process(pid, GAME));
+                    (front, is_game) = (pid, sv_core::pc::name_of(pid).is_some_and(|n| n.eq_ignore_ascii_case(sv_core::pc::GAME)));
                 }
                 let held = is_game && tab_down();
                 if held != last {
@@ -288,44 +287,7 @@ impl Drop for TabWatch {
     }
 }
 
-fn foreground() -> u32 {
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
-    pid
-}
-
 fn tab_down() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_TAB};
     unsafe { GetAsyncKeyState(i32::from(VK_TAB.0)) < 0 }
-}
-
-/// By name from Windows' list of programs: nothing is opened, the game least of all.
-fn is_process(pid: u32, name: &str) -> bool {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Diagnostics::ToolHelp::*;
-    unsafe {
-        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut more = Process32FirstW(list, &mut e).is_ok();
-        while more && e.th32ProcessID != pid {
-            more = Process32NextW(list, &mut e).is_ok();
-        }
-        _ = CloseHandle(list);
-        let end = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(0);
-        more && String::from_utf16_lossy(&e.szExeFile[..end]).eq_ignore_ascii_case(name)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{GAME, is_process};
-
-    #[test]
-    fn a_program_is_known_by_its_name() {
-        let me = std::env::current_exe().unwrap();
-        let name = me.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(is_process(std::process::id(), &name.to_uppercase()));
-        assert!(!is_process(std::process::id(), GAME) && !is_process(u32::MAX, &name));
-    }
 }

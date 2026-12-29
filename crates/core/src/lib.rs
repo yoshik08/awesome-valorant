@@ -20,6 +20,7 @@ pub mod live;
 pub mod loadout;
 pub mod mastery;
 pub mod mmr;
+pub mod pc;
 pub mod players;
 pub mod progression;
 pub mod replays;

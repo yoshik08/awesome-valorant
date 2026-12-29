@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::SystemTime;
 use sv_shared::overlay::{DisplayMode, display_mode};
 
-fn is_account(folder: &str) -> bool {
+pub(crate) fn is_account(folder: &str) -> bool {
     let b = folder.as_bytes();
     b.len() > 36 && b[36] == b'-' && b[..36].iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() })
 }

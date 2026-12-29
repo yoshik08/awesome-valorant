@@ -45,6 +45,11 @@ impl Recovery {
         Self { model, status: None, busy: false, with_matches: false, ask: None }
     }
 
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.ask = None;
+        cx.notify();
+    }
+
     /// Runs a job on the vault, then reads its state again.
     fn run<T: Send + 'static>(&mut self, job: impl FnOnce(Arc<Backend>) -> T + Send + 'static, then: impl FnOnce(T, &Arc<Backend>, &mut App) + 'static, cx: &mut Context<Self>) {
         self.busy = true;
