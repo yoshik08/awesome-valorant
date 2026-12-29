@@ -152,6 +152,7 @@ impl Sheet {
 
     /// Opens the clip of what is selected. The one before it is closed first: one plays at a time.
     fn play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::player::leave_full(cx);
         self.player = None;
         let Some(clip) = self.skin(cx).and_then(|s| self.clip(&s)) else { return cx.notify() };
         let sound = self.model.read(cx).backend.settings.bool("soundOn", true);

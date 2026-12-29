@@ -391,6 +391,7 @@ impl Shell {
     }
 
     pub fn close_over(&mut self, cx: &mut Context<Self>) {
+        crate::player::leave_full(cx);
         self.over = None;
         self.returned_to = self.over_back.take();
         self.give_focus_back(cx);
@@ -454,6 +455,7 @@ impl Shell {
     }
 
     fn turn_to(&mut self, v: View, cx: &mut Context<Self>) {
+        crate::player::leave_full(cx);
         crate::preview::block(false, cx);
         self.sheet = None;
         self.over = None;
@@ -504,6 +506,8 @@ impl Shell {
 
     /// Closes at once: the player and its connection go with it.
     pub fn close_skin(&mut self, cx: &mut Context<Self>) {
+        // Not left to the release: the frame on screen still holds the player, so it would go on being drawn full.
+        crate::player::leave_full(cx);
         crate::preview::block(false, cx);
         self.sheet = None;
         self.give_focus_back(cx);
@@ -512,6 +516,9 @@ impl Shell {
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         if k.key == "escape" {
+            if crate::player::full(cx).is_some() {
+                return crate::player::leave_full(cx);
+            }
             if self.pill.update(cx, |p, cx| p.close(cx)) {
                 return;
             }
@@ -771,7 +778,12 @@ impl Render for Shell {
             View::Collection => self.collection.clone().cached(full).into_any_element(),
             View::Settings => self.settings.clone().cached(full).into_any_element(),
         };
-        let bar = self.title_bar(window);
+        // What asks for an answer is not left hidden under the video.
+        if self.palette.is_some() || self.model.read(cx).expired.is_some() {
+            crate::player::leave_full(cx);
+        }
+        let video = crate::player::full(cx).map(|p| div().absolute().top_0().left_0().size_full().occlude().bg(BLACK).child(p.update(cx, |p, cx| p.draw(window, cx))));
+        let bar = video.is_none().then(|| self.title_bar(window));
         let toasts = self.toasts(window, cx);
         let tip = self.model.read(cx).vault_tip.then(|| crate::recovery::tip(&self.model, width + 20.0));
         let expired = self.model.read(cx).expired.clone().map(|l| self.sign_in_needed(l, cx));
@@ -803,7 +815,8 @@ impl Render for Shell {
             .children(tip)
             .children(expired)
             .children(self.palette.clone())
-            .child(bar)
+            .children(bar)
             .child(toasts)
+            .children(video)
     }
 }

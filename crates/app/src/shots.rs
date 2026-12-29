@@ -376,6 +376,9 @@ fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, window: 
         "video" => {
             let Some(p) = shell.read(cx).sheet.as_ref().and_then(|s| s.read(cx).player.clone()) else { return say("no player".into()) };
             let (verb, n) = arg.split_once(' ').unwrap_or((arg, ""));
+            if verb == "full" {
+                p.update(cx, |p, cx| p.toggle_full(window, cx));
+            }
             p.update(cx, |p, cx| match verb {
                 "toggle" => p.toggle(cx),
                 "seek" => p.seek(n.parse().unwrap_or(0.0), cx),

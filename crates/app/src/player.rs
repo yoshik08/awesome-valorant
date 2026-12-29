@@ -28,6 +28,71 @@ pub enum PlayerEvent {
     Sound(bool),
 }
 
+/// The player that covers the whole display, if one does. The shell draws it over everything.
+#[derive(Default)]
+struct Screen(Option<Full>);
+impl Global for Screen {}
+
+struct Full {
+    player: WeakEntity<VideoPlayer>,
+    window: AnyWindowHandle,
+    /// The player's own focus, and where the keys went before.
+    own: FocusHandle,
+    back: Option<FocusHandle>,
+}
+
+pub fn full(cx: &App) -> Option<Entity<VideoPlayer>> {
+    cx.try_global::<Screen>()?.0.as_ref()?.player.upgrade()
+}
+
+fn is_full(id: EntityId, cx: &App) -> bool {
+    cx.try_global::<Screen>().and_then(|s| s.0.as_ref()).is_some_and(|f| f.player.entity_id() == id)
+}
+
+/// Gives the window back as it was. Later, because the caller may be drawing it or letting the player go.
+pub fn leave_full(cx: &mut App) {
+    let Some(f) = cx.default_global::<Screen>().0.take() else { return };
+    cx.defer(move |cx| {
+        let alive = f.player.upgrade();
+        _ = f.window.update(cx, |_, window, cx| {
+            if window.is_fullscreen() {
+                window.toggle_fullscreen();
+            }
+            // Closing what the player was in has already put the focus where it belongs.
+            if let Some(back) = f.back.filter(|_| f.own.is_focused(window)) {
+                window.focus(&back, cx);
+            }
+            window.refresh();
+        });
+        if let Some(p) = alive {
+            p.update(cx, |_, cx| cx.notify());
+        }
+    });
+}
+
+#[derive(Debug, PartialEq)]
+enum Key {
+    Toggle,
+    Forward,
+    Back,
+    Sound,
+    Full,
+    Leave,
+}
+
+/// Esc is the player's own only while it is full: otherwise it closes what the player is in.
+fn key(name: &str, full: bool) -> Option<Key> {
+    Some(match name {
+        "space" | "k" => Key::Toggle,
+        "right" => Key::Forward,
+        "left" => Key::Back,
+        "m" => Key::Sound,
+        "f" => Key::Full,
+        "escape" if full => Key::Leave,
+        _ => return None,
+    })
+}
+
 pub struct VideoPlayer {
     source: String,
     /// With what it plays from: the saved file, or the address the clip arrives at. None yet with Data saver on.
@@ -52,7 +117,11 @@ impl EventEmitter<PlayerEvent> for VideoPlayer {}
 
 impl VideoPlayer {
     pub fn new(source: String, sound: bool, room: (u32, u32), cx: &mut Context<Self>) -> Self {
-        cx.on_release(|s, cx| {
+        let id = cx.entity_id();
+        cx.on_release(move |s, cx| {
+            if is_full(id, cx) {
+                leave_full(cx);
+            }
             for f in [s.frame.take(), s.last.take()].into_iter().flatten() {
                 f.drop_from(cx);
             }
@@ -174,13 +243,28 @@ impl VideoPlayer {
         cx.notify();
     }
 
-    pub fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        match e.keystroke.key.as_str() {
-            "space" | "k" => self.toggle(cx),
-            "right" => self.seek(self.status.time + 5.0, cx),
-            "left" => self.seek(self.status.time - 5.0, cx),
-            "m" => self.set_sound(!self.sound, cx),
-            _ => return,
+    pub fn toggle_full(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if is_full(cx.entity_id(), cx) {
+            return leave_full(cx);
+        }
+        let full = Full { player: cx.weak_entity(), window: window.window_handle(), own: self.focus.clone(), back: window.focused(cx) };
+        cx.set_global(Screen(Some(full)));
+        window.focus(&self.focus, cx);
+        if !window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
+        self.poke(cx);
+    }
+
+    pub fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(k) = key(&e.keystroke.key, is_full(cx.entity_id(), cx)) else { return };
+        match k {
+            Key::Toggle => self.toggle(cx),
+            Key::Forward => self.seek(self.status.time + 5.0, cx),
+            Key::Back => self.seek(self.status.time - 5.0, cx),
+            Key::Sound => self.set_sound(!self.sound, cx),
+            Key::Full => self.toggle_full(window, cx),
+            Key::Leave => leave_full(cx),
         }
         cx.stop_propagation();
     }
@@ -238,11 +322,23 @@ impl VideoPlayer {
             )
             .child(div().w(px(78.0)).flex_none().text_right().t_xs().tabular().text_color(white(0.8)).child(format!("{} / {}", clock(shown), clock(s.duration))))
             .child(self.button("sound", if self.sound { "speaker-high-fill" } else { "speaker-slash-fill" }, act(|s, cx| s.set_sound(!s.sound, cx))))
+            .child({
+                let me = cx.entity();
+                let glyph = if is_full(cx.entity_id(), cx) { "arrows-in-bold" } else { "arrows-out-bold" };
+                self.button("full", glyph, click(move |window, cx| me.update(cx, |s, cx| s.toggle_full(window, cx))))
+            })
     }
 }
 
 impl Render for VideoPlayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // While full the shell draws it, and its old place waits empty.
+        if is_full(cx.entity_id(), cx) { div().into_any_element() } else { self.draw(window, cx).into_any_element() }
+    }
+}
+
+impl VideoPlayer {
+    pub fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let s = self.status;
         let playing = s.state == VideoState::Playing;
         let ui = !playing || self.drag.is_some() || self.moved.elapsed() < HIDE_AFTER;
@@ -313,6 +409,23 @@ impl Render for VideoPlayer {
                         .child(btn("retry", "Retry").tone(Tone::Primary).icon("arrow-clockwise-bold", 15.0).on_click(move |_, cx| me.update(cx, |s, cx| s.retry(cx)))),
                 )
             })
+            // Data saver: nothing is fetched until this or the small one is pressed.
+            .when(self.player.is_none() && s.state == VideoState::Paused, |d| {
+                d.child(
+                    div().absolute().size_full().flex().items_center().justify_center().child(
+                        div()
+                            .id("play-video")
+                            .flex()
+                            .size(px(56.0))
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .bg(white(0.9))
+                            .child(icon("play-fill", 22.0, BLACK))
+                            .on_click(cx.listener(|s, _, _, cx| s.toggle(cx))),
+                    ),
+                )
+            })
             .when(s.state == VideoState::Ended, |d| {
                 d.child(
                     div().absolute().size_full().flex().items_center().justify_center().child(
@@ -330,5 +443,18 @@ impl Render for VideoPlayer {
                 )
             })
             .when(ui && !failed, |d| d.child(self.controls(cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Key, key};
+
+    #[test]
+    fn escape_is_the_players_only_while_it_is_full() {
+        assert_eq!(key("escape", true), Some(Key::Leave));
+        assert_eq!(key("escape", false), None);
+        assert_eq!((key("f", false), key("f", true)), (Some(Key::Full), Some(Key::Full)));
+        assert_eq!(key("q", true), None);
     }
 }
