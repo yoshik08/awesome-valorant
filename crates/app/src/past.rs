@@ -176,7 +176,10 @@ impl Past {
         let w = ((self.width - 2.0 - (columns - 1) as f32) / columns as f32).floor();
         let size = (w - 24.0, 96.0);
         let mut cells = Vec::new();
-        for i in &b.items {
+        let wide = self.width.floor() - 2.0 - (columns - 1) as f32 * (w + 1.0);
+        // GPUI cuts off at a straight edge, not at the panel's round corners.
+        let bottom = (b.items.len() - 1) / columns * columns;
+        for (nth, i) in b.items.iter().enumerate() {
             let skin = (i.kind == "skin").then(|| i.skin_id.as_ref().and_then(|s| at.get(s)).or_else(|| at.get(&i.item_id)).map(|n| &c.skins[*n])).flatten();
             let extra = self.extras.get(&i.item_id).filter(|_| skin.is_none()).and_then(|(l, n)| lists(&c)[usize::from(*l)].get(*n as usize));
             let id = ElementId::Name(format!("past-{}-{}", b.id, i.item_id).into());
@@ -184,8 +187,11 @@ impl Past {
             let price = i.discounted_price.or(i.base_price);
             let cell = div()
                 .id(id.clone())
-                .w(px(w))
+                // The last one takes what rounding left over, so no second line shows beside it.
+                .w(px(if nth % columns == columns - 1 { wide } else { w }))
                 .bg(SURFACE)
+                .when(nth == bottom, |d| d.rounded_bl(px(19.0)))
+                .when(nth + 1 == bottom + columns, |d| d.rounded_br(px(19.0)))
                 .p(px(12.0))
                 .child(thumb(skin.map(|_| &id), skin, extra.and_then(|e| e.icon.as_ref()), tint_of(&c, skin, 0.12), size, 12.0, window, cx))
                 .child(div().mt(px(8.0)).truncate().t_sm().text_color(INK).child(label))
@@ -208,10 +214,18 @@ impl Past {
             });
         }
         let short = (columns - b.items.len() % columns) % columns;
-        panel()
-            .overflow_hidden()
-            .child(head)
-            .child(div().flex().flex_wrap().gap(px(1.0)).border_t_1().border_color(white(0.07)).bg(white(0.07)).children(cells).when(short > 0, |d| d.child(div().flex_1().bg(SURFACE))))
+        panel().overflow_hidden().child(head).child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(1.0))
+                .border_t_1()
+                .border_color(white(0.07))
+                .rounded_b(px(19.0))
+                .bg(white(0.07))
+                .children(cells)
+                .when(short > 0, |d| d.child(div().flex_1().bg(SURFACE).rounded_br(px(19.0)))),
+        )
     }
 
     fn bundles(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
