@@ -238,17 +238,21 @@ fn save_bounds(cx: &mut App) {
     }
 }
 
+/// Enough of the title bar is on this screen to take hold of it: wide enough, and not above its top edge. (Bounds that
+/// don't meet still have a width in common.)
+fn can_be_held(window: Bounds<Pixels>, screen: Bounds<Pixels>) -> bool {
+    let grip = Bounds { origin: window.origin + point(px(0.0), px(8.0)), size: gpui_kit::size(window.size.width, px(24.0)) };
+    let common = screen.intersect(&grip).size;
+    common.width > px(120.0) && common.height > px(16.0)
+}
+
 /// Where the window was, if that is still on a screen.
 fn saved_bounds(cx: &App) -> WindowBounds {
     let v = backend::AppModel::global(cx).0.read(cx).backend.settings.value("window").unwrap_or_default();
     let n = |k: &str| v[k].as_f64().map(|n| n as f32);
     let size = size(px(n("width").unwrap_or(1280.0).max(1100.0)), px(n("height").unwrap_or(800.0).max(680.0)));
     let at = n("x").zip(n("y")).map(|(x, y)| Bounds { origin: point(px(x), px(y)), size });
-    // Enough of its title bar has to be there to take hold of.
-    let seen = |b: &Bounds<Pixels>| {
-        let grip = Bounds { origin: b.origin + point(px(0.0), px(8.0)), size: gpui_kit::size(b.size.width, px(24.0)) };
-        cx.displays().iter().any(|d| f32::from(d.bounds().intersect(&grip).size.width) > 120.0)
-    };
+    let seen = |b: &Bounds<Pixels>| cx.displays().iter().any(|d| can_be_held(*b, d.bounds()));
     let b = at.filter(seen).unwrap_or_else(|| Bounds::centered(None, size, cx));
     if v["maximized"] == true { WindowBounds::Maximized(b) } else { WindowBounds::Windowed(b) }
 }
@@ -452,4 +456,18 @@ fn open(cx: &mut App) {
         shell
     })
     .detach_and_log_err(cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_window_comes_back_where_its_title_bar_can_be_held() {
+        let at = |x: f32, y: f32| Bounds { origin: point(px(x), px(y)), size: gpui_kit::size(px(1445.0), px(838.0)) };
+        let screen = Bounds { origin: point(px(0.0), px(0.0)), size: gpui_kit::size(px(1920.0), px(1080.0)) };
+        // 39 above the edge: what SexyVal had saved, and nothing to drag it by.
+        assert_eq!([(95.0, -39.0), (95.0, -8.0), (95.0, 0.0), (-1400.0, 50.0), (1850.0, 50.0), (95.0, 1075.0)].map(|(x, y)| can_be_held(at(x, y), screen)), [false, true, true, false, false, false]);
+    }
 }
