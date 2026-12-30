@@ -100,6 +100,6 @@ impl RenderOnce for Tile {
                     .child(words)
                     .child(div().flex_none().pt(px(1.0)).child(self.price)),
             )
-            .when_some(self.on_open, |d, f| d.press_card(id2, 14.0, window, cx, move |_, w, cx| f(w, cx)))
+            .when_some(self.on_open, |d, f| d.press_card(id2, (22.0, 7.0), window, cx, move |_, w, cx| f(w, cx)))
     }
 }

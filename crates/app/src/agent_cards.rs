@@ -92,6 +92,6 @@ impl LiveScreen {
             .cursor_pointer()
             .child(top)
             .child(div().flex().flex_col().gap(px(10.0)).px(px(16.0)).py(px(16.0)).child(who).child(facts).children(detail))
-            .press_card(id("ring"), 26.0, window, cx, move |_, _, cx| me.update(cx, |s, cx| s.toggle(&puuid, false, detailed, cx)))
+            .press_card(id("ring"), (26.0, 0.0), window, cx, move |_, _, cx| me.update(cx, |s, cx| s.toggle(&puuid, false, detailed, cx)))
     }
 }

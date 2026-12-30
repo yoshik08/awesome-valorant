@@ -896,7 +896,7 @@ impl Lineups {
                         }
                         cx.notify();
                     }))
-                    .press_card(("tip-ring", i), 18.0, window, cx, show),
+                    .press_card(("tip-ring", i), (18.0, 0.0), window, cx, show),
             );
         }
         let (row, scroll) = (self.row.clone(), self.scroll.handle.clone());

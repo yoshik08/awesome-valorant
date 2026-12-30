@@ -49,8 +49,9 @@ pub fn reveal(e: &KeyUpEvent) -> Option<Bounds<Pixels>> {
 /// Something to press that is not a `Btn`: with the mouse, or with Tab and then Enter or Space.
 pub trait Press: Sized {
     fn press(self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
-    /// For a card whose picture would cover the ring: it is drawn on top, with these corners.
-    fn press_card(self, id: impl Into<ElementId>, corners: f32, window: &mut Window, cx: &mut App, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
+    /// For a card whose picture would cover the ring: it is drawn on top. `shape`: its corners, and how far it
+    /// reaches below the card.
+    fn press_card(self, id: impl Into<ElementId>, shape: (f32, f32), window: &mut Window, cx: &mut App, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
 }
 impl Press for Stateful<Div> {
     fn press(self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -66,10 +67,13 @@ impl Press for Stateful<Div> {
             .reached()
             .on_click(f)
     }
-    fn press_card(self, id: impl Into<ElementId>, corners: f32, window: &mut Window, cx: &mut App, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+    fn press_card(self, id: impl Into<ElementId>, shape: (f32, f32), window: &mut Window, cx: &mut App, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         let focus = window.use_keyed_state((id.into(), "focus"), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let ring = focus.is_focused(window) && window.last_input_was_keyboard();
-        self.track_focus(&focus).when(ring, |d| d.child(div().absolute().top_0().left_0().size_full().rounded(px(corners)).border_2().border_color(white(0.9)))).press(f).focus_visible(|s| s)
+        self.track_focus(&focus)
+            .when(ring, |d| d.child(div().absolute().top_0().left_0().right_0().bottom(px(-shape.1)).rounded(px(shape.0)).border_2().border_color(white(0.9))))
+            .press(f)
+            .focus_visible(|s| s)
     }
 }
 

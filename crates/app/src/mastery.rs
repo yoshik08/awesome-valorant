@@ -290,7 +290,7 @@ impl MasteryScreen {
                     cx.notify();
                 })
             })
-            .press_card(ElementId::Name(format!("ring-{id}").into()), 28.0, window, cx, turn)
+            .press_card(ElementId::Name(format!("ring-{id}").into()), (28.0, 0.0), window, cx, turn)
     }
 
     fn act_bar(a: &AgentView) -> Div {

@@ -402,7 +402,7 @@ impl LoadoutScreen {
                     .child(div().truncate().t_xs().text_color(MUTED).child(s.map_or("Standard".into(), |s| s.name.clone()))),
             )
             .child(div().absolute().size_full().rounded(px(22.0)).map(|d| if on { d.border_2().border_color(WHITE) } else { d.border_1().border_color(white(0.06)) }))
-            .press_card(id, 22.0, window, cx, pick)
+            .press_card(id, (22.0, 0.0), window, cx, pick)
     }
 
     fn select(&self, id: &'static str, which: Menu, shown: String, options: Vec<(String, String)>, now: &str, pick: fn(&mut Self, &Menu, &str, &mut Context<Self>), cx: &mut Context<Self>) -> Div {
