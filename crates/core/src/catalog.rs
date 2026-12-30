@@ -111,7 +111,7 @@ impl CatalogService {
         };
         if let Some(h) = head.filter(|h| !force && h.schema == Some(SCHEMA) && h.version.is_some() && seen.lists == LISTS_VERSION) {
             let built = h.fetched_at as i64;
-            if now - built < MAX_AGE {
+            if crate::time::age(now, built) < MAX_AGE {
                 if now - built.max(seen.at) < CHECK_EVERY {
                     return Ok(None);
                 }
@@ -152,7 +152,7 @@ impl CatalogService {
     pub async fn learn(&self) -> Option<Catalog> {
         let now = self.time.wall_ms();
         let last = self.asked.load(Ordering::Relaxed);
-        if now - last < ASK_EVERY || self.asked.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+        if crate::time::age(now, last) < ASK_EVERY || self.asked.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_err() {
             return None;
         }
         self.update(true).await.inspect_err(|e| log::warn!("catalog: {e}")).ok().flatten()

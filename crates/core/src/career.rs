@@ -650,7 +650,7 @@ impl CareerService {
         let now = self.time.wall_ms();
         if let Some((who, at, e)) = &self.state().encounters
             && *who == me
-            && now - at < ENCOUNTERS_FOR
+            && crate::time::age(now, *at) < ENCOUNTERS_FOR
         {
             return e.clone();
         }

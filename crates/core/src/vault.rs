@@ -412,17 +412,18 @@ impl Vault {
 
     /// Something of yours changed since the last snapshot, a quiet moment ago, and the last one is ten minutes old.
     pub fn is_due(&self) -> bool {
-        let last = self.state().last_snapshot_at.unwrap_or(0);
         let now = self.time.wall_ms();
+        // One from the future was made while the PC's clock was wrong.
+        let last = self.state().last_snapshot_at.filter(|t| *t <= now + 60_000).unwrap_or(0);
         let changed = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
         // Files are replaced, never written in place: a folder's own time says whether anything in it is new.
         let newest = FILES.iter().chain(["mmr-updates", "mastery", "matches"].iter()).filter_map(|f| changed(self.data.join(f))).max().unwrap_or(0);
-        newest > last && now - newest >= QUIET_MS && now - last >= MIN_INTERVAL_MS
+        newest > last && crate::time::age(now, newest) >= QUIET_MS && now - last >= MIN_INTERVAL_MS
     }
 
     /// A last one that is six hours old, or none yet.
     pub fn is_old(&self) -> bool {
-        self.state().last_snapshot_at.is_none_or(|t| self.time.wall_ms() - t > 6 * 3_600_000)
+        self.state().last_snapshot_at.is_none_or(|t| crate::time::age(self.time.wall_ms(), t) > 6 * 3_600_000)
     }
 
     // ---------- recovery ----------
@@ -554,7 +555,7 @@ impl Vault {
 
     pub fn reminder_due(&self) -> bool {
         let s = self.state();
-        s.reminders.unwrap_or(true) && s.last_snapshot_at.is_some() && self.time.wall_ms() - s.last_reminder_at > REMIND_EVERY
+        s.reminders.unwrap_or(true) && s.last_snapshot_at.is_some() && crate::time::age(self.time.wall_ms(), s.last_reminder_at) > REMIND_EVERY
     }
 
     pub fn reminder_seen(&self, never_again: bool) {

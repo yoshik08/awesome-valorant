@@ -125,13 +125,13 @@ impl Players {
         let now = self.time.wall_ms();
         let read = {
             let mut s = self.state();
-            if let Some((_, r)) = s.reads.get(&path).filter(|(at, _)| now - at < SHARED_FOR) {
+            if let Some((_, r)) = s.reads.get(&path).filter(|(at, _)| crate::time::age(now, *at) < SHARED_FOR) {
                 let r = r.clone();
                 drop(s);
                 self.session.raise(&path, priority);
                 r
             } else {
-                s.reads.retain(|_, (at, _)| now - *at < SHARED_FOR);
+                s.reads.retain(|_, (at, _)| crate::time::age(now, *at) < SHARED_FOR);
                 let (session, p) = (self.session.clone(), path.clone());
                 let r = async move { session.pd_get(&owner, &p, priority).await.map(Arc::new) }.boxed().shared();
                 s.reads.insert(path.clone(), (now, r.clone()));
@@ -380,7 +380,7 @@ impl Players {
             if let Some(d) = s.held.iter().find(|d| d.match_id == id) {
                 return Ok(Some(d.clone()));
             }
-            if s.gone.get(id).is_some_and(|t| now - t < GONE_FOR) {
+            if s.gone.get(id).is_some_and(|t| crate::time::age(now, *t) < GONE_FOR) {
                 return Ok(None);
             }
             match s.details.get(id).and_then(WeakShared::upgrade) {

@@ -148,7 +148,7 @@ impl CareerService {
         let is_me = self.me().as_deref() == Some(who);
         let key = format!("mmr|{who}");
         if let Some(v) = self.saved::<MmrView>("Players", key.clone()).await {
-            let fresh = self.time.wall_ms() - v.at < 5 * 60_000;
+            let fresh = crate::time::age(self.time.wall_ms(), v.at) < 5 * 60_000;
             show(v);
             if quiet && fresh {
                 return Ok(());

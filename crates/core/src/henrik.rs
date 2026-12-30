@@ -174,7 +174,7 @@ impl Henrik {
             (!catalog.skins.is_empty()).then_some((c.priced, c.total))
         };
         let now = self.time.wall_ms();
-        if let Some(o) = saved.as_ref().filter(|o| !force && !another && o.version == catalog.version && now - o.fetched_at < DAY) {
+        if let Some(o) = saved.as_ref().filter(|o| !force && !another && o.version == catalog.version && crate::time::age(now, o.fetched_at) < DAY) {
             return self.put(State::Ok, covered(&o.offers));
         }
         self.put(State::Asking, before);
@@ -228,7 +228,7 @@ impl Henrik {
         let now = self.time.wall_ms();
         {
             let mut i = self.inner();
-            if key.is_empty() || now - i.names_asked < NAMES_EVERY {
+            if key.is_empty() || crate::time::age(now, i.names_asked) < NAMES_EVERY {
                 return false;
             }
             i.names_asked = now;

@@ -201,12 +201,12 @@ impl SpendingService {
     async fn rates(&self) -> Rates {
         let now = self.time.wall_ms();
         if let Some((at, fx)) = self.state().fx.clone()
-            && now - at < FX_MS
+            && crate::time::age(now, at) < FX_MS
         {
             return fx;
         }
         let saved: Option<SavedRates> = files::read_json(&self.fx_file).ok();
-        if let Some(s) = saved.as_ref().filter(|s| now - s.at < FX_MS) {
+        if let Some(s) = saved.as_ref().filter(|s| crate::time::age(now, s.at) < FX_MS) {
             self.state().fx = Some((s.at, s.fx.clone()));
             return s.fx.clone();
         }
@@ -232,7 +232,7 @@ impl SpendingService {
         let now = self.time.wall_ms();
         if let Some((at, who, r)) = &self.state().passes
             && *who == me
-            && now - at < 600_000
+            && crate::time::age(now, *at) < 600_000
         {
             return r.clone();
         }

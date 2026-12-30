@@ -146,7 +146,7 @@ impl MasteryService {
     }
 
     pub fn is_fresh(&self, who: &str) -> bool {
-        self.state().live.contains(who) && self.file(who).current.is_some_and(|c| self.time.wall_ms() - c.at < FRESH_MS)
+        self.state().live.contains(who) && self.file(who).current.is_some_and(|c| crate::time::age(self.time.wall_ms(), c.at) < FRESH_MS)
     }
 
     /// Asks Riot now.
@@ -162,7 +162,7 @@ impl MasteryService {
         let act = self.act().map(|a| a.0);
         self.keep(who, |f| f.record(Snapshot { at: now, act, agents }));
         self.state().live.insert(who.into());
-        if self.file(who).queues.is_none_or(|q| now - q.at > QUEUES_MS)
+        if self.file(who).queues.is_none_or(|q| crate::time::age(now, q.at) > QUEUES_MS)
             && let Some(processed) = self.session.pd_find(who, "/bloomline/v0/config/valid-queues", 0.0).await.ok().flatten().as_ref().and_then(read_queues)
         {
             self.keep(who, |f| f.queues = Some(QueuesSeen { at: now, processed }));
@@ -175,7 +175,7 @@ impl MasteryService {
         let now = self.time.wall_ms();
         let mut stats_error = None;
         let online = self.session.snapshot().puuid.as_deref() == Some(who);
-        if online && self.file(who).stats.get(agent).is_none_or(|s| now - s.at > STATS_MS) {
+        if online && self.file(who).stats.get(agent).is_none_or(|s| crate::time::age(now, s.at) > STATS_MS) {
             let got = match self.session.pd_find(who, &format!("/bloomline/v0/players/{who}/bonsai/{agent}"), 0.0).await {
                 Ok(Some(j)) => read_stats(&j, who, agent),
                 Ok(None) => Err("No Agent ID data for this agent yet".into()),

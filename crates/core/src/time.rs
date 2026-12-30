@@ -18,6 +18,12 @@ pub trait Time: Send + Sync {
     }
 }
 
+/// How old something from `at` is. What claims to come from the future was dated while the PC's clock was wrong: it
+/// counts as very old, or it would stay "fresh" until that day comes.
+pub fn age(now: i64, at: i64) -> i64 {
+    if at > now + 60_000 { i64::MAX } else { now - at }
+}
+
 pub struct SystemTimes {
     start: Instant,
     boot: String,
@@ -99,5 +105,15 @@ pub(crate) mod test {
         fn boot(&self) -> String {
             self.state.lock().unwrap().2.clone()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::age;
+
+    #[test]
+    fn what_comes_from_the_future_is_old() {
+        assert_eq!((age(1_000_000, 400_000), age(1_000_000, 1_030_000), age(1_000_000, 1_060_001)), (600_000, -30_000, i64::MAX));
     }
 }

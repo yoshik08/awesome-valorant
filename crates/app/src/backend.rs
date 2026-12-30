@@ -1317,7 +1317,7 @@ impl Backend {
                 let due = {
                     let shop = b.shop.lock().unwrap();
                     let wait = if shop.is_pending() || shop.bundles.iter().flatten().any(|x| !b.bundles.lock().unwrap().contains_key(&x.id)) { 30 } else { 60 };
-                    shop.status == ShopStatus::Done && shop.cached != Some(true) && shop.fetched_at.is_some_and(|t| b.time.wall_ms() - t > wait * 60_000)
+                    shop.status == ShopStatus::Done && shop.cached != Some(true) && shop.fetched_at.is_some_and(|t| sv_core::time::age(b.time.wall_ms(), t) > wait * 60_000)
                 };
                 if known != Some(s.generation) || (trouble.is_none() && (rotated || retry || due)) {
                     let switched = known.is_some_and(|k| k != s.generation);

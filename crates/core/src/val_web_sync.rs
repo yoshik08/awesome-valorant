@@ -607,7 +607,7 @@ impl ValWebSync {
             return false;
         };
         let now = self.o.time.wall_ms();
-        let recent = |ms: i64| l.last_key_at.is_some_and(|t| now - t < ms);
+        let recent = |ms: i64| l.last_key_at.is_some_and(|t| crate::time::age(now, t) < ms);
         {
             let mut s = self.state();
             if s.pushing {

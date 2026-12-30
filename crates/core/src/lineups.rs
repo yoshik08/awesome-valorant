@@ -188,7 +188,7 @@ impl LineupService {
     async fn layouts(&self) -> HashMap<String, String> {
         let now = self.time.wall_ms();
         let saved = self.saved::<HashMap<String, String>>("maps").await;
-        if let Some(s) = saved.as_ref().filter(|s| now - s.at < DAY) {
+        if let Some(s) = saved.as_ref().filter(|s| crate::time::age(now, s.at) < DAY) {
             return s.list.clone();
         }
         match self.ask("maps").await {
@@ -218,7 +218,7 @@ impl LineupService {
             layouts: layouts.clone(),
             source: format!("https://blitz.gg/valorant/lineups/{agent}/{map}"),
         };
-        if let Some(s) = saved.as_ref().filter(|s| !again && now - s.at < DAY) {
+        if let Some(s) = saved.as_ref().filter(|s| !again && crate::time::age(now, s.at) < DAY) {
             return Ok(made(s.list.clone(), s.at, false));
         }
         let had = saved.as_ref().is_some_and(|s| !s.list.is_empty());
@@ -246,7 +246,7 @@ impl LineupService {
     async fn one(&self, a: String, m: String, again: bool, now: i64) -> Result<Kept<Vec<Tip>>, String> {
         let name = format!("{a}-{m}");
         let saved = self.saved::<Vec<Tip>>(&name).await.map(|s| Kept { at: s.at, list: named(s.list, &a, &m) });
-        if let Some(s) = saved.as_ref().filter(|s| !again && now - s.at < 7 * DAY) {
+        if let Some(s) = saved.as_ref().filter(|s| !again && crate::time::age(now, s.at) < 7 * DAY) {
             return Ok(Kept { at: s.at, list: s.list.clone() });
         }
         let got = match self.ask(&format!("tips/{name}")).await {

@@ -175,7 +175,7 @@ impl LiveService {
         let (now, generation) = (self.time.wall_ms(), self.session.generation());
         {
             let mut s = self.state();
-            if now - s.presence_at < PRESENCE_EVERY {
+            if crate::time::age(now, s.presence_at) < PRESENCE_EVERY {
                 return;
             }
             s.presence_at = now;
