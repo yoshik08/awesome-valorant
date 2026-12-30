@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The box a portrait is drawn in.
+const WIDE: f32 = 420.0;
+const TALL: f32 = 310.0;
+
 impl LiveScreen {
     pub(super) fn ally_cards(&self, rows: &[Row], detailed: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let cards: Vec<_> = rows.iter().map(|r| self.ally_card(r, detailed, window, cx)).collect();
@@ -19,7 +23,7 @@ impl LiveScreen {
         };
         // The catalog's full portrait lies beside its icon. The icon stands in if it does not.
         let portrait =
-            r.agent.as_ref().and_then(|a| a.1.as_ref()).and_then(|i| art(&[i.replace("displayicon.png", "fullportrait.png"), i.clone()], 200.0, 208.0, Look::Cover, 0.0, 1.0, 0.0, window, cx));
+            r.agent.as_ref().and_then(|a| a.1.as_ref()).and_then(|i| art(&[i.replace("displayicon.png", "fullportrait.png"), i.clone()], WIDE, TALL, Look::Contain, 0.0, 1.0, 0.0, window, cx));
         let pill = |t: &'static str, fg: Rgba, bg: Rgba| div().absolute().top(px(14.0)).rounded_full().bg(bg).px(px(10.0)).py(px(4.0)).t_xs().semibold().text_color(fg).child(t);
         let party = r.party.map(|(n, size)| (rgb(PARTIES[n % PARTIES.len()]), format!("Party {} · {size}", (b'A' + (n % 26) as u8) as char)));
         let top = div()
@@ -28,8 +32,9 @@ impl LiveScreen {
             .rounded_t(px(19.0))
             .overflow_hidden()
             .bg(if locked { alpha(DEF, 0.12) } else { white(0.03) })
-            .child(div().size_full().flex().items_center().justify_center().opacity(if locked { 1.0 } else { 0.6 }).map(|d| match r.agent {
-                Some(_) => d.children(portrait),
+            .child(div().size_full().relative().flex().items_center().justify_center().opacity(if locked { 1.0 } else { 0.6 }).map(|d| match r.agent {
+                // Larger than the card, from the head down: the rest is cut off.
+                Some(_) => d.child(div().absolute().top(px(8.0)).left(relative(0.5)).ml(px(-WIDE / 2.0)).w(px(WIDE)).h(px(TALL)).children(portrait)),
                 None => d.t_sm().text_color(FAINT).child("Choosing…"),
             }))
             .child(pill(state, fg, bg).left(px(14.0)))

@@ -339,8 +339,9 @@ impl MmrScreen {
                     .justify_between()
                     .gap(px(24.0))
                     .child(
-                        div().flex().items_center().gap(px(16.0)).child(rank_icon(if e.usable > 0 { icon(e.est_tier) } else { None }.as_ref(), 76.0, window, cx)).child(
+                        div().flex().flex_1().min_w_0().items_center().gap(px(16.0)).child(rank_icon(if e.usable > 0 { icon(e.est_tier) } else { None }.as_ref(), 76.0, window, cx)).child(
                             div()
+                                .min_w_0()
                                 .when(!v.is_me, |d| d.child(div().t_sm().text_color(MUTED).child(riot_id("mmr-name", v.name.as_ref(), "Player", &self.model))))
                                 .child(div().t_title(34.0).text_color(INK).child(if e.usable > 0 { format!("Estimated MMR · {}", name(e.est_tier as f64)) } else { "No estimate yet".into() }))
                                 .children(under.map(|t| div().mt(px(4.0)).t_sm().text_color(MUTED).child(t))),
