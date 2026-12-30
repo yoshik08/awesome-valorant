@@ -699,7 +699,21 @@ pub struct Known {
     pub matches: HashMap<String, Option<Arc<Vec<(String, Summary)>>>>,
 }
 
+/// The people of about three lobbies.
+const REMEMBERED: usize = 30;
+
 impl Known {
+    /// Once many people are remembered, only these stay, with their matches. The rest is on the disk, should they come
+    /// back: ten strangers' last fifty matches are several hundred KB, and an evening has many lobbies.
+    pub fn tidy(&mut self, stay: &[String]) {
+        if self.history.len() <= REMEMBERED {
+            return;
+        }
+        self.history.retain(|p, _| stay.contains(p));
+        let used: HashSet<String> = self.history.values().flatten().cloned().collect();
+        self.matches.retain(|id, _| used.contains(id));
+    }
+
     fn fill(&self, r: &mut Row, names: &Names) {
         r.name = self.names.get(&r.puuid).cloned();
         r.no_name = self.no_name.contains(&r.puuid);
@@ -799,6 +813,23 @@ pub fn view(raw: &Raw, me: &str, names: &Names, known: &Known) -> Live {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_evening_of_lobbies_does_not_pile_up() {
+        let mut k = Known::default();
+        for lobby in 0..40 {
+            let people: Vec<String> = std::iter::once("me".to_owned()).chain((0..9).map(|i| format!("p{lobby}-{i}"))).collect();
+            k.tidy(&people);
+            for p in &people {
+                let ids: Vec<String> = (0..5).map(|m| format!("{p}-{}", m + if p == "me" { lobby } else { 0 })).collect();
+                ids.iter().for_each(|i| _ = k.matches.insert(i.clone(), None));
+                k.history.insert(p.clone(), ids);
+            }
+            assert!(people.iter().all(|p| k.history[p].iter().all(|i| k.matches.contains_key(i))));
+            assert!(k.history.len() <= 50 && k.matches.len() <= 260, "{} {}", k.history.len(), k.matches.len());
+        }
+        assert!(k.history.contains_key("me"));
+    }
 
     fn names() -> Names {
         Names::read(&json!({

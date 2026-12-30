@@ -7,7 +7,7 @@ use crate::time::Time;
 use base64::Engine;
 use futures::future::join_all;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use sv_shared::live::{Known, Live, Phase, Raw, Row, newest, party_of, progress_of, view};
 
@@ -144,6 +144,12 @@ impl LiveService {
                 s.presence_at = 0;
             }
             s.raw = raw;
+            s.known.tidy(&players);
+            let now = self.time.wall_ms();
+            s.history_after.retain(|p, t| *t > now || players.contains(p));
+            // Forgotten above: read again should they come back.
+            let State { history_after, known, .. } = &mut *s;
+            history_after.retain(|p, _| known.history.contains_key(p) || players.contains(p));
         }
         self.look_up(&players);
         Ok(phase)
@@ -259,10 +265,6 @@ impl LiveService {
             }
             s.known.history.insert(who.clone(), ids.clone());
             self.players.keep_five(&who, &ids);
-            if s.known.matches.len() > 300 {
-                let used: HashSet<String> = s.known.history.values().flatten().cloned().collect();
-                s.known.matches.retain(|id, _| used.contains(id));
-            }
         }
         (self.changed)();
         let missing: Vec<(usize, String)> = {
