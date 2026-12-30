@@ -8,6 +8,10 @@ use std::time::{Duration, Instant};
 pub fn ease_out(t: f32) -> f32 {
     bezier(t, 0.23, 1.0, 0.32, 1.0)
 }
+/// GSAP's `power2.out`: a flash that lingers.
+pub fn fade_out(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
 /// `cubic-bezier(0.32, 0.72, 0, 1)`: sheets.
 pub fn ease_drawer(t: f32) -> f32 {
     bezier(t, 0.32, 0.72, 0.0, 1.0)
@@ -171,7 +175,7 @@ mod tests {
 
     #[test]
     fn curves_start_and_end_where_they_should() {
-        for f in [ease_out, ease_drawer] {
+        for f in [ease_out, ease_drawer, fade_out] {
             assert_eq!((f(0.0), f(1.0)), (0.0, 1.0));
             assert!(f(0.3) > 0.3 && f(0.3) < f(0.6));
         }

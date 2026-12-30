@@ -3,7 +3,7 @@ use crate::backend::{Level, Model};
 use crate::career::{outcome, trs_tone};
 use crate::load::{self, Load};
 use crate::mmrchip::mmr_chip;
-use crate::motion::Scroller;
+use crate::motion::{Scroller, ease_out, entered, fade_out};
 use crate::pictures::Look;
 use crate::shell::{Shell, View};
 use crate::theme::white;
@@ -12,7 +12,7 @@ use crate::ui::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::json;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use sv_core::mmr::MmrView;
 use sv_shared::career::Lifetime;
 use sv_shared::format::clock;
@@ -34,6 +34,8 @@ pub struct LiveScreen {
     /// The estimates asked for in opened rows. These and the lifetimes are forgotten with the match.
     chips: std::collections::HashMap<String, Load<MmrView>>,
     of_match: Option<String>,
+    /// Since when this match is on screen: its rows come in one after another.
+    since: Instant,
     scroll: Scroller,
     _tick: Task<()>,
     _model: Subscription,
@@ -57,13 +59,25 @@ impl LiveScreen {
         let _model = cx.observe(&model, |s: &mut Self, m, cx| {
             let now = match_of(&m.read(cx).live).map(String::from);
             if s.of_match != now {
-                s.of_match = now;
+                (s.of_match, s.since) = (now, Instant::now());
                 s.lifetimes.clear();
                 s.chips.clear();
             }
             cx.notify();
         });
-        Self { model, shell, open: [None, None], closed: Default::default(), lifetimes: Default::default(), chips: Default::default(), of_match: None, scroll: Scroller::default(), _tick, _model }
+        Self {
+            model,
+            shell,
+            open: [None, None],
+            closed: Default::default(),
+            lifetimes: Default::default(),
+            chips: Default::default(),
+            of_match: None,
+            since: Instant::now(),
+            scroll: Scroller::default(),
+            _tick,
+            _model,
+        }
     }
 
     fn copy(&self, text: String, said: String) -> Click {
@@ -310,6 +324,18 @@ impl LiveScreen {
             )
     }
 
+    /// Row `i` of `n` on its way in: readable from the first frame, and all settled in a quarter of a second.
+    fn coming_in<E: Styled>(&self, row: E, i: usize, n: usize, window: &Window, cx: &App) -> E {
+        let start = self.since + Duration::from_millis(60 * i as u64 / n.max(1) as u64);
+        let t = if Instant::now() < start && !cx.reduce_motion() {
+            window.request_animation_frame();
+            0.0
+        } else {
+            entered(start, 180, ease_out, window, cx)
+        };
+        if t >= 1.0 { row } else { row.opacity(0.35 + 0.65 * t).top(px(6.0 * (1.0 - t))) }
+    }
+
     fn row(&self, r: &Row, enemy: bool, detailed: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = if detailed { !self.closed.contains(&r.puuid) } else { self.open[usize::from(enemy)].as_deref() == Some(&r.puuid) };
         let line = self.line(r, enemy, window, cx);
@@ -509,7 +535,7 @@ impl LiveScreen {
     }
 
     fn team(&self, title: String, rows: &[Row], enemy: bool, detailed: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let lines: Vec<_> = rows.iter().map(|r| self.row(r, enemy, detailed, window, cx)).collect();
+        let lines: Vec<_> = rows.iter().enumerate().map(|(i, r)| self.row(r, enemy, detailed, window, cx).map(|d| self.coming_in(d, i, rows.len(), window, cx))).collect();
         panel()
             .w(relative(0.5))
             .flex_grow(1.0)

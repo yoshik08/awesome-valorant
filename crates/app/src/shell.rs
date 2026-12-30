@@ -528,6 +528,10 @@ impl Shell {
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         if k.key == "escape" {
+            // The same as "Later".
+            if self.model.update(cx, |m, cx| m.expired.take().map(|_| cx.notify())).is_some() {
+                return;
+            }
             if crate::player::full(cx).is_some() {
                 return crate::player::leave_full(cx);
             }
