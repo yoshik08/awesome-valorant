@@ -17,8 +17,9 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
-use sv_core::lineups::{Library, Lineup, Tip, is_link};
+use sv_core::lineups::{Library, Lineup, Tip, elsewhere, is_link, key as blitz_key};
 use sv_shared::format::locale_compare;
 
 const ATTACK: Rgba = Rgba { r: 1.0, g: 0.42, b: 0.42, a: 1.0 };
@@ -36,6 +37,17 @@ enum Menu {
     Site,
 }
 
+#[derive(Clone, PartialEq)]
+struct Filter {
+    /// Which library: where it lies in memory, and how long it is.
+    of: (usize, usize),
+    side: usize,
+    ability: Option<String>,
+    stars: HashSet<String>,
+    only: bool,
+    typed: String,
+}
+
 /// (id, name, icon)
 type Named = (String, String, Option<String>);
 
@@ -45,19 +57,23 @@ pub struct Lineups {
     tab: usize,
     agents: Vec<Named>,
     maps: Vec<Named>,
-    agent: usize,
-    map: usize,
+    /// `None`: all of them.
+    agent: Option<usize>,
+    map: Option<usize>,
     side: usize,
     ability: Option<String>,
-    library: Load<Library>,
-    /// The map from above: Blitz draws them as SVG.
-    /// "agent/map/tip"
+    library: Load<Arc<Library>>,
+    /// What of it is shown, and what that was worked out from.
+    shown: Option<(Filter, Rc<Vec<usize>>)>,
     stars: HashSet<String>,
     only_stars: bool,
+    search: Entity<InputState>,
     over: Option<String>,
     menu: Option<(Menu, Instant)>,
     /// Where the map and its cards are on the page, and how high: the map stays in sight beside them.
     row: Rc<Cell<(f32, f32)>>,
+    /// The part of the page that was on screen last, from its top.
+    seen: (f32, f32),
     mine: Vec<Lineup>,
     show_agent: Option<String>,
     show_map: Option<String>,
@@ -69,22 +85,64 @@ pub struct Lineups {
     _subs: Vec<Subscription>,
 }
 
+/// Blitz's keys whose words can't be guessed, as the game writes them.
+const ABILITIES: [(&str, &str); 47] = [
+    ("arcrose", "Arc Rose"),
+    ("barriermesh", "Barrier Mesh"),
+    ("barrierorb", "Barrier Orb"),
+    ("bladestorm", "Blade Storm"),
+    ("blastpack", "Blast Pack"),
+    ("boombot", "Boom Bot"),
+    ("convergentpaths", "Convergent Paths"),
+    ("cosmicdivide", "Cosmic Divide"),
+    ("cybercage", "Cyber Cage"),
+    ("darkcover", "Dark Cover"),
+    ("dimensionaldrift", "Dimensional Drift"),
+    ("fastlane", "Fast Lane"),
+    ("faultline", "Fault Line"),
+    ("flashdrive", "FLASH/drive"),
+    ("fragment", "FRAG/ment"),
+    ("fromtheshadows", "From the Shadows"),
+    ("gravitywell", "Gravity Well"),
+    ("guidedsalvo", "Guided Salvo"),
+    ("guidinglight", "Guiding Light"),
+    ("highgear", "High Gear"),
+    ("hightide", "High Tide"),
+    ("hothands", "Hot Hands"),
+    ("killcontract", "Kill Contract"),
+    ("moshpit", "Mosh Pit"),
+    ("novapulse", "Nova Pulse"),
+    ("orbitalstrike", "Orbital Strike"),
+    ("owldrone", "Owl Drone"),
+    ("paintshells", "Paint Shells"),
+    ("poisoncloud", "Poison Cloud"),
+    ("reconbolt", "Recon Bolt"),
+    ("relaybolt", "Relay Bolt"),
+    ("rollingthunder", "Rolling Thunder"),
+    ("runitback", "Run It Back"),
+    ("shockbolt", "Shock Bolt"),
+    ("shroudedstep", "Shrouded Step"),
+    ("skysmoke", "Sky Smoke"),
+    ("sloworb", "Slow Orb"),
+    ("snakebite", "Snake Bite"),
+    ("sonicsensor", "Sonic Sensor"),
+    ("specialdelivery", "Special Delivery"),
+    ("stealthdrone", "Stealth Drone"),
+    ("steelgarden", "Steel Garden"),
+    ("stimbeacon", "Stim Beacon"),
+    ("stormsurge", "Storm Surge"),
+    ("toxicscreen", "Toxic Screen"),
+    ("viperspit", "Viper’s Pit"),
+    ("zeropoint", "ZERO/point"),
+];
+
 /// "reconbolt" -> "Recon Bolt".
 fn ability_name(k: Option<&str>) -> String {
-    let known = match k {
-        None => "Ability",
-        Some("reconbolt") => "Recon Bolt",
-        Some("shockbolt") => "Shock Bolt",
-        Some("snakebite") => "Snake Bite",
-        Some("poisoncloud") => "Poison Cloud",
-        Some("toxicscreen") => "Toxic Screen",
-        Some("alarmbot") => "Alarmbot",
-        Some("skysmoke") => "Sky Smoke",
-        Some("stimbeacon") => "Stim Beacon",
-        Some("orbitalstrike") => "Orbital Strike",
-        Some(k) => return k.chars().next().map(|c| c.to_uppercase().collect::<String>() + &k[c.len_utf8()..]).unwrap_or_default(),
-    };
-    known.into()
+    let Some(k) = k else { return "Ability".into() };
+    if let Ok(i) = ABILITIES.binary_search_by_key(&k, |a| a.0) {
+        return ABILITIES[i].1.into();
+    }
+    k.chars().next().map(|c| c.to_uppercase().collect::<String>() + &k[c.len_utf8()..]).unwrap_or_default()
 }
 
 fn about(t: &Tip) -> Div {
@@ -101,6 +159,15 @@ fn about(t: &Tip) -> Div {
     div().flex().gap(px(4.0)).t_xs().text_color(MUTED).child(format!("{}{side}", ability_name(t.ability.as_deref()))).children(hard)
 }
 
+/// "agent/map/tip"
+fn star_of(t: &Tip) -> String {
+    format!("{}/{}/{}", t.agent, t.map, t.id)
+}
+
+fn icon_all(on: bool) -> Svg {
+    icon(if on { "squares-four-fill" } else { "squares-four-regular" }, 18.0, if on { INK } else { MUTED })
+}
+
 fn label(t: impl Into<SharedString>) -> Div {
     div().t_xs().medium().text_color(MUTED).child(t.into())
 }
@@ -110,8 +177,15 @@ impl Lineups {
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title (e.g. A main molly from spawn)"));
         let link = cx.new(|cx| InputState::new(window, cx).placeholder("https://…"));
         let notes = cx.new(|cx| TextareaState::new(window, cx).placeholder("Notes"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search lineups"));
         let subs = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.subscribe(&search, |s: &mut Self, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    s.scroll.jump(0.0);
+                }
+                cx.notify();
+            }),
             cx.subscribe_in(&link, window, |s, _, e: &InputEvent, window, cx| {
                 if matches!(e, InputEvent::PressEnter { .. }) {
                     s.add_link(window, cx);
@@ -128,16 +202,19 @@ impl Lineups {
             tab: 0,
             agents: Vec::new(),
             maps: Vec::new(),
-            agent: 0,
-            map: 0,
+            agent: None,
+            map: None,
             side: 0,
             ability: None,
             library: Load::default(),
+            shown: None,
             stars,
             only_stars: false,
+            search,
             over: None,
             menu: None,
             row: Rc::default(),
+            seen: (0.0, 2000.0),
             mine,
             show_agent: None,
             show_map: None,
@@ -176,8 +253,7 @@ impl Lineups {
                     l
                 };
                 (s.agents, s.maps) = (list("agents"), list("maps"));
-                let at = |l: &[Named], n: &str| l.iter().position(|x| x.1 == n).unwrap_or(0);
-                (s.agent, s.map) = (at(&s.agents, "Sova"), at(&s.maps, "Ascent"));
+                (s.agent, s.map) = (None, s.maps.iter().position(|x| x.1 == "Ascent"));
                 s.read(false, cx);
             });
         })
@@ -189,8 +265,11 @@ impl Lineups {
     }
 
     fn read(&mut self, again: bool, cx: &mut Context<Self>) {
-        let (Some(a), Some(m)) = (self.agents.get(self.agent), self.maps.get(self.map)) else { return cx.notify() };
-        let (a, m) = (a.1.clone(), m.1.clone());
+        if self.agents.is_empty() {
+            return cx.notify();
+        }
+        let names = |l: &[Named], at: Option<usize>| at.map_or_else(|| l.iter().map(|x| x.1.clone()).collect(), |i| l.get(i).map(|x| x.1.clone()).into_iter().collect::<Vec<_>>());
+        let (agents, maps) = (names(&self.agents, self.agent), names(&self.maps, self.map));
         if !again {
             self.library.v = None;
             self.ability = None;
@@ -199,8 +278,11 @@ impl Lineups {
         let job = load::run(
             b,
             cx,
-            move |b, show: load::Show<Library>| async move {
-                show(b.lineups.library(&a, &m, again).await?);
+            move |b, show: load::Show<Arc<Library>>| async move {
+                match (&agents[..], &maps[..]) {
+                    ([a], [m]) => show(Arc::new(b.lineups.library(a, m, again).await?)),
+                    _ => b.lineups.many(&agents, &maps, again, |l| show(Arc::new(l))).await?,
+                }
                 Ok(())
             },
             |s, r, cx| {
@@ -217,6 +299,21 @@ impl Lineups {
         cx.notify();
     }
 
+    /// "kayo" -> "KAY/O"
+    fn called(&self, l: &[Named], blitz: &str) -> String {
+        l.iter().find(|x| blitz_key(&x.1) == blitz).map_or_else(|| title_case(blitz), |x| x.1.clone())
+    }
+
+    /// Which agent and map a card is about, where the page shows several.
+    fn whose(&self, t: &Tip) -> Option<String> {
+        let agent = self.agent.is_none().then(|| self.called(&self.agents, &t.agent));
+        let map = self.map.is_none().then(|| self.called(&self.maps, &t.map));
+        match (agent, map) {
+            (Some(a), Some(m)) => Some(format!("{a} · {m}")),
+            (a, m) => a.or(m),
+        }
+    }
+
     fn star(&mut self, key: String, cx: &mut Context<Self>) {
         if !self.stars.remove(&key) {
             self.stars.insert(key);
@@ -229,7 +326,7 @@ impl Lineups {
 
     fn open(&self, t: &Tip, window: &mut Window, cx: &mut Context<Self>) {
         let (model, shell, focus, tip) = (self.model.clone(), self.shell.clone(), cx.focus_handle(), t.clone());
-        let agent = self.agents.get(self.agent).map(|a| a.1.clone()).unwrap_or_default();
+        let agent = self.called(&self.agents, &tip.agent);
         let keys = focus.clone();
         let sound = model.read(cx).backend.settings.bool("soundOn", true);
         let player = tip.video.clone().map(|v| cx.new(|cx| VideoPlayer::new(v, sound, (1280, 720), cx)));
@@ -313,11 +410,16 @@ impl Lineups {
             "tab" => self.tab = arg.parse().unwrap_or(0),
             "side" => self.side = arg.parse().unwrap_or(0),
             "map" => {
-                self.map = self.maps.iter().position(|m| m.1 == arg).unwrap_or(0);
+                self.map = self.maps.iter().position(|m| m.1 == arg);
                 self.read(false, cx);
             }
+            "agent" => {
+                self.agent = self.agents.iter().position(|m| m.1 == arg);
+                self.read(false, cx);
+            }
+            "search" => self.search.update(cx, |i, cx| i.set_value(arg.to_owned(), window, cx)),
             "star" => {
-                if let Some(k) = self.library.v.as_ref().and_then(|v| v.tips.get(1).map(|t| format!("{}/{}/{}", v.agent, v.map, t.id))) {
+                if let Some(k) = self.library.v.as_ref().and_then(|v| v.tips.get(1).map(star_of)) {
                     self.star(k, cx);
                 }
             }
@@ -333,7 +435,7 @@ impl Lineups {
             }
             "save" => {
                 self.title.update(cx, |i, cx| i.set_value(arg.to_owned(), window, cx));
-                self.draft.agent_id = self.agents.get(self.agent).map(|a| a.0.clone());
+                self.draft.agent_id = self.agents.get(self.agent.unwrap_or(0)).map(|a| a.0.clone());
                 self.draft.links.push("https://example.com/clip".into());
                 self.save(window, cx);
             }
@@ -350,7 +452,7 @@ impl Lineups {
             self.agents.len(),
             self.library.v.as_ref().map(|v| v.tips.len()),
             self.library.v.as_ref().map(|v| v.stale),
-            self.library.v.as_ref().map(|v| v.layout.is_some()),
+            self.library.v.as_ref().map(|v| v.layouts.len()),
             self.library.err,
             self.mine.len(),
             self.stars.len()
@@ -417,18 +519,52 @@ impl Lineups {
         l.iter().find(|x| Some(&x.0) == id).map_or(none.into(), |x| x.1.clone())
     }
 
-    fn library_tab(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The chosen side, ability and words, favourites first. Worked out once, not for every frame.
+    fn list(&mut self, cx: &App) -> Rc<Vec<usize>> {
+        let Some(v) = self.library.v.clone() else { return Rc::default() };
+        let typed = self.search.read(cx).value().to_lowercase();
+        let now = Filter { of: (Arc::as_ptr(&v) as usize, v.tips.len()), side: self.side, ability: self.ability.clone(), stars: self.stars.clone(), only: self.only_stars, typed };
+        if let Some((_, l)) = self.shown.as_ref().filter(|s| s.0 == now) {
+            return l.clone();
+        }
+        let words: Vec<&str> = now.typed.split_whitespace().collect();
+        let side = [None, Some("attack"), Some("defense")][self.side];
+        let has = |t: &Tip| {
+            let text = [&t.title, t.description.as_deref().unwrap_or_default(), &ability_name(t.ability.as_deref()), &self.called(&self.agents, &t.agent), &self.called(&self.maps, &t.map)]
+                .join(" ")
+                .to_lowercase();
+            words.iter().all(|w| text.contains(w))
+        };
+        let mut l: Vec<(bool, usize)> = Vec::new();
+        for (i, t) in v.tips.iter().enumerate() {
+            let star = !self.stars.is_empty() && self.stars.contains(&star_of(t));
+            if (side.is_none() || t.side.as_deref() == side) && (self.ability.is_none() || t.ability == self.ability) && (!self.only_stars || star) && (words.is_empty() || has(t)) {
+                l.push((!star, i));
+            }
+        }
+        l.sort_by_key(|x| x.0);
+        let l = Rc::new(l.into_iter().map(|x| x.1).collect::<Vec<_>>());
+        self.shown = Some((now, l.clone()));
+        l
+    }
+
+    fn library_tab(&mut self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if self.agents.is_empty() {
             return div().h(px(256.0)).child(skeleton("lineups", 20.0));
         }
         let me = cx.entity();
         let mut faces = Vec::new();
-        for (i, (_, name, icon)) in self.agents.iter().enumerate() {
+        let all = ("All agents".to_owned(), None);
+        let each = std::iter::once((None, &all.0, &all.1)).chain(self.agents.iter().enumerate().map(|(i, a)| (Some(i), &a.1, &a.2)));
+        for (i, name, icon) in each {
             let on = i == self.agent;
-            let picture = face(icon.as_ref(), 40.0, 22.0, window, cx).bg(CLEAR);
+            let picture = match i {
+                Some(_) => face(icon.as_ref(), 40.0, 22.0, window, cx).bg(CLEAR),
+                None => div().flex().size(px(40.0)).items_center().justify_center().rounded_full().bg(white(0.08)).child(icon_all(on)),
+            };
             faces.push(
                 div()
-                    .id(("agent", i))
+                    .id(("agent", i.map_or(0, |i| i + 1)))
                     .flex()
                     .flex_col()
                     .w(px(60.0))
@@ -451,15 +587,16 @@ impl Lineups {
             );
         }
         let v = self.library.v.clone();
+        let list = self.list(cx);
         let mut abilities: Vec<String> = Vec::new();
         for a in v.iter().flat_map(|v| &v.tips).filter_map(|t| t.ability.clone()) {
             if !abilities.contains(&a) {
                 abilities.push(a);
             }
         }
-        let map_name = self.maps.get(self.map).map(|m| m.1.clone()).unwrap_or_default();
-        let maps = self.maps.iter().map(|m| (Some(m.0.clone()), m.1.clone())).collect();
-        let now = self.maps.get(self.map).map(|m| m.0.clone());
+        let map_name = self.map.and_then(|i| self.maps.get(i)).map_or_else(|| "All maps".to_owned(), |m| m.1.clone());
+        let maps = Self::any("All maps", &self.maps);
+        let now = self.map.and_then(|i| self.maps.get(i)).map(|m| m.0.clone());
         let map = self.select(
             "lineup-map",
             Menu::Map,
@@ -468,7 +605,7 @@ impl Lineups {
             maps,
             now.as_ref(),
             |s, id, cx| {
-                s.map = s.maps.iter().position(|m| Some(&m.0) == id.as_ref()).unwrap_or(0);
+                s.map = s.maps.iter().position(|m| Some(&m.0) == id.as_ref());
                 s.read(false, cx);
             },
             cx,
@@ -481,11 +618,14 @@ impl Lineups {
         let (pick, again) = (me.clone(), me);
         let wall = self.model.read(cx).backend.time.wall_ms();
         let only = self.only_stars;
+        let search = div().flex().w(px(170.0)).h(px(32.0)).items_center().gap(px(8.0)).rounded_full().bg(white(0.08)).px(px(12.0)).child(icon("magnifying-glass-bold", 13.0, FAINT));
+        let search = search.reached().child(Input::new(&self.search).text_size(px(13.0)).px_0().appearance(false));
         let bar = div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(10.0))
+            .child(search)
             .child(map)
             .child(
                 segmented("lineup-side", ["Both sides", "Attack", "Defense"], self.side, move |i, _, cx| {
@@ -519,12 +659,7 @@ impl Lineups {
             .child(div().flex_1())
             .children(v.as_ref().and_then(|v| v.fetched_at.map(|t| div().t_xs().text_color(MUTED).child(format!("{}updated {}", if v.stale { "Offline copy · " } else { "" }, ago(t, wall))))))
             .child(
-                btn("lineup-refresh", "Refresh")
-                    .icon("arrow-clockwise-bold", 14.0)
-                    .small()
-                    .tone(Tone::Ghost)
-                    .disabled(self.library.busy)
-                    .on_click(move |_, cx| again.update(cx, |s, cx| s.read(true, cx))),
+                round_button("lineup-refresh", "arrow-clockwise-bold", 14.0, "Refresh", (!self.library.busy).then(|| click(move |_, cx| again.update(cx, |s, cx| s.read(true, cx))))).size(px(32.0)),
             );
         let mut out = div()
             .flex()
@@ -536,11 +671,8 @@ impl Lineups {
             out = out.child(error_note(e.clone()));
         }
         let Some(v) = v else { return out.when(self.library.err.is_none(), |d| d.child(div().h(px(288.0)).child(skeleton("tips", 20.0)))) };
-        let key = |t: &Tip| format!("{}/{}/{}", v.agent, v.map, t.id);
-        let side = [None, Some("attack"), Some("defense")][self.side];
-        let mut shown: Vec<&Tip> =
-            v.tips.iter().filter(|t| (side.is_none() || t.side.as_deref() == side) && (self.ability.is_none() || t.ability == self.ability) && (!only || self.stars.contains(&key(t)))).collect();
-        shown.sort_by_key(|t| !self.stars.contains(&key(t)));
+        let nothing_typed = self.search.read(cx).value().is_empty();
+        let shown: Vec<&Tip> = list.iter().filter_map(|i| v.tips.get(*i)).collect();
         let source = v.source.clone();
         let credit = div()
             .flex()
@@ -560,30 +692,47 @@ impl Lineups {
                     .child(icon("arrow-square-out-bold", 11.0, MUTED))
                     .press(move |_, _, cx| crate::out::web(&source, cx)),
             )
-            .child(", fetched when you open an agent and map and kept for a day.");
+            .child(", fetched when you open an agent and map and kept here.");
+        let (agent, map) = (self.agent.and_then(|i| self.agents.get(i)).map(|a| a.1.as_str()), self.map.and_then(|i| self.maps.get(i)).map(|m| m.1.as_str()));
+        let more = elsewhere(agent, map).map(|(name, to)| btn(name, name).icon_after("arrow-square-out-bold", 13.0).small().on_click(move |_, cx| crate::out::web(&to, cx)));
+        let about_what = [agent, map].into_iter().flatten().collect::<Vec<_>>().join(" on ");
+        let more_for = if about_what.is_empty() { "Thousands more, in your browser:".to_owned() } else { format!("More for {about_what}, in your browser:") };
+        let more = div().flex().flex_wrap().items_center().gap(px(10.0)).child(div().t_sm().text_color(MUTED).child(more_for)).children(more);
+        let credit = div().flex().flex_col().gap(px(12.0)).child(more).child(credit);
         if shown.is_empty() {
             let why = if only && !v.tips.is_empty() {
                 "No favourites here yet. The star on a lineup adds it.".to_owned()
             } else if !v.tips.is_empty() {
-                "No lineups for this side or ability.".into()
+                if nothing_typed { "No lineups for this side or ability.".into() } else { "Nothing found.".into() }
+            } else if self.library.busy {
+                "Lineups are on their way…".into()
             } else {
                 format!(
-                    "Blitz has no {} lineups for {map_name} yet. Lineups exist mostly for agents with throwable or bouncing utility (Sova, Viper, Brimstone, Killjoy, KAY/O, Fade, Gekko…).",
-                    self.agents[self.agent].1
+                    "Blitz has no lineups for {} yet. They exist mostly for agents with throwable or bouncing utility (Sova, Viper, Brimstone, Killjoy, KAY/O, Fade, Gekko…).",
+                    if about_what.is_empty() { "this" } else { &about_what }
                 )
             };
             return out.child(note("", &why)).child(credit);
         }
-        let map_size = if v.layout.is_some() { (f32::from(window.viewport_size().width) * 0.3).clamp(260.0, 400.0).floor() } else { 0.0 };
-        let left = v.layout.as_ref().map(|u| {
+        let layout = self.map.and_then(|i| self.maps.get(i)).and_then(|m| v.layouts.get(&blitz_key(&m.1)));
+        let map_size = if layout.is_some() { (f32::from(window.viewport_size().width) * 0.3).clamp(260.0, 400.0).floor() } else { 0.0 };
+        let left = layout.map(|u| {
             let picture = art(std::slice::from_ref(u), map_size, map_size, Look::Contain, 0.0, 1.0, 0.0, window, cx);
+            // Hundreds of numbers would hide the map.
+            let many = shown.len() > 60;
             let dots: Vec<_> = shown
                 .iter()
                 .enumerate()
                 .filter_map(|(i, t)| {
                     let (x, y) = (t.x? as f32 / 100.0 * map_size, t.y? as f32 / 100.0 * map_size);
                     let on = self.over.as_ref() == Some(&t.id);
-                    let d = if on { 32.0 } else { 24.0 };
+                    let d = if on {
+                        32.0
+                    } else if many {
+                        9.0
+                    } else {
+                        24.0
+                    };
                     let tip = (*t).clone();
                     Some(
                         div()
@@ -598,12 +747,14 @@ impl Lineups {
                             .rounded_full()
                             .bg(if t.side.as_deref() == Some("defense") { DEFENSE } else { ATTACK })
                             .when(on, |d| d.border_2().border_color(WHITE))
-                            .shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.6)), offset: point(px(0.0), px(2.0)), blur_radius: px(8.0), spread_radius: px(0.0), inset: false }])
+                            .when(on || !many, |d| {
+                                d.shadow(vec![BoxShadow { color: crate::theme::hsla(alpha(BLACK, 0.6)), offset: point(px(0.0), px(2.0)), blur_radius: px(8.0), spread_radius: px(0.0), inset: false }])
+                            })
                             .body(11.0, 14.0)
                             .semibold()
                             .tabular()
                             .text_color(BLACK)
-                            .child((i + 1).to_string())
+                            .when(on || !many, |d| d.child((i + 1).to_string()))
                             .tooltip(tooltip(t.title.clone()))
                             .press(cx.listener(move |s, _, w, cx| s.open(&tip, w, cx))),
                     )
@@ -634,10 +785,20 @@ impl Lineups {
         let columns = ((room + 16.0) / 236.0).floor().max(1.0);
         let w = ((room - 16.0 * (columns - 1.0)) / columns).floor();
         let h = (w * 9.0 / 16.0).floor();
+        // Two lines of title, and one more where the page shows several agents or maps.
+        let tall = h + 2.0 + 100.0 + if self.agent.is_none() || self.map.is_none() { 20.0 } else { 0.0 };
+        // Only the rows near the screen are made: there can be thousands.
+        let rows = shown.len().div_ceil(columns as usize);
+        let top = self.row.get().0;
+        let from = (((self.seen.0 - top - 600.0) / (tall + 16.0)).floor().max(0.0) as usize).min(rows);
+        let to = (((self.seen.1 - top + 600.0) / (tall + 16.0)).ceil().max(0.0) as usize).min(rows);
         let mut cards = Vec::new();
-        for (i, t) in shown.iter().enumerate() {
-            let picture = t.thumbnail.as_ref().and_then(|u| art(std::slice::from_ref(u), w - 2.0, h, Look::Cover, 0.0, 1.0, 0.0, window, cx));
-            let (id, tip, k) = (t.id.clone(), (*t).clone(), key(t));
+        for (i, t) in shown.iter().enumerate().take(to * columns as usize).skip(from * columns as usize) {
+            let picture = match &t.thumbnail {
+                Some(u) => art(std::slice::from_ref(u), w - 2.0, h, Look::Cover, 0.0, 1.0, 0.0, window, cx),
+                None => Some(self.drawn(t, &v, w - 2.0, h, window, cx).into_any_element()),
+            };
+            let (id, tip, k) = (t.id.clone(), (*t).clone(), star_of(t));
             let starred = self.stars.contains(&k);
             let show = cx.listener(move |s, _, w, cx| s.open(&tip, w, cx));
             cards.push(
@@ -647,6 +808,7 @@ impl Lineups {
                     .flex()
                     .flex_col()
                     .w(px(w))
+                    .h(px(tall))
                     .overflow_hidden()
                     .rounded(px(18.0))
                     .bg(SURFACE)
@@ -711,7 +873,17 @@ impl Lineups {
                                     })),
                             ),
                     )
-                    .child(div().flex().flex_col().flex_1().gap(px(4.0)).p(px(14.0)).child(div().t_sm().medium().line_clamp(2).text_color(INK).child(t.title.clone())).child(about(t).mt_auto()))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .gap(px(4.0))
+                            .p(px(14.0))
+                            .children(self.whose(t).map(|w| div().truncate().t_2xs().semibold().text_color(FAINT).child(w)))
+                            .child(div().t_sm().medium().line_clamp(2).text_color(INK).child(t.title.clone()))
+                            .child(about(t).mt_auto()),
+                    )
                     .on_hover(cx.listener(move |s, on: &bool, _, cx| {
                         if *on {
                             s.over = Some(id.clone());
@@ -727,18 +899,29 @@ impl Lineups {
         let place = canvas(move |b: Bounds<Pixels>, _, _| row.set((f32::from(b.top() - scroll.bounds().top()) - f32::from(scroll.offset().y), f32::from(b.size.height))), |_, (), _, _| {})
             .absolute()
             .size_full();
-        out.child(
-            div()
-                .relative()
-                .flex()
-                .items_start()
-                .gap(px(20.0))
-                .when(self.library.busy, |d| d.opacity(0.6))
-                .child(place)
-                .children(left)
-                .child(div().w(px(room)).flex().flex_wrap().gap(px(16.0)).children(cards)),
-        )
+        out.child(div().relative().flex().items_start().gap(px(20.0)).when(self.library.busy, |d| d.opacity(0.6)).child(place).children(left).child(
+            div().w(px(room)).h(px((rows as f32 * (tall + 16.0) - 16.0).max(0.0))).child(div().relative().top(px(from as f32 * (tall + 16.0))).flex().flex_wrap().gap(px(16.0)).children(cards)),
+        ))
         .child(credit)
+    }
+
+    /// Blitz has no picture of about every fourth: the map with the spot on it, and whose lineup it is.
+    fn drawn(&self, t: &Tip, v: &Library, w: f32, h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let size = (h * 1.5).floor();
+        let (x, y) = (t.x.unwrap_or(50.0) as f32 / 100.0 * size, t.y.unwrap_or(50.0) as f32 / 100.0 * size);
+        // The spot is in the middle as far as the map reaches.
+        let (left, top) = ((w / 2.0 - x).min(24.0).max(w - size - 24.0).min((w - size) / 2.0 + size / 3.0), (h / 2.0 - y).clamp(h - size, 0.0));
+        let map = v.layouts.get(&t.map).and_then(|u| art(std::slice::from_ref(u), size, size, Look::Contain, 0.0, 1.0, 0.0, window, cx));
+        let icon = self.agents.iter().find(|a| blitz_key(&a.1) == t.agent).and_then(|a| a.2.as_ref());
+        let who = face(icon, 36.0, 18.0, window, cx);
+        let color = if t.side.as_deref() == Some("defense") { DEFENSE } else { ATTACK };
+        div()
+            .size_full()
+            .bg(rgb(0x050506))
+            .overflow_hidden()
+            .child(div().absolute().left(px(left.floor())).top(px(top.floor())).size(px(size)).children(map))
+            .child(div().absolute().left(px(left + x - 7.0)).top(px(top + y - 7.0)).child(dot(14.0, color).border_2().border_color(BLACK)))
+            .child(div().absolute().left(px(8.0)).bottom(px(8.0)).child(who))
     }
 
     fn pictures(&self, l: &[String], h: f32, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
@@ -874,6 +1057,7 @@ impl Render for Lineups {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::pictures::screen_drawn(cx);
         self.scroll.follow(window, cx);
+        self.seen = (self.scroll.top(), self.scroll.top() + f32::from(window.viewport_size().height));
         let (width, _) = page_width(&self.scroll, 1280.0, window);
         let me = cx.entity();
         let tab = if self.tab == 0 { self.library_tab(width, window, cx) } else { self.mine_tab(width, window, cx) };
@@ -931,5 +1115,16 @@ impl Render for TipSheet {
             }
         };
         Frame { id: "tip-sheet", focus: self.focus.clone(), since: self.since, width: w, shell: self.shell.clone() }.show(body, keys, window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ABILITIES, ability_name};
+
+    #[test]
+    fn abilities_have_the_games_names() {
+        assert!(ABILITIES.is_sorted_by_key(|a| a.0));
+        assert_eq!([Some("reconbolt"), Some("zeropoint"), Some("nebula"), None].map(ability_name), ["Recon Bolt", "ZERO/point", "Nebula", "Ability"]);
     }
 }

@@ -5,6 +5,8 @@ use crate::disk_cache::DiskCache;
 use crate::files::{self, Saved};
 use crate::http::{Http, Request};
 use crate::time::{Time, random_hex};
+use futures::future::BoxFuture;
+use futures::{FutureExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -19,6 +21,9 @@ const DAY: i64 = 86_400_000;
 #[serde(default)]
 pub struct Tip {
     pub id: String,
+    /// Blitz's names: "kayo", "ascent".
+    pub agent: String,
+    pub map: String,
     pub title: String,
     pub description: Option<String>,
     pub ability: Option<String>,
@@ -35,14 +40,13 @@ pub struct Tip {
 
 #[derive(Clone, Debug, Default)]
 pub struct Library {
-    pub agent: String,
-    pub map: String,
     pub tips: Vec<Tip>,
     pub source: String,
     pub fetched_at: Option<i64>,
     /// Blitz couldn't be reached: this is the last copy.
     pub stale: bool,
-    pub layout: Option<String>,
+    /// Every map from above, by Blitz's name for it.
+    pub layouts: Arc<HashMap<String, String>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -52,7 +56,7 @@ struct Kept<T> {
 }
 
 /// "KAY/O" -> "kayo": Blitz's names.
-fn key(name: &str) -> String {
+pub fn key(name: &str) -> String {
     name.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect()
 }
 
@@ -84,6 +88,8 @@ pub fn read_tips(j: &Value, agent: &str, map: &str) -> Vec<Tip> {
                 v => v.to_string(),
             },
             title,
+            agent: agent.into(),
+            map: map.into(),
             description: text(&t["description"]),
             ability: text(&t["abilityKey"]),
             difficulty: text(&t["difficulty"]),
@@ -99,6 +105,24 @@ pub fn read_tips(j: &Value, agent: &str, map: &str) -> Vec<Tip> {
         })
     };
     entries(j).iter().filter_map(one).collect()
+}
+
+/// Lists saved before they said whose they are.
+fn named(mut l: Vec<Tip>, agent: &str, map: &str) -> Vec<Tip> {
+    l.iter_mut().for_each(|t| (t.agent, t.map) = (agent.into(), map.into()));
+    l
+}
+
+/// The same agent and map on the two large sites that don't let programs read their lineups: they open in the browser.
+pub fn elsewhere(agent: Option<&str>, map: Option<&str>) -> [(&'static str, String); 2] {
+    let address = |base: &str, l: [(&str, Option<String>); 2]| {
+        let l: Vec<_> = l.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+        if l.is_empty() { base.into() } else { url::Url::parse_with_params(base, l).map_or_else(|_| base.into(), String::from) }
+    };
+    [
+        ("LineupsValorant", address("https://lineupsvalorant.com/", [("map", map.map(str::to_owned)), ("agent", agent.map(|a| a.replace('/', "")))])),
+        ("Strats.gg", address("https://strats.gg/valorant/lineups", [("map", map.map(key)), ("agent", agent.map(key))])),
+    ]
 }
 
 /// One of your own.
@@ -186,14 +210,13 @@ impl LineupService {
         let (agent, map, now) = (key(agent_name), key(map_name), self.time.wall_ms());
         let name = format!("{agent}-{map}");
         let (layouts, saved) = tokio::join!(self.layouts(), self.saved::<Vec<Tip>>(&name));
+        let layouts = Arc::new(layouts);
         let made = |tips: Vec<Tip>, at: i64, stale: bool| Library {
-            tips,
+            tips: named(tips, &agent, &map),
             fetched_at: Some(at),
             stale,
-            layout: layouts.get(&map).cloned(),
+            layouts: layouts.clone(),
             source: format!("https://blitz.gg/valorant/lineups/{agent}/{map}"),
-            agent: agent.clone(),
-            map: map.clone(),
         };
         if let Some(s) = saved.as_ref().filter(|s| !again && now - s.at < DAY) {
             return Ok(made(s.list.clone(), s.at, false));
@@ -217,6 +240,77 @@ impl LineupService {
             }
             (Err(e), None) => Err(format!("Couldn’t reach Blitz.gg ({e}). Try again in a moment.")),
         }
+    }
+
+    /// One of many: today's or this week's copy, else Blitz's, else whatever copy there is.
+    async fn one(&self, a: String, m: String, again: bool, now: i64) -> Result<Kept<Vec<Tip>>, String> {
+        let name = format!("{a}-{m}");
+        let saved = self.saved::<Vec<Tip>>(&name).await.map(|s| Kept { at: s.at, list: named(s.list, &a, &m) });
+        if let Some(s) = saved.as_ref().filter(|s| !again && now - s.at < 7 * DAY) {
+            return Ok(Kept { at: s.at, list: s.list.clone() });
+        }
+        let got = match self.ask(&format!("tips/{name}")).await {
+            Ok((200, j)) => Ok(read_tips(&j, &a, &m)),
+            Ok((404, _)) => Ok(Vec::new()),
+            Ok((s, _)) => Err(format!("error {s}")),
+            Err(e) => Err(e),
+        };
+        match (got, saved.filter(|s| !s.list.is_empty())) {
+            // An empty list doesn't replace one that had something.
+            (Ok(list), Some(had)) if list.is_empty() => Ok(had),
+            (Ok(list), _) => {
+                let k = Kept { at: now, list };
+                self.keep(&name, &k).await;
+                Ok(k)
+            }
+            (Err(_), Some(had)) => Ok(had),
+            (Err(e), None) => Err(e),
+        }
+    }
+
+    /// Many lists at once: every agent on a map, an agent on every map, or all there are. `show` hears of them as they
+    /// come. A few at a time, and one that is here already is good for a week: this is somebody else's server.
+    pub async fn many(&self, agents: &[String], maps: &[String], again: bool, show: impl Fn(Library)) -> Result<(), String> {
+        let (agents, maps): (Vec<_>, Vec<_>) = (agents.iter().map(|a| key(a)).collect(), maps.iter().map(|m| key(m)).collect());
+        let now = self.time.wall_ms();
+        let layouts = self.layouts().await;
+        let mut lib = Library { layouts: Arc::new(layouts.clone()), fetched_at: Some(now), source: "https://blitz.gg/valorant/lineups".into(), ..Default::default() };
+        // A map Blitz doesn't know has no lists either. Boxed, or the compiler can't tell that the whole is `Send`.
+        let mut lists: Vec<BoxFuture<'_, Result<Kept<Vec<Tip>>, String>>> = Vec::new();
+        for a in &agents {
+            lists.extend(maps.iter().filter(|m| layouts.is_empty() || layouts.contains_key(*m)).map(|m| self.one(a.clone(), m.clone(), again, now).boxed()));
+        }
+        let mut lists = futures::stream::iter(lists.into_iter().enumerate().map(|(i, l)| l.map(move |l| (i, l)).boxed()).collect::<Vec<_>>()).buffer_unordered(4);
+        let (mut parts, mut failed, mut failures, mut told) = (std::collections::BTreeMap::new(), None, 0, std::time::Instant::now());
+        while let Some((i, r)) = lists.next().await {
+            match r {
+                Ok(k) => {
+                    lib.fetched_at = lib.fetched_at.min(Some(k.at));
+                    parts.insert(i, k.list);
+                }
+                // Without a connection there is no point in asking three hundred times.
+                Err(e) => {
+                    failures += 1;
+                    if failures >= 5 && parts.is_empty() {
+                        return Err(format!("Couldn’t reach Blitz.gg ({e}). Try again in a moment."));
+                    }
+                    failed = Some(e);
+                }
+            }
+            if told.elapsed() > Duration::from_millis(400) {
+                told = std::time::Instant::now();
+                show(Library { tips: parts.values().flatten().cloned().collect(), ..lib.clone() });
+            }
+        }
+        if let Some(e) = failed {
+            if parts.is_empty() {
+                return Err(format!("Couldn’t reach Blitz.gg ({e}). Try again in a moment."));
+            }
+            log::warn!("lineups: some lists are missing: {e}");
+            lib.stale = true;
+        }
+        show(Library { tips: parts.into_values().flatten().collect(), ..lib });
+        Ok(())
     }
 
     // ---------- your own ----------
@@ -311,6 +405,49 @@ mod tests {
         let l = read_tips(&j, "sova", "ascent");
         assert_eq!((l.len(), l[0].id.as_str(), l[0].title.as_str(), l[0].side.as_deref(), l[0].thumbnail.as_ref(), l[0].y), (1, "7", "Dart", Some("attack"), None, Some(18.0)));
         assert_eq!((l[0].video.is_some(), key("KAY/O")), (true, "kayo".into()));
+    }
+
+    /// Answers like Blitz: a list for three agents on two maps, and a server error for one.
+    struct Blitz(std::sync::atomic::AtomicUsize);
+    impl Http for Blitz {
+        fn send(&self, r: Request) -> futures::future::BoxFuture<'_, Result<crate::http::Response, crate::http::NoAnswer>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let name = r.url.rsplit('/').next().unwrap_or_default().to_owned();
+            let (status, j) = match name.as_str() {
+                "maps" => (200, json!([{ "key": "ascent", "layoutImage": "https://blitz-cdn.blitz.gg/a.svg" }, { "key": "bind", "layoutImage": "https://blitz-cdn.blitz.gg/b.svg" }])),
+                "sova-bind" => (503, Value::Null),
+                "hush-ascent" => (404, Value::Null),
+                n => {
+                    let (a, m) = n.split_once('-').unwrap();
+                    (200, json!([{ "id": n, "title": n, "agentKey": a, "mapKey": m }]))
+                }
+            };
+            Box::pin(async move { Ok(crate::http::Response { status, body: j.to_string().into_bytes(), ..Default::default() }) })
+        }
+    }
+
+    #[tokio::test]
+    async fn all_agents_on_all_maps_in_order_and_asked_once_a_week() {
+        let d = TempDir::new("lineups-many");
+        let web = Arc::new(Blitz(Default::default()));
+        let s = LineupService::new(web.clone(), SystemTimes::new(), DiskCache::load(d.path().into(), SystemTimes::new(), || 512), d.path());
+        let words = |l: &[&str]| l.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        let last = std::sync::Mutex::new(Library::default());
+        let (agents, maps) = (words(&["KAY/O", "Sova", "Hush"]), words(&["Ascent", "Bind", "Summit"]));
+        s.many(&agents, &maps, false, |l| *last.lock().unwrap() = l).await.unwrap();
+        let l = last.lock().unwrap().clone();
+        assert_eq!(l.tips.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["kayo-ascent", "kayo-bind", "sova-ascent", "hush-bind"]);
+        assert!(l.stale && l.layouts.len() == 2 && l.tips[1].agent == "kayo" && l.tips[1].map == "bind");
+        let asked = web.0.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(asked, 7, "the maps and six lists; none for a map Blitz doesn't know");
+        s.many(&agents[..1], &maps[..1], false, |l| *last.lock().unwrap() = l).await.unwrap();
+        assert_eq!((last.lock().unwrap().tips.len(), web.0.load(std::sync::atomic::Ordering::SeqCst)), (1, asked));
+    }
+
+    #[test]
+    fn the_same_agent_and_map_elsewhere() {
+        assert_eq!(elsewhere(Some("KAY/O"), Some("Summit")).map(|x| x.1), ["https://lineupsvalorant.com/?map=Summit&agent=KAYO", "https://strats.gg/valorant/lineups?map=summit&agent=kayo"]);
+        assert_eq!(elsewhere(None, None).map(|x| x.1), ["https://lineupsvalorant.com/", "https://strats.gg/valorant/lineups"]);
     }
 
     #[test]
