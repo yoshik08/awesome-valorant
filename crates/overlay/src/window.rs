@@ -40,6 +40,7 @@ pub struct Overlay {
     commands: Sender<Command>,
     thread: u32,
     state: Arc<Mutex<State>>,
+    done: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Overlay {
@@ -48,7 +49,7 @@ impl Overlay {
         let (ready, started) = channel();
         let state = Arc::new(Mutex::new(State::default()));
         let shared = state.clone();
-        std::thread::Builder::new()
+        let done = std::thread::Builder::new()
             .name("overlay".into())
             .spawn(move || {
                 let w = Window::create(shared);
@@ -63,7 +64,7 @@ impl Overlay {
             })
             .map_err(windows::core::Error::from)?;
         let thread = started.recv().map_err(|_| windows::core::Error::from_thread())??;
-        Ok(Self { commands, thread, state })
+        Ok(Self { commands, thread, state, done: Some(done) })
     }
 
     fn send(&self, c: Command) {
@@ -83,6 +84,20 @@ impl Overlay {
 
     pub fn hide(&self) {
         self.send(Command::Hide);
+    }
+
+    /// Off the screen at once, even if its own thread should hang; then the window's end. Waits for that, up to a second,
+    /// and says whether it came.
+    pub fn kill(mut self) -> bool {
+        let hwnd = HWND(self.state().hwnd as *mut _);
+        _ = unsafe { ShowWindowAsync(hwnd, SW_HIDE) };
+        self.send(Command::Quit);
+        let Some(done) = self.done.take() else { return true };
+        let until = Instant::now() + Duration::from_secs(1);
+        while !done.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        done.is_finished()
     }
 
     pub fn state(&self) -> State {

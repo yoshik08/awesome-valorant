@@ -383,6 +383,11 @@ impl Names {
         Some(self.agents.get(&id.to_lowercase()).cloned().unwrap_or(("Unknown".into(), None)))
     }
 
+    /// The picture of the agent with this name.
+    pub fn agent_called(&self, name: &str) -> Option<String> {
+        self.agents.values().find(|a| a.0 == name).and_then(|a| a.1.clone())
+    }
+
     pub fn map(&self, url: &str) -> Option<MapInfo> {
         // A map newer than the list: the last part of its address.
         let last = || url.rsplit('/').find(|p| !p.is_empty()).map(|n| MapInfo { name: n.into(), ..Default::default() });

@@ -69,6 +69,12 @@ pub fn chip_in(this: &str, who: &str, id: impl Into<ElementId>, cx: &mut App) ->
     if only { None } else { chip(who, id, cx) }
 }
 
+/// "Met 4×", for the panel over the game.
+pub fn short(who: &str, cx: &mut App) -> Option<String> {
+    let n = known(cx).get(who).map_or(0, |e| e.with + e.against);
+    (n > 0).then(|| format!("Met {n}×"))
+}
+
 /// Nothing for strangers.
 pub fn chip(who: &str, id: impl Into<ElementId>, cx: &mut App) -> Option<Stateful<Div>> {
     let (short, long) = words(known(cx).get(who)?)?;

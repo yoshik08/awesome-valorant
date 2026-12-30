@@ -2,7 +2,8 @@
 //! game right now, where it goes and what each row says. Drawing it is `sv-overlay`'s job.
 
 pub use crate::live::Phase;
-use crate::live::{Live, Rank, Ranks, Row, StartSide};
+use crate::live::{Live, Rank, Ranks, Row, StartSide, form};
+use crate::matches::Outcome;
 use serde_json::Value;
 
 /// Valorant lays its menus out on this canvas; the positions below were measured there.
@@ -41,12 +42,18 @@ impl Panel {
         }
     }
     pub fn row_height(self) -> f32 {
-        if self == Self::Scoreboard { 34.0 } else { 36.0 }
+        match self {
+            // Valorant's own rows beside it.
+            Self::Scoreboard => 34.0,
+            Self::AgentSelect => 36.0,
+            Self::Loading => 40.0,
+        }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
+    pub who: String,
     pub name: String,
     pub me: bool,
     pub agent: Option<String>,
@@ -59,6 +66,11 @@ pub struct Line {
     /// Riot answered: no rank this act.
     pub unrated: bool,
     pub party: Option<char>,
+    pub level: Option<i64>,
+    /// Kills per death over the last matches known.
+    pub kd: Option<f64>,
+    /// How the last five went, newest first.
+    pub form: Vec<Outcome>,
 }
 
 /// A name to show, never one to copy.
@@ -77,6 +89,10 @@ pub fn line(r: &Row) -> Line {
         _ => (None, None, false),
     };
     Line {
+        who: r.puuid.clone(),
+        level: r.level.filter(|l| *l > 0),
+        kd: (r.past.len() >= 3).then(|| form(&r.past).2),
+        form: r.past.iter().take(5).map(|p| p.line.result).collect(),
         name: display_name(r),
         me: r.is_me,
         agent: r.agent.as_ref().and_then(|a| a.1.clone()),
@@ -87,6 +103,34 @@ pub fn line(r: &Row) -> Line {
         unrated,
         party: r.party.map(|p| char::from(b'A' + (p.0 % 26) as u8)),
     }
+}
+
+/// The strongest first, and who queued together stays together.
+fn ordered(mut l: Vec<Line>) -> Vec<Line> {
+    let tier = |l: &Line| l.rank.as_ref().map_or(0, |r| r.tier);
+    let mut best = std::collections::HashMap::new();
+    for x in l.iter().filter(|x| x.party.is_some()) {
+        let b: &mut i64 = best.entry(x.party).or_default();
+        *b = (*b).max(tier(x));
+    }
+    l.sort_by_key(|x| (std::cmp::Reverse(best.get(&x.party).copied().unwrap_or(tier(x))), x.party.map_or(255, |p| p as u8), std::cmp::Reverse(tier(x))));
+    l
+}
+
+/// The middle of a team's ranks, once most of them are known.
+pub fn average(lines: &[Line]) -> Option<String> {
+    let tiers: Vec<i64> = lines.iter().filter_map(|l| l.rank.as_ref()).map(|r| r.tier).filter(|t| (3..=27).contains(t)).collect();
+    if tiers.len() * 2 <= lines.len() {
+        return None;
+    }
+    const NAMES: [&str; 8] = ["Iron", "Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ascendant", "Immortal"];
+    let mean = (tiers.iter().sum::<i64>() as f64 / tiers.len() as f64).round() as i64;
+    Some(NAMES.get((mean / 3 - 1) as usize).map_or("Radiant".into(), |n| format!("{n} {}", mean % 3 + 1)))
+}
+
+/// What stands small under a name.
+pub fn facts(l: &Line, met: Option<&str>) -> String {
+    [l.level.map(|n| format!("Lv {n}")), l.kd.map(|k| format!("{k:.2} K/D")), met.map(str::to_owned)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 /// Riot's tier names come in capitals.
@@ -235,7 +279,7 @@ impl Director {
                     return out;
                 }
                 out.watch_tab = want.tab;
-                let team = |title, top, rows: &[Row]| Group { title, top, lines: rows.iter().map(line).collect() };
+                let team = |title, top, rows: &[Row]| Group { title, top, lines: ordered(rows.iter().map(line).collect()) };
                 if tab && want.tab {
                     out.ranks = Some(RanksPanel { panel: Panel::Scoreboard, groups: vec![team("Your team", Some(340.0), &g.mine), team("Enemy team", Some(570.0), &g.theirs)] });
                 } else if want.ranks && !m.finished && show_loading(now - m.at, g.loading, g.rounds) {
@@ -295,6 +339,24 @@ mod tests {
         r.agent = Some(("Jett".into(), None));
         assert_eq!(display_name(&r), "Jett");
         assert_eq!((tier_name("ASCENDANT 1"), short_tier("ASCENDANT 1"), short_tier("GOLD 2")), ("Ascendant 1".into(), "Asc 1".into(), "Gold 2".into()));
+    }
+
+    #[test]
+    fn the_strongest_come_first_and_parties_stay_together() {
+        let of = |n: &str, t: i64, party| Line { name: n.into(), rank: Some(rank(t, "X")), party, ..Default::default() };
+        let l = ordered(vec![of("a", 12, None), of("b", 14, Some('A')), of("c", 20, None), of("d", 21, Some('A')), of("e", 21, None)]);
+        assert_eq!(l.iter().map(|l| l.name.as_str()).collect::<String>(), "dbeca");
+    }
+
+    #[test]
+    fn a_team_has_an_average_and_a_player_a_few_facts() {
+        let of = |t: &[i64]| t.iter().map(|t| Line { rank: (*t > 0).then(|| rank(*t, "X")), ..Default::default() }).collect::<Vec<_>>();
+        assert_eq!(
+            [average(&of(&[18, 19, 21, 0, 0])), average(&of(&[27, 27])), average(&of(&[3])), average(&of(&[18, 18, 0, 0]))],
+            [Some("Diamond 2".into()), Some("Radiant".into()), Some("Iron 1".into()), None]
+        );
+        let l = Line { level: Some(132), kd: Some(1.236), ..Default::default() };
+        assert_eq!((facts(&l, Some("Met 2×")), facts(&Line::default(), None)), ("Lv 132 · 1.24 K/D · Met 2×".into(), String::new()));
     }
 
     #[test]

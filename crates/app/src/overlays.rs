@@ -14,7 +14,8 @@ use sv_media::Bitmap;
 use sv_media::{Fit, art};
 use sv_overlay::{Overlay, Place, Position, Side, Size};
 use sv_shared::live::StartSide;
-use sv_shared::overlay::{Director, DisplayMode, Line, MapPanel, Phase, RanksPanel, Showing, Wanted, short_tier, tier_name};
+use sv_shared::matches::Outcome;
+use sv_shared::overlay::{Director, DisplayMode, Group, Line, MapPanel, Phase, RanksPanel, Showing, Wanted, average, short_tier, tier_name};
 
 const TAB_EVERY: Duration = Duration::from_millis(25);
 
@@ -48,6 +49,10 @@ pub struct Overlays {
     rest: Option<Task<()>>,
     pub mode: Option<DisplayMode>,
     warned: bool,
+    /// Closed by force in Settings: nothing shows until it is started again, or the app is.
+    pub stopped: bool,
+    /// The made-up match from Settings, and until when.
+    sampling: Option<(RanksPanel, std::time::Instant)>,
     /// Whether the last look had an account and Valorant.
     playing: bool,
     _subs: [Subscription; 1],
@@ -79,12 +84,18 @@ pub fn start(model: Entity<Model>, cx: &mut App) {
             rest: None,
             mode: None,
             warned: false,
+            stopped: false,
+            sampling: None,
             playing: false,
             _subs: subs,
             _keys,
         }
     });
     cx.set_global(TheOverlays(me));
+}
+
+pub fn the(cx: &App) -> Entity<Overlays> {
+    cx.global::<TheOverlays>().0.clone()
 }
 
 /// Settings changed.
@@ -100,7 +111,57 @@ impl Overlays {
         }
     }
 
+    /// Every panel off the screen now, its window ended, and Tab no longer read. False: one of them didn't answer.
+    pub fn stop(&mut self, cx: &mut Context<Self>) -> bool {
+        self.stopped = true;
+        (self.watch, self.again, self.rest, self.tab) = (None, None, None, false);
+        self.icons = HashMap::new();
+        // Both, even if the first doesn’t answer.
+        let ended: Vec<bool> = [self.map.take(), self.ranks.take()].into_iter().flatten().map(Overlay::kill).collect();
+        let ended = !ended.contains(&false);
+        log::info!("overlays closed by force{}", if ended { "" } else { "; one didn’t answer" });
+        cx.notify();
+        ended
+    }
+
+    pub fn start_again(&mut self, cx: &mut Context<Self>) {
+        self.stopped = false;
+        self.look(cx);
+        cx.notify();
+    }
+
+    /// The enemy team of a made-up match, for as long as nothing real wants the place.
+    pub fn sample(&mut self, cx: &mut Context<Self>) {
+        let b = self.model.read(cx).backend.clone();
+        let names = b.players.content();
+        const TEAM: [(&str, &str, i64, i64, i64, i64, f64, Option<char>, &str); 5] = [
+            ("nightowl", "Jett", 24, 61, 25, 212, 1.31, Some('A'), "WWLWW"),
+            ("mango", "Sova", 23, 18, 24, 147, 1.08, Some('A'), "WWLWL"),
+            ("Ludo", "Omen", 22, 77, 22, 96, 0.94, None, "LWLLW"),
+            ("quiet storm", "Killjoy", 21, 40, 23, 305, 1.12, None, "WLWWL"),
+            ("pixel", "Reyna", 20, 5, 21, 58, 0.87, None, "LLWLL"),
+        ];
+        let line = |(name, who, tier, rr, peak, level, kd, party, form): (&str, &str, i64, i64, i64, i64, f64, Option<char>, &str)| Line {
+            name: name.into(),
+            agent: names.agent_called(who),
+            rank: names.rank(tier),
+            rr: Some(rr),
+            peak: names.rank(peak),
+            party,
+            level: Some(level),
+            kd: Some(kd),
+            form: form.chars().map(|c| if c == 'W' { Outcome::Won } else { Outcome::Lost }).collect(),
+            ..Default::default()
+        };
+        let group = Group { title: "Enemy team", top: None, lines: TEAM.map(line).into() };
+        self.sampling = Some((RanksPanel { panel: sv_shared::overlay::Panel::Loading, groups: vec![group] }, std::time::Instant::now() + Duration::from_secs(8)));
+        self.look(cx);
+    }
+
     fn look(&mut self, cx: &mut Context<Self>) {
+        if self.stopped {
+            return;
+        }
         let model = self.model.clone();
         let m = model.read(cx);
         let s = &m.backend.settings;
@@ -121,13 +182,23 @@ impl Overlays {
         } else if self.watch.is_none() && !mock && !crate::is_off_screen() {
             self.watch = Some(TabWatch::start(self.keys.clone()));
         }
+        if let Some((panel, until)) = &self.sampling {
+            match until.checked_duration_since(std::time::Instant::now()) {
+                Some(left) if show.ranks.is_none() => {
+                    show.ranks = Some(panel.clone());
+                    show.again = Some(show.again.unwrap_or(i64::MAX).min(left.as_millis() as i64 + 1));
+                }
+                _ => self.sampling = None,
+            }
+        }
         self.again = show.again.map(|ms| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(Duration::from_millis(ms.max(1) as u64)).await;
                 _ = this.update(cx, |o: &mut Self, cx| o.look(cx));
             })
         });
-        self.put(show, place, matches!(live.phase(), Phase::AgentSelect | Phase::InGame), cx);
+        let busy = self.sampling.is_some() || matches!(live.phase(), Phase::AgentSelect | Phase::InGame);
+        self.put(show, place, busy, cx);
     }
 
     fn put(&mut self, show: Showing, place: Place, in_match: bool, cx: &mut Context<Self>) {
@@ -180,7 +251,7 @@ impl Overlays {
         use sv_overlay::Rank;
         let mut one = |l: Line| {
             let rank = match &l.rank {
-                Some(r) => Rank::Is(tier_name(&r.name), self.icon(r.icon.as_ref(), 24.0 * fit, 24.0 * fit, cx)),
+                Some(r) => Rank::Is(tier_name(&r.name), self.icon(r.icon.as_ref(), 26.0 * fit, 26.0 * fit, cx)),
                 None => Rank::Words(
                     if l.loading {
                         "Loading"
@@ -193,13 +264,40 @@ impl Overlays {
                 ),
             };
             let peak = match &l.peak {
-                Some(p) => Rank::Is(short_tier(&p.name), self.icon(p.icon.as_ref(), 18.0 * fit, 18.0 * fit, cx)),
+                Some(p) => Rank::Is(short_tier(&p.name), self.icon(p.icon.as_ref(), 17.0 * fit, 17.0 * fit, cx)),
                 None if l.loading => Rank::Blank,
                 None => Rank::Words("None".into()),
             };
-            sv_overlay::Line { agent: self.icon(l.agent.as_ref(), 22.0 * fit, 22.0 * fit, cx), name: l.name, me: l.me, party: l.party, rr: l.rr.map(|r| format!("{r} RR")), rank, peak }
+            let facts = sv_shared::overlay::facts(&l, crate::met::short(&l.who, cx).filter(|_| !l.me).as_deref());
+            let form = l.form.iter().map(|o| match o {
+                Outcome::Won => Some(true),
+                Outcome::Lost => Some(false),
+                _ => None,
+            });
+            sv_overlay::Line {
+                agent: self.icon(l.agent.as_ref(), 28.0 * fit, 28.0 * fit, cx),
+                form: form.collect(),
+                facts,
+                tier: l.rank.as_ref().map_or(0, |r| r.tier),
+                name: l.name,
+                me: l.me,
+                party: l.party,
+                rr: l.rr.map(|r| format!("{r} RR")),
+                rank,
+                peak,
+            }
         };
-        let groups = r.groups.into_iter().map(|g| sv_overlay::Group { title: g.title.into(), top: g.top, lines: g.lines.into_iter().map(&mut one).collect() }).collect();
+        let groups = r
+            .groups
+            .into_iter()
+            .map(|g| sv_overlay::Group {
+                note: average(&g.lines).map(|a| format!("Average {a}")).unwrap_or_default(),
+                enemy: g.title.starts_with("Enemy"),
+                title: g.title.into(),
+                top: g.top,
+                lines: g.lines.into_iter().map(&mut one).collect(),
+            })
+            .collect();
         sv_overlay::Ranks { place: r.panel.place(), row_height: r.panel.row_height(), groups }
     }
 

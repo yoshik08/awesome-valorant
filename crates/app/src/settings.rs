@@ -728,6 +728,23 @@ impl Settings {
             "While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. Awesome Valorant only checks whether Tab is held while Valorant is in front, and only during a match; the game still gets the key.",
             cx,
         );
+        let stopped = cx.global::<crate::overlays::TheOverlays>().0.read(cx).stopped;
+        let (model, sampled) = (self.model.clone(), me.clone());
+        let end = if stopped {
+            let hint = "Closed. Nothing shows over the game and Tab isn’t read, until you start them again or the app starts anew.";
+            split(words("Overlays are off", hint), btn("overlays-start", "Start again").tone(Tone::Primary).on_click(|_, cx| crate::overlays::the(cx).update(cx, |o, cx| o.start_again(cx))))
+        } else {
+            let close = btn("overlays-stop", "Force close").tone(Tone::Danger).on_click(move |_, cx| {
+                sampled.update(cx, |s, _| s.overlay = None);
+                let ended = crate::overlays::the(cx).update(cx, |o, cx| o.stop(cx));
+                if !ended {
+                    let words = "The overlays are hidden, but one didn’t answer. Quit the app from its tray icon and start it again.";
+                    model.update(cx, |m, cx| m.toast(Level::Warn, words.into(), cx));
+                }
+            });
+            split(words("Close every overlay now", "Stuck, or in the way? Takes all panels off the screen at once and stops reading Tab. Your switches stay as they are."), close)
+        };
+        let end = end.into_any_element();
         let monitors = sv_overlay::monitors();
         let display = (monitors.len() > 1).then(|| {
             let known = s.text("overlayDisplay").filter(|d| monitors.iter().any(|m| m.device == *d));
@@ -737,6 +754,11 @@ impl Settings {
             split(words("Display", ""), pick).into_any_element()
         });
         let sample = me.clone();
+        let show_ranks = split(
+            words("Sample", "Shows a made-up enemy team for eight seconds, where the loading screen has it."),
+            btn("sample-ranks", "Show").disabled(stopped).on_click(|_, cx| crate::overlays::the(cx).update(cx, |o, cx| o.sample(cx))),
+        )
+        .into_any_element();
         let foot = |t: &'static str| div().mt(px(10.0)).px(px(4.0)).t_xs().text_color(FAINT).child(t);
         let first = [
             warning,
@@ -746,8 +768,11 @@ impl Settings {
             Some(split(words("Size", ""), size).into_any_element()),
             display,
             Some(
-                split(words("Sample", "Shows a made-up match for five seconds. Clicks go through it."), btn("sample", "Show").on_click(move |_, cx| sample.update(cx, |s, cx| s.sample_overlay(cx))))
-                    .into_any_element(),
+                split(
+                    words("Sample", "Shows a made-up match for five seconds. Clicks go through it."),
+                    btn("sample", "Show").disabled(stopped).on_click(move |_, cx| sample.update(cx, |s, cx| s.sample_overlay(cx))),
+                )
+                .into_any_element(),
             ),
         ];
         let map = div()
@@ -756,9 +781,10 @@ impl Settings {
             .child(foot("A small always-on-top window, nothing more: no injection, no memory reading, no screen capture. It never takes focus and clicks pass through it. It shows only the map and your starting side, only during agent select."));
         let ranks = div()
             .child(heading("Ranks overlay"))
-            .child(rows([ranks, tab]))
+            .child(rows([ranks, tab, show_ranks]))
             .child(foot("Ranks and peaks over the game, in the same kind of window as the map overlay. It uses the ranks already loaded for Live, and shows names because Valorant’s own rows can’t be matched to players."));
-        div().flex().items_start().gap(px(32.0)).child(div().flex_1().min_w_0().child(map)).child(div().flex_1().min_w_0().child(ranks))
+        let end = div().child(heading("Force close")).child(rows([end]));
+        div().flex().items_start().gap(px(32.0)).child(div().flex_1().min_w_0().child(map)).child(div().flex().flex_col().gap(px(32.0)).flex_1().min_w_0().child(ranks).child(end))
     }
 
     fn web_store(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {

@@ -94,7 +94,18 @@ fn ranks_go_beside_valorants_own_rows() {
     let fit = ((b.2 - b.0) as f32 / 1920.0).min((b.3 - b.1) as f32 / 1080.0);
     let icon = Arc::new(Bitmap { width: 24, height: 24, bgra: [200, 80, 200, 255].repeat(24 * 24) });
     let is = |n: &str| Rank::Is(n.into(), Some(icon.clone()));
-    let line = |name: &str, party, rank, rr: Option<&str>, peak| Line { name: name.into(), me: name == "Mint", party, agent: Some(icon.clone()), rank, rr: rr.map(Into::into), peak };
+    let line = |name: &str, party, rank, rr: Option<&str>, peak| Line {
+        name: name.into(),
+        me: name == "Mint",
+        party,
+        agent: Some(icon.clone()),
+        tier: if let Rank::Is(n, _) = &rank { if n.starts_with("Asc") { 21 } else { 18 } } else { 0 },
+        rank,
+        rr: rr.map(Into::into),
+        peak,
+        facts: if party.is_some() { "Lv 132 · 1.24 K/D · Met 2×".into() } else { String::new() },
+        form: vec![Some(true), Some(false), None, Some(true)],
+    };
     let lines = vec![
         line("Mint", Some('A'), is("Ascendant 1"), Some("40 RR"), is("Imm 1")),
         line("A very long name that never fits", Some('A'), is("Diamond 3"), Some("99 RR"), Rank::Words("None".into())),
@@ -102,16 +113,28 @@ fn ranks_go_beside_valorants_own_rows() {
         line("Fourth", Some('B'), Rank::Words("Loading".into()), None, Rank::Blank),
         line("Fifth", Some('B'), is("Gold 1"), None, is("Gold 3")),
     ];
-    let group = |title: &str, top| Group { title: title.into(), top, lines: lines.clone() };
+    let group = |title: &str, top| Group { title: title.into(), top, lines: lines.clone(), note: "Average Diamond 2".into(), enemy: title.starts_with("Enemy") };
     let o = Overlay::new().unwrap();
     o.show_ranks(Ranks { place: (150.0, 310.0, 410.0), row_height: 34.0, groups: vec![group("Your team", Some(340.0)), group("Enemy team", Some(570.0))] }, place(Size::Medium));
     let s = wait(&o, |s| s.visible);
     save(&s, "overlay-ranks.png");
     let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.5;
     assert!(near(s.bounds.0 - AT.0, 150.0 * fit) && near(s.bounds.1 - AT.1, 314.0 * fit), "{:?}", s.bounds);
-    assert!(near(s.bounds.2, 410.0 * fit) && near(s.bounds.3, (740.0 - 314.0) * fit), "{:?}", s.bounds);
+    assert!(near(s.bounds.2, 410.0 * fit) && near(s.bounds.3, (743.0 - 314.0) * fit), "{:?}", s.bounds);
     // Between the two teams there is nothing: the strip with the round's sides stays readable.
     let p = s.picture.unwrap();
     let alpha = |y: f32| p.bgra[((((y - 314.0) * fit) as u32 * p.width + p.width / 2) * 4 + 3) as usize];
     assert!(alpha(400.0) > 200 && alpha(530.0) == 0 && alpha(600.0) > 200);
+}
+
+#[test]
+fn a_forced_end_leaves_no_window_behind() {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+    let o = Overlay::new().unwrap();
+    o.show(split(Some(Side::Attack), false), place(Size::Medium));
+    let hwnd = HWND(wait(&o, |s| s.visible).hwnd as *mut _);
+    assert!(unsafe { IsWindow(Some(hwnd)) }.as_bool());
+    assert!(o.kill());
+    assert!(!unsafe { IsWindow(Some(hwnd)) }.as_bool());
 }

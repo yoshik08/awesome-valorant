@@ -68,6 +68,10 @@ pub struct Ranks {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Group {
     pub title: String,
+    /// On the right of the title: the team's average rank.
+    pub note: String,
+    /// The other team, in red.
+    pub enemy: bool,
     /// Where its first row starts on the canvas; without one the groups follow each other.
     pub top: Option<f32>,
     pub lines: Vec<Line>,
@@ -76,6 +80,12 @@ pub struct Group {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
     pub name: String,
+    /// Small, under the name.
+    pub facts: String,
+    /// How the last matches went, newest first: won, lost, or neither.
+    pub form: Vec<Option<bool>>,
+    /// Riot's number for the rank: its colour.
+    pub tier: i64,
     pub me: bool,
     pub party: Option<char>,
     pub agent: Option<Arc<Bitmap>>,
