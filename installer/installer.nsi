@@ -10,12 +10,23 @@ RequestExecutionLevel user
 !include WinVer.nsh
 !include x64.nsh
 
-!define NAME "Awesome Valorant"
-!define FILE "awesome-valorant.exe"
-!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AwesomeValorant"
+!ifdef SEXYVAL
+  ; SexyVal 4 takes the place of the Electron app: the same folder and shortcuts, but data of its own beside the old.
+  !define NAME "SexyVal"
+  !define FILE "SexyVal.exe"
+  !define DATA "SexyVal 4"
+  !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SexyVal4"
+  ; What electron-builder calls appId com.sexyval.app.
+  !define OLD "77099947-dcbe-5780-abd4-b1163651ee3a"
+!else
+  !define NAME "Awesome Valorant"
+  !define FILE "awesome-valorant.exe"
+  !define DATA "Awesome Valorant"
+  !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AwesomeValorant"
+!endif
 Name "${NAME}"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\Awesome Valorant"
+InstallDir "$LOCALAPPDATA\Programs\${NAME}"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
 BrandingText "${NAME} ${VERSION}"
 VIProductVersion "${VERSION}.0"
@@ -84,7 +95,53 @@ FunctionEnd
 !insertmacro WaitForApp ""
 !insertmacro WaitForApp "un."
 
+!ifdef SEXYVAL
+; SexyVal 1 to 3. Its own uninstaller runs without "--updated", so it puts back what Stretch and Boost changed on this PC
+; first. Silent, it keeps the user's data.
+Function RemoveOld
+  ReadRegStr $R5 HKCU "Software\${OLD}" "InstallLocation"
+  StrCmp $R5 "" gone
+  IfFileExists "$R5\Uninstall SexyVal.exe" 0 gone
+  StrCpy $R0 0
+  ; It was told to end a moment ago, and Electron takes its time.
+  busy:
+    ClearErrors
+    FileOpen $R1 "$R5\SexyVal.exe" a
+    IfErrors 0 free
+    IfFileExists "$R5\SexyVal.exe" 0 clear
+    Sleep 500
+    IntOp $R0 $R0 + 1
+    IntCmp $R0 60 0 busy
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "SexyVal is still running. Quit it from its icon beside the clock, then try again." /SD IDCANCEL IDRETRY busy_again
+    Abort
+  busy_again:
+    StrCpy $R0 0
+    Goto busy
+  free:
+    FileClose $R1
+  clear:
+  CopyFiles /SILENT "$R5\Uninstall SexyVal.exe" "$PLUGINSDIR\old.exe"
+  ; With _? it stays the process we wait for, instead of starting a copy of itself.
+  ExecWait '"$PLUGINSDIR\old.exe" /currentuser /S _?=$R5'
+  Delete "$R5\Uninstall SexyVal.exe"
+  RMDir "$R5"
+  IfFileExists "$R5\resources\app.asar" 0 gone
+    MessageBox MB_OK|MB_ICONSTOP "The old SexyVal couldn't be removed, so nothing was changed. Uninstall it in Windows' settings, then start this again. Your data stays." /SD IDOK
+    Abort
+  gone:
+FunctionEnd
+!endif
+
 Section
+  InitPluginsDir
+!ifdef SEXYVAL
+  ; The new one is whole on the disk before the old one goes.
+  SetOutPath "$PLUGINSDIR"
+  File "/oname=new.exe" "${EXE}"
+  IfErrors 0 +2
+    Abort "There wasn't enough room. Nothing was changed."
+  Call RemoveOld
+!endif
   Call WaitForApp
   SetOutPath "$INSTDIR"
   ; Beside the old one first: a full disk must not leave half a program.
@@ -97,6 +154,13 @@ Section
   File "/oname=THIRD_PARTY.md" "..\THIRD_PARTY.md"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${FILE}"
+!ifdef SEXYVAL
+  ; An update from the old app took its desktop shortcut away; a later one leaves the desktop alone.
+  ReadRegStr $R6 HKCU "${KEY}" "DisplayVersion"
+  ${If} $R6 == ""
+    StrCpy $Updated 0
+  ${EndIf}
+!endif
   ${If} $Updated != 1
     CreateShortCut "$DESKTOP\${NAME}.lnk" "$INSTDIR\${FILE}"
   ${EndIf}
@@ -132,8 +196,8 @@ Section "Uninstall"
   Delete "$DESKTOP\${NAME}.lnk"
   DeleteRegKey HKCU "${KEY}"
   ; The default, and every silent uninstall, keeps the data.
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your Awesome Valorant data?$\r$\n$\r$\nThis removes your settings, saved accounts, store history, purchases and the vault (backups).$\r$\n$\r$\nChoose No to keep them; installing again brings everything back." /SD IDNO IDNO keep
-    RMDir /r "$APPDATA\Awesome Valorant"
-    RMDir /r "$LOCALAPPDATA\Awesome Valorant"
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your ${NAME} data?$\r$\n$\r$\nThis removes your settings, saved accounts, store history, purchases and the vault (backups).$\r$\n$\r$\nChoose No to keep them; installing again brings everything back." /SD IDNO IDNO keep
+    RMDir /r "$APPDATA\${DATA}"
+    RMDir /r "$LOCALAPPDATA\${DATA}"
   keep:
 SectionEnd

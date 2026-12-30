@@ -40,6 +40,9 @@ const FOLDERS: [&str; 6] = ["mastery", "mmr-updates", "warehouse", "lineups", "v
 /// have the same names in both apps.
 const LATER: [&str; 3] = ["matches", "match-archive", "assets"];
 const NOTE: &str = "moved-in.json";
+/// SexyVal 4 takes SexyVal 3's place (`tools/edition.mjs` sets this): its installer removes the old one, so what the old
+/// one did by the user's wish goes on. Awesome Valorant is a program beside it.
+pub const REPLACES: bool = false;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -70,6 +73,10 @@ pub fn bring_over(from: &Path, to: &Path, vault: &Path) -> bool {
     };
     if note.ready {
         return false;
+    }
+    // Where the update found it: in the tray, or on which page.
+    if REPLACES {
+        _ = copy_own(&note.from, to, "resume.json");
     }
     if let Err(e) = files::write_json(&to.join(NOTE), &note) {
         log::warn!("SexyVal’s data can’t be brought over: {e}");
@@ -130,7 +137,7 @@ fn copy_own(from: &Path, to: &Path, name: &str) -> Result<bool, String> {
 
 /// What changes Windows or sends something out starts switched off, whatever SexyVal had: nobody pressed it here yet,
 /// and SexyVal may still be doing the same.
-const PRESSED_FIRST: [&str; 4] = ["stretchEnabled", "boostEnabled", "launchAtStartup", "valWebSync"];
+const PRESSED_FIRST: &[&str] = if REPLACES { &["stretchEnabled", "boostEnabled"] } else { &["stretchEnabled", "boostEnabled", "launchAtStartup", "valWebSync"] };
 
 fn start_quiet(settings: &[u8]) -> Option<Vec<u8>> {
     let mut all: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(settings).ok()?;
@@ -211,7 +218,7 @@ mod tests {
         }
         // Switched off until it is pressed here; the rest of the settings as they were.
         let s: serde_json::Value = serde_json::from_slice(&fs::read(to.join("settings.json")).unwrap()).unwrap();
-        assert_eq!((&s["closeToTray"], PRESSED_FIRST.map(|k| s[k] == false)), (&serde_json::json!(false), [true; 4]));
+        assert_eq!((&s["closeToTray"], PRESSED_FIRST.iter().all(|k| s[k] == false)), (&serde_json::json!(false), true));
         assert!(!to.join("matches").exists());
         bring_matches(&to);
         assert!(to.join("matches/1.v2.json").exists() && to.join("matches/2.v2.json").exists());

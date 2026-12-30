@@ -42,7 +42,7 @@ fn fact(k: &'static str, v: Option<String>) -> AnyElement {
 }
 
 /// Where new versions are put, for a copy that doesn't update itself.
-const RELEASES: &str = "https://github.com/yoshik08/awesome-valorant/releases";
+pub const RELEASES: &str = "https://github.com/yoshik08/awesome-valorant/releases";
 
 impl Settings {
     pub(crate) fn set(&mut self, key: &str, v: Value, cx: &mut Context<Self>) {

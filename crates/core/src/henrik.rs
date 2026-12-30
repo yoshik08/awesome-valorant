@@ -21,6 +21,7 @@ use sv_shared::types::{Catalog, CatalogSkin};
 pub const HENRIK: &str = "https://api.henrikdev.xyz";
 const DAY: i64 = 24 * 60 * 60_000;
 /// The list of names is large: not more often than this, however long a skin stays unknown.
+const REFUSED_FOR: i64 = 30 * 60_000;
 const NAMES_EVERY: i64 = 15 * 60_000;
 
 /// The two addresses the list of offers has had. The one that answered last is asked first.
@@ -82,6 +83,7 @@ struct Inner {
     /// What the last look was made with; none before the first.
     key: Option<String>,
     names: Arc<ContentNames>,
+    refused_at: i64,
     names_asked: i64,
 }
 
@@ -177,6 +179,10 @@ impl Henrik {
         if let Some(o) = saved.as_ref().filter(|o| !force && !another && o.version == catalog.version && crate::time::age(now, o.fetched_at) < DAY) {
             return self.put(State::Ok, covered(&o.offers));
         }
+        // It said no a moment ago: a new catalog or another start of the page is no reason to ask again.
+        if !force && !another && crate::time::age(now, self.inner().refused_at) < REFUSED_FOR {
+            return;
+        }
         self.put(State::Asking, before);
         let mut last = State::Failed;
         for api in if saved.is_some_and(|o| o.api == Api::V2) { [Api::V2, Api::V1] } else { [Api::V1, Api::V2] } {
@@ -214,6 +220,7 @@ impl Henrik {
                 break;
             }
         }
+        self.inner().refused_at = self.time.wall_ms();
         self.put(last, None);
     }
 

@@ -2,18 +2,26 @@
 
 Each version’s part is shown once inside the app after an update. Short and plain: what changed for you.
 
-## 4.0.0
+## 1.0.0
 
-SexyVal for Windows, rebuilt as a native app with a new name.
+The first release: a companion for Valorant on Windows, written in Rust.
 
-### Lighter and faster
-- **Less than a third of the memory** SexyVal used with the store open, and next to nothing in the tray.
-- The store, your collection and every other screen open at once from the last time, and update when Riot answers.
+### Light and quick
+- **About 95 MB of memory** with the store open, 40 MB in the tray, and a 13 MB download.
+- Opens in half a second and runs at your monitor's full refresh rate, also at 180 Hz.
+- Every screen shows its last state at once, and updates when Riot answers.
 
-### Everything you know
-- **Lineups: all 2,700 of them at once**, for every agent and map, with a search.
-- **The enemy team’s overlay says more**: the last five results, K/D, who queued together, whom you met before, and the average rank. A button in Settings closes every overlay at once.
-- **MMR shows what climbing takes**: the win rate that holds your rank, RR per game and the chance of the next rank.
-- Every skin’s picture is ready before you scroll to it.
-- Store, collection, loadout, live match, overlays, career, replays, missions, party and friends.
-- **Coming from SexyVal, your settings, history, watchlist, spending, presets and matches come along** on the first start. SexyVal’s own folder stays as it is.
+### Your account
+- **Daily store, bundles and Night Market** with the game closed, a watchlist, and the history of every store it has seen.
+- **Your whole collection** with prices, and every skin's levels and variants as videos.
+- Loadout with presets, missions and passes, agent mastery, what you spent.
+
+### Your matches
+- **Live match**: both teams with ranks, peaks, form and who queued together. Overlays for the map, your starting side and everyone's ranks.
+- **Career**, round by round, a replay of any match on the minimap, and an **estimated MMR** with what climbing takes.
+- **2,700 lineups** from Blitz.gg, for every agent and map, with a search.
+
+### Good to know
+- **Coming from SexyVal? Your settings, history, watchlist, spending, presets and matches come along** on the first start. SexyVal stays as it is.
+- Nothing touches the game: no injection, no memory reading, no automation.
+- It updates itself, at a quiet moment and never during a match.

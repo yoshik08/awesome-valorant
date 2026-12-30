@@ -68,7 +68,7 @@ pub struct Config {
     pub val_base: Option<String>,
     /// Where Valorant keeps downloaded replays; mock runs have a folder of their own. Only read.
     pub demos: PathBuf,
-    /// Where new versions come from. **None until the owner releases one**; a list on this PC for checks.
+    /// Where new versions come from: the releases on GitHub, for a copy that was installed. A list on this PC for checks.
     pub feed: Option<String>,
     /// Valorant's own settings folder. Only read.
     pub valorant: PathBuf,
@@ -99,7 +99,10 @@ impl Config {
         let game_files = (mock.is_some() || sv_core::pc::is_real()).then(|| game.join("Config"));
         let sexyval = var("AV_SEXYVAL").map(PathBuf::from).or_else(|| own_data.then(|| PathBuf::from(var("APPDATA").unwrap_or_default()).join("SexyVal")));
         let val_base = if mock.is_some() { local("SEXYVAL_VAL_BASE") } else { Some(sv_core::val_web_sync::REAL_BASE.to_owned()) };
-        Self { sexyval, data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED"), val_base }
+        // A copy started from some other folder can't replace itself.
+        let installed = std::env::current_exe().is_ok_and(|e| e.with_file_name("Uninstall.exe").exists());
+        let released = (own_data && installed).then(|| format!("{}/latest/download", crate::general::RELEASES));
+        Self { sexyval, data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED").or(released), val_base }
     }
 }
 
@@ -459,7 +462,7 @@ impl Backend {
         let clip_net = net.clone();
         let time: Arc<dyn Time> = SystemTimes::new();
         // Before anything reads the data folder: what is missing comes back.
-        let vault = Arc::new(Vault::open(d, config.vault.clone(), env!("CARGO_PKG_VERSION"), time.clone()));
+        let vault = Arc::new(Vault::open(d, config.vault.clone(), crate::news::VERSION, time.clone()));
         let recovered = vault.recover_missing();
         let settings = Arc::new(SettingsFile::load(d.join("settings.json")));
         let limit = settings.clone();

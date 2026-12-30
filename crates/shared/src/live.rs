@@ -389,9 +389,12 @@ impl Names {
     }
 
     pub fn map(&self, url: &str) -> Option<MapInfo> {
-        // A map newer than the list: the last part of its address.
-        let last = || url.rsplit('/').find(|p| !p.is_empty()).map(|n| MapInfo { name: n.into(), ..Default::default() });
-        self.maps.get(url).cloned().or_else(last)
+        // Riot moves maps between folders: the last part of the address is the map's own. One newer than the list is
+        // called by that, "Skirmish_D" as "Skirmish D".
+        let own = |u: &str| u.rsplit('/').find(|p| !p.is_empty()).map(str::to_lowercase);
+        let moved = || own(url).and_then(|n| self.maps.iter().find(|m| own(m.0).as_ref() == Some(&n)).map(|m| m.1.clone()));
+        let last = || url.rsplit('/').find(|p| !p.is_empty()).map(|n| MapInfo { name: n.replace('_', " "), ..Default::default() });
+        self.maps.get(url).cloned().or_else(moved).or_else(last)
     }
 
     pub fn rank(&self, tier: i64) -> Option<Rank> {
@@ -813,6 +816,14 @@ pub fn view(raw: &Raw, me: &str, names: &Names, known: &Known) -> Live {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_map_in_another_folder_is_still_that_map() {
+        let known = MapInfo { name: "Skirmish D".into(), splash: Some("d.png".into()), list_icon: None };
+        let n = Names { maps: HashMap::from([("/Game/Maps/Duel/Duel_Platform/Skirmish_D".to_owned(), known.clone())]), ..Default::default() };
+        assert_eq!(n.map("/Game/Maps/Skirmish/Skirmish_D"), Some(known));
+        assert_eq!((n.map("/Game/Maps/New/New_Map").unwrap().name, n.map("")), ("New Map".into(), None));
+    }
 
     #[test]
     fn an_evening_of_lobbies_does_not_pile_up() {
