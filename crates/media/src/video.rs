@@ -75,9 +75,47 @@ struct Shared {
 pub struct Player {
     commands: Sender<Command>,
     shared: Arc<Mutex<Shared>>,
+    closing: Closing,
 }
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
+/// Players told to stop whose engine isn't down yet, and new ones waiting for those.
+static CLOSING: AtomicUsize = AtomicUsize::new(0);
+static WAITING: AtomicUsize = AtomicUsize::new(0);
+
+/// A clip holds some 90 MB while it plays. One that follows another waits until that one has let go of its own, at most
+/// this long: two at once took the app over 230 MB.
+const PATIENCE: Duration = Duration::from_millis(300);
+
+/// Counts one player in `CLOSING` from when it is dropped until its thread is through, whichever comes first.
+#[derive(Clone, Default)]
+struct Closing(Arc<Mutex<(bool, bool)>>);
+
+impl Closing {
+    fn begin(&self) {
+        let mut s = self.0.lock().unwrap();
+        if !s.1 {
+            s.0 = true;
+            CLOSING.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    fn end(&self) {
+        let mut s = self.0.lock().unwrap();
+        s.1 = true;
+        if std::mem::take(&mut s.0) {
+            CLOSING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+fn wait_for_the_last_one() {
+    WAITING.fetch_add(1, Ordering::SeqCst);
+    let from = std::time::Instant::now();
+    while CLOSING.load(Ordering::SeqCst) > 0 && from.elapsed() < PATIENCE {
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    WAITING.fetch_sub(1, Ordering::SeqCst);
+}
 
 /// Players whose engine isn't fully shut down yet.
 pub fn live_players() -> usize {
@@ -91,7 +129,10 @@ impl Player {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (events, out) = (commands.clone(), shared.clone());
         LIVE.fetch_add(1, Ordering::SeqCst);
+        let closing = Closing::default();
+        let ended = closing.clone();
         let run = move || {
+            wait_for_the_last_one();
             // SAFETY: this thread's own COM apartment, left again after every COM object below is gone.
             let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             if let Err(e) = play(&o, events, &inbox, &out, &wake) {
@@ -102,20 +143,21 @@ impl Player {
             if com.is_ok() {
                 unsafe { CoUninitialize() };
             }
-            // The last clip closed: its buffers go now, the device itself a little later.
-            if LIVE.load(Ordering::SeqCst) == 1
+            // The last clip closed: its buffers go now, the device itself a little later. One that only waits has none yet.
+            if LIVE.load(Ordering::SeqCst) == 1 + WAITING.load(Ordering::SeqCst)
                 && let Some(gpu) = GPU.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
             {
                 give_back(gpu);
             }
             LIVE.fetch_sub(1, Ordering::SeqCst);
+            ended.end();
         };
         if let Err(e) = std::thread::Builder::new().name("video".into()).spawn(run) {
             log::error!("video thread: {e}");
             LIVE.fetch_sub(1, Ordering::SeqCst);
             shared.lock().unwrap().status.state = VideoState::Failed;
         }
-        Self { commands, shared }
+        Self { commands, shared, closing }
     }
 
     fn send(&self, c: Command) {
@@ -147,6 +189,7 @@ impl Player {
 
 impl Drop for Player {
     fn drop(&mut self) {
+        self.closing.begin();
         self.send(Command::Stop);
     }
 }
@@ -453,6 +496,22 @@ fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_player_is_counted_as_closing_once_however_it_ends() {
+        let n = || CLOSING.load(Ordering::SeqCst);
+        // Dropped, then through.
+        let (a, before) = (Closing::default(), n());
+        a.begin();
+        assert_eq!(n(), before + 1);
+        a.end();
+        assert_eq!(n(), before);
+        // Failed by itself, dropped later.
+        let b = Closing::default();
+        b.end();
+        b.begin();
+        assert_eq!(n(), before);
+    }
 
     #[test]
     fn frames_keep_the_clips_shape_and_never_grow() {
