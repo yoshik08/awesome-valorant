@@ -196,7 +196,9 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                             if let Err(e) = cx.update(|cx| cx.request_windowing(WindowingRequest::Headless)).await {
                                 say(format!("the graphics session stays: {e}"));
                             }
-                            cx.background_executor().timer(Duration::from_secs(4)).await;
+                            cx.background_executor().timer(Duration::from_secs(1)).await;
+                            cx.background_executor().spawn(async { crate::pictures::give_back() }).await;
+                            cx.background_executor().timer(Duration::from_secs(3)).await;
                             say(format!("in the tray: {:.0} MB private; {}", memory().0, map()));
                             let (c, t) = (cpu(), Instant::now());
                             cx.background_executor().timer(Duration::from_secs(seconds)).await;

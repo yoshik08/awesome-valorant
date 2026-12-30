@@ -307,8 +307,16 @@ pub fn settled(cx: &mut App) {
     cx.global_mut::<Pictures>().settle = job;
 }
 
-/// Windows' heaps keep what was freed for next time; loading a screen leaves megabytes of that behind.
-fn give_back() {
+/// A clip is about to need 90 MB: what the screens before it left behind goes first.
+pub fn make_room(cx: &mut App) {
+    for old in cx.global_mut::<Pictures>().trim(AT_REST) {
+        cx.drop_image(old, None);
+    }
+    cx.background_executor().spawn(async { give_back() }).detach();
+}
+
+/// Blocking, some milliseconds. Windows' heaps keep what was freed for next time; loading a screen leaves megabytes of that behind.
+pub fn give_back() {
     use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
     // HEAP_OPTIMIZE_RESOURCES_INFORMATION: version 1, no flags. Without a heap named it is every heap of this process.
     let v = [1u32, 0];

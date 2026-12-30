@@ -171,6 +171,7 @@ impl VideoPlayer {
     /// `fresh`: the saved copy is suspect, so the clip is downloaded again.
     fn open(&mut self, fresh: bool, cx: &mut Context<Self>) {
         self.player = None;
+        crate::pictures::make_room(cx);
         let clips = AppModel::global(cx).0.read(cx).backend.clips.clone();
         let Some(source) = clips.open(&self.source, false, fresh) else {
             self.status.state = VideoState::Failed;

@@ -272,6 +272,9 @@ fn closed(cx: &mut App) {
         if let Err(e) = quiet.await {
             log::warn!("the graphics session stays: {e}");
         }
+        // Once the driver has let go too. Everything the screens held is free by then, but only inside this process.
+        cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+        cx.background_executor().spawn(async { pictures::give_back() }).await;
     });
     cx.default_global::<Main>().job = Some(job);
 }
@@ -292,6 +295,9 @@ fn start_again() {
         log::error!("couldn’t start again: {e}");
     }
 }
+
+/// Said by the uninstaller before it removes the files (`installer/installer.nsi`).
+const UNINSTALL: &str = "--av-uninstall";
 
 /// Which copy this one follows.
 const AFTER: &str = "AV_AFTER";
@@ -322,6 +328,9 @@ fn main() {
     }
     wait_for_the_old_one();
     let config = backend::Config::from_env();
+    if std::env::args().any(|a| a == UNINSTALL) {
+        return backend::undo_everything(&config);
+    }
     let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen() || std::env::var_os("AV_TRAY").is_some()) else { return };
     sign_in::sweep(&config.data, "sign-in-page-");
     sign_in::sweep(&config.data, "riot-page-");

@@ -470,6 +470,12 @@ impl Shell {
             let who = self.player.clone();
             self.career.update(cx, |c, cx| c.show(who, cx));
         }
+        if matches!(v, View::Store | View::Collection) {
+            let m = self.model.read(cx);
+            if let Some(clip) = m.catalog.skins.iter().find_map(|s| s.levels.iter().find_map(|l| l.video.as_ref())) {
+                m.backend.clips.say_hello(clip);
+            }
+        }
         if v == View::Mmr {
             let who = self.player.clone();
             self.mmr.update(cx, |m, cx| m.show(who, cx));

@@ -150,6 +150,18 @@ impl Pc {
     }
 }
 
+/// The app is being uninstalled: the native display, Valorant's own files and every Boost switch come back, and Windows
+/// no longer starts it. Blocking.
+pub fn undo_everything(mut o: Options) {
+    let off = Wanted { stretch: false, boost: false, ..(o.wanted)() };
+    o.wanted = Box::new(move || off.clone());
+    let mut w = Work::new(o, Arc::default());
+    w.stretch.undo(&*w.windows);
+    w.boost.preset(false, w.game).unwrap_or_else(|e| log::warn!("uninstall: {e}"));
+    w.boost.revert_all(&*w.windows, false).iter().for_each(|e| log::warn!("uninstall: {e}"));
+    startup::sync(false);
+}
+
 struct Work {
     windows: Box<dyn Windows>,
     wanted: Box<dyn Fn() -> Wanted + Send>,

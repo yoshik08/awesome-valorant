@@ -236,6 +236,7 @@ pub struct Clips {
     port: OnceLock<Option<u16>>,
     secret: String,
     next: AtomicU64,
+    hello: Mutex<Option<std::time::Instant>>,
 }
 
 /// What Windows' player opens. Keep it as long as the clip plays.
@@ -310,6 +311,7 @@ impl Clips {
             port: OnceLock::new(),
             secret: random_hex(16),
             next: AtomicU64::new(1),
+            hello: Mutex::default(),
         })
     }
 
@@ -321,6 +323,25 @@ impl Clips {
     /// Transfers running now.
     pub fn active(&self) -> usize {
         lock(&self.downloads).len()
+    }
+
+    /// Skins are on screen, so a clip is likely next. Making the connection to Riot's video server takes up to half a
+    /// second: one byte of any clip does it beforehand. Once a minute at most, and not when nothing may be saved.
+    pub fn say_hello(&self, href: &str) {
+        let mut last = lock(&self.hello);
+        if !allowed(href) || !(self.o.saving)() || last.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+        let get = self.o.cdn.get(href, Some("bytes=0-0".into()));
+        self.rt.spawn(async move {
+            if let Ok(a) = get.await {
+                // Read to its end: only then the connection is free for the next one. A server that sends all of it instead is left.
+                if a.status == 206 {
+                    _ = a.body.count().await;
+                }
+            }
+        });
     }
 
     /// Where the player finds this clip. `None`: not a clip we play.

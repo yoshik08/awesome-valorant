@@ -21,8 +21,8 @@ const TAB_EVERY: Duration = Duration::from_millis(25);
 /// Where Settings want the map panel, and on which display.
 pub fn place(s: &SettingsFile) -> Place {
     let position = match s.text("overlayPosition").as_deref() {
-        // Checks never draw on a real screen.
-        _ if crate::is_off_screen() => Position::At(-20_000, -20_000),
+        // Checks never draw on a real screen, but for the one that looks at just this.
+        _ if crate::is_off_screen() && std::env::var_os("AV_OVERLAY").is_none() => Position::At(-20_000, -20_000),
         Some("top-left") => Position::TopLeft,
         Some("top-right") => Position::TopRight,
         _ => Position::TopCenter,

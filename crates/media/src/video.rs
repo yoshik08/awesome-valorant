@@ -87,34 +87,50 @@ static WAITING: AtomicUsize = AtomicUsize::new(0);
 /// this long: two at once took the app over 230 MB.
 const PATIENCE: Duration = Duration::from_millis(300);
 
-/// Counts one player in `CLOSING` from when it is dropped until its thread is through, whichever comes first.
+/// Counts one player in `CLOSING` from when it is dropped until its thread is through. One that never opened anything
+/// holds nothing, and isn't counted.
 #[derive(Clone, Default)]
-struct Closing(Arc<Mutex<(bool, bool)>>);
+struct Closing(Arc<Mutex<Stage>>);
 
-impl Closing {
-    fn begin(&self) {
-        let mut s = self.0.lock().unwrap();
-        if !s.1 {
-            s.0 = true;
-            CLOSING.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-    fn end(&self) {
-        let mut s = self.0.lock().unwrap();
-        s.1 = true;
-        if std::mem::take(&mut s.0) {
-            CLOSING.fetch_sub(1, Ordering::SeqCst);
-        }
+#[derive(Default)]
+struct Stage {
+    dropped: bool,
+    opened: bool,
+    ended: bool,
+}
+
+impl Stage {
+    fn counts(&self) -> bool {
+        self.dropped && self.opened && !self.ended
     }
 }
 
-fn wait_for_the_last_one() {
+impl Closing {
+    fn change(&self, f: impl FnOnce(&mut Stage)) {
+        let mut s = self.0.lock().unwrap();
+        let before = s.counts();
+        f(&mut s);
+        match (before, s.counts()) {
+            (false, true) => _ = CLOSING.fetch_add(1, Ordering::SeqCst),
+            (true, false) => _ = CLOSING.fetch_sub(1, Ordering::SeqCst),
+            _ => {}
+        }
+    }
+    fn is_dropped(&self) -> bool {
+        self.0.lock().unwrap().dropped
+    }
+}
+
+/// `false`: closed again before it began. A clip that still has to be downloaded needn't wait: the last one is gone
+/// before its first bytes are here.
+fn wait_for_the_last_one(me: &Closing, downloads: bool) -> bool {
     WAITING.fetch_add(1, Ordering::SeqCst);
     let from = std::time::Instant::now();
-    while CLOSING.load(Ordering::SeqCst) > 0 && from.elapsed() < PATIENCE {
+    while !downloads && !me.is_dropped() && CLOSING.load(Ordering::SeqCst) > 0 && from.elapsed() < PATIENCE {
         std::thread::sleep(Duration::from_millis(4));
     }
     WAITING.fetch_sub(1, Ordering::SeqCst);
+    !me.is_dropped()
 }
 
 /// Players whose engine isn't fully shut down yet.
@@ -132,10 +148,13 @@ impl Player {
         let closing = Closing::default();
         let ended = closing.clone();
         let run = move || {
-            wait_for_the_last_one();
+            let goes = wait_for_the_last_one(&ended, o.source.starts_with("http"));
             // SAFETY: this thread's own COM apartment, left again after every COM object below is gone.
             let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            if let Err(e) = play(&o, events, &inbox, &out, &wake) {
+            if goes {
+                ended.change(|s| s.opened = true);
+            }
+            if goes && let Err(e) = play(&o, events, &inbox, &out, &wake) {
                 log::warn!("video: {}", e.message());
                 out.lock().unwrap().status.state = VideoState::Failed;
                 wake();
@@ -150,7 +169,7 @@ impl Player {
                 give_back(gpu);
             }
             LIVE.fetch_sub(1, Ordering::SeqCst);
-            ended.end();
+            ended.change(|s| s.ended = true);
         };
         if let Err(e) = std::thread::Builder::new().name("video".into()).spawn(run) {
             log::error!("video thread: {e}");
@@ -189,7 +208,7 @@ impl Player {
 
 impl Drop for Player {
     fn drop(&mut self) {
-        self.closing.begin();
+        self.closing.change(|s| s.dropped = true);
         self.send(Command::Stop);
     }
 }
@@ -236,8 +255,15 @@ static GPU: Mutex<Option<Gpu>> = Mutex::new(None);
 
 /// Lets go of the video device (the window went to the tray). The next clip makes a new one.
 pub fn release_device() {
-    if let Some(gpu) = GPU.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        give_back(&gpu);
+    if let Some((device, context)) = GPU.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        give_back(&(device.clone(), context.clone()));
+        drop(context);
+        // SAFETY: one more reference and gone again; the count is only looked at.
+        let left = unsafe {
+            (Interface::vtable(&device).base__.AddRef)(device.as_raw());
+            (Interface::vtable(&device).base__.Release)(device.as_raw())
+        };
+        log::info!("video: the device goes; {} others still hold it, {} players", left - 1, live_players());
     }
 }
 
@@ -350,8 +376,12 @@ fn fit(clip: (u32, u32), w: u32, h: u32) -> (u32, u32) {
 }
 
 fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, shared: &Mutex<Shared>, wake: &dyn Fn()) -> Result<()> {
+    let began = std::time::Instant::now();
+    let ms = || began.elapsed().as_millis();
     let _mf = Mf::start()?;
+    let mut steps = vec![format!("started {}", ms())];
     let (device, context) = device()?;
+    steps.push(format!("device {}", ms()));
     let engine = unsafe {
         let (mut token, mut manager) = (0, None);
         MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
@@ -376,6 +406,7 @@ fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, s
         engine.SetSource(&BSTR::from(o.source.as_str()))?;
         engine.Load()?;
     }
+    steps.push(format!("engine {}", ms()));
 
     let mut room = (o.width.max(2), o.height.max(2));
     let mut clip = (0, 0);
@@ -422,6 +453,7 @@ fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, s
                             let (mut w, mut h) = (0, 0);
                             engine.GetNativeVideoSize(Some(&mut w), Some(&mut h))?;
                             clip = (w, h);
+                            steps.push(format!("clip known {}", ms()));
                             let duration = engine.GetDuration();
                             set(&|s| {
                                 s.size = clip;
@@ -461,6 +493,9 @@ fn play(o: &PlayerOptions, events: Sender<Command>, inbox: &Receiver<Command>, s
         {
             let mut s = shared.lock().unwrap();
             s.frame = Some(frame);
+            if !s.status.started {
+                log::debug!("video: first picture after {} ms ({})", ms(), steps.join(", "));
+            }
             s.status.started = true;
             if let Some(time) = time {
                 s.status.time = time;
@@ -498,18 +533,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_player_is_counted_as_closing_once_however_it_ends() {
+    fn only_a_player_that_opened_something_is_waited_for() {
         let n = || CLOSING.load(Ordering::SeqCst);
-        // Dropped, then through.
-        let (a, before) = (Closing::default(), n());
-        a.begin();
-        assert_eq!(n(), before + 1);
-        a.end();
+        let before = n();
+        // Played, closed, through.
+        let a = Closing::default();
+        a.change(|s| s.opened = true);
         assert_eq!(n(), before);
-        // Failed by itself, dropped later.
+        a.change(|s| s.dropped = true);
+        assert_eq!(n(), before + 1);
+        a.change(|s| s.ended = true);
+        assert_eq!(n(), before);
+        // Closed while it still waited, and one that failed by itself first.
         let b = Closing::default();
-        b.end();
-        b.begin();
+        b.change(|s| s.dropped = true);
+        assert!(!wait_for_the_last_one(&b, false));
+        b.change(|s| s.ended = true);
+        let c = Closing::default();
+        c.change(|s| (s.opened, s.ended) = (true, true));
+        c.change(|s| s.dropped = true);
         assert_eq!(n(), before);
     }
 

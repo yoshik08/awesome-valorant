@@ -281,6 +281,20 @@ impl SettingsFile {
     }
 }
 
+/// What Stretch, Boost and "Launch at startup" changed on this PC goes back, and nothing else happens.
+pub fn undo_everything(config: &Config) {
+    let d = &config.data;
+    let settings = SettingsFile::load(d.join("settings.json"));
+    sv_core::pc::undo_everything(sv_core::pc::Options {
+        data: d.clone(),
+        valorant: config.game_files.clone(),
+        windows: Box::new(ThisPc::new(d, config.mock.is_some(), None)),
+        wanted: Box::new(move || settings.wanted()),
+        quiet: Box::new(|_| {}),
+        changed: Box::new(|| {}),
+    });
+}
+
 /// "Close to tray", read before anything else has started.
 pub fn stays_in_tray(data: &std::path::Path) -> bool {
     let v: Value = files::read_json(&data.join("settings.json")).ok().unwrap_or_default();

@@ -123,15 +123,17 @@ async function rust(tmp) {
   mkdirSync(data)
   for (const f of ['catalog', 'assets']) cpSync(join(seed, f), join(data, f), { recursive: true })
   // The app opens on Live, as SexyVal does: one step to the store in both.
-  const steps = ['go store', 'settled store', 'wait 3000', 'mark store', 'wait 6500', 'go collection', 'settled collection', 'wait 1500', 'scroll 25', 'wait 1500', 'mark collection', 'wait 3500', 'search Reaver Vandal', 'wait 300', 'skin Reaver Vandal', 'first-frame', 'wait 2500', 'mark video', 'wait 6500', 'close', 'wait 500', 'tray 14']
+  const steps = ['go store', 'settled store', 'wait 3000', 'mark store', 'wait 6500', 'go collection', 'settled collection', 'wait 1500', 'scroll 25', 'hover 2 60', 'wait 1500', 'mark collection', 'wait 3500', 'search Reaver Vandal', 'wait 300', 'skin Reaver Vandal', 'first-frame', 'wait 2500', 'mark video', 'wait 6500', 'close', 'wait 500', 'tray 14']
   const kid = spawn('node', [join(root, 'tools/run.mjs'), '--data', data, '--exe', exe, '--shots', tmp, ...steps], { stdio: ['ignore', 'pipe', 'pipe'] })
   killRun = () => kid.kill()
   const out = {}
   let pid
   const jobs = []
+  const last = []
   await new Promise((done) => {
     createInterface({ input: kid.stderr }).on('line', (l) => {
       let m
+      last.push(l)
       if ((m = /\[shots\] pid (\d+)/.exec(l))) pid = Number(m[1])
       else if ((m = /settled store: (\d+) ms/.exec(l))) out.storeMs = Number(m[1])
       else if ((m = /settled collection: \d+ ms after the process began, (\d+) ms/.exec(l))) out.collectionMs = Number(m[1])
@@ -140,7 +142,8 @@ async function rust(tmp) {
       else if ((m = /\[shots\] mark (\w+)/.exec(l))) { const k = m[1]; jobs.push(over(pid, k === 'collection' ? 1 : 4).then((v) => { out[k] = v })) }
       else if (/in the tray: \d+ MB/.test(l)) jobs.push(over(pid, 6).then((v) => { out.tray = v }))
     })
-    kid.on('exit', done)
+    // Every step ends with the tray: a run without it stopped early, and says how.
+    kid.on('exit', (code, signal) => { if (!last.some((l) => /in the tray/.test(l))) out.ended = { code, signal, last: last.slice(-12) }; done() })
   })
   await Promise.all(jobs)
   return out
@@ -148,8 +151,10 @@ async function rust(tmp) {
 
 for (let i = 0; i < runs; i++) {
   const tmp = mkdtempSync(join(tmpdir(), 'av-measure-'))
-  const late = new Promise((_, no) => setTimeout(() => { killRun(); no(new Error(`stuck at ${step}`)) }, 90000).unref())
-  try { console.log(JSON.stringify(await Promise.race([(kind === 'rust' ? rust : electron)(tmp), late]))) } catch (e) { console.log(JSON.stringify({ failed: String(e) })) }
+  // Taken back after the run: left alone, it ended a later one that had just begun.
+  let timer
+  const late = new Promise((_, no) => { timer = setTimeout(() => { killRun(); no(new Error(`stuck at ${step}`)) }, 90000) })
+  try { console.log(JSON.stringify(await Promise.race([(kind === 'rust' ? rust : electron)(tmp), late]))) } catch (e) { console.log(JSON.stringify({ failed: String(e) })) } finally { clearTimeout(timer) }
   try { rmSync(tmp, { recursive: true, force: true }) } catch { /* still closing */ }
 }
 ps.stdin.end()

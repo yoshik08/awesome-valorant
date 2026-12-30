@@ -221,6 +221,15 @@ impl Stretch {
         Ok(())
     }
 
+    /// Uninstalling: the display and Valorant's files go back, whether or not Stretch counts as switched on.
+    pub fn undo(&mut self, w: &dyn Windows) {
+        self.stop(w);
+        // Only where this app left its copy: a file it never touched keeps everything, its read-only mark too.
+        if game_settings(self.game_files.as_deref()).iter().any(|f| f.with_file_name(BACKUP).exists()) {
+            self.restore_files().unwrap_or_else(|e| log::warn!("uninstall: {e}"));
+        }
+    }
+
     /// Quitting. Valorant's file stays as it is: stretch is still switched on.
     pub fn stop(&mut self, w: &dyn Windows) {
         self.state.phase = Phase::Idle;

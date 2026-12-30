@@ -4,6 +4,11 @@ Newest first. Each one says why, so it isn't argued again next session.
 
 ## 2026-12-30
 
+- **The installer is NSIS, for this user only**, and takes the switches electron-builder's take (`/S`, `--updated`, `--force-run`), so the updater can start it. It never ends the app by force: it waits, then asks. A new program is put beside the old one first, so a full disk leaves the old one working.
+- **Uninstalling puts the PC back first** (`--av-uninstall`): the native display, Valorant's own files, every Boost switch and the start with Windows. Your data stays unless you say otherwise.
+- **A clip that is already saved waits for the last one to let go of its memory, one that is downloaded doesn't.** One byte asked from Riot's video server when the store or collection opens makes the connection ahead of the first clip; not with Data saver on.
+- **The memory NVIDIA's driver keeps after a clip stays until the app ends** (some 25 MB; nothing of ours holds the device any more). Starting the app anew behind the owner's back in the tray would free it, and isn't worth the risk.
+
 - **Settings are written by a thread of their own**, several changes in a row as one write, and waited for when the app ends. A crash in the first 50 ms after a switch loses that one change.
 - **Memory is given back only when nothing moves**: no hand on the app for 1.5 seconds and no video.
 

@@ -355,6 +355,35 @@ fn the_preset_changes_only_graphics_and_goes_back_beside_stretch() {
 }
 
 #[test]
+fn an_uninstall_leaves_the_pc_as_it_was_before_the_app() {
+    let b = Bench::new();
+    let (before, files) = (b.now(), Bench::files(&b.dir));
+    let mut w = b.work();
+    b.want(&mut w, |s| (s.stretch, s.boost) = (true, true));
+    w.boost.preset(true, false).unwrap();
+    b.game(&mut w, true);
+    // The app ended by force with the game: nothing was put back.
+    drop(w);
+    b.sys().game = false;
+    assert_ne!(b.now(), before);
+    let (wanted, data) = (b.wanted.clone(), b.dir.path().to_owned());
+    undo_everything(Options {
+        valorant: Some(data.join("Config")),
+        data,
+        windows: Box::new(Shared(b.pc.clone())),
+        wanted: Box::new(move || wanted.lock().unwrap().clone()),
+        quiet: Box::new(|_| {}),
+        changed: Box::new(|| {}),
+    });
+    let mut after = b.now();
+    after.game = before.game;
+    assert_eq!(after, before);
+    for f in files {
+        assert_eq!((std::fs::read_to_string(&f).unwrap().as_str(), is_read_only(&f)), (ORIGINAL, false));
+    }
+}
+
+#[test]
 fn the_thread_answers_and_stops() {
     let b = Bench::new();
     let (wanted, said) = (b.wanted.clone(), Arc::new(AtomicBool::new(false)));

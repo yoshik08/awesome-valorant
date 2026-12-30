@@ -726,6 +726,7 @@ dependencies = [
 name = "awesome-valorant"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "futures",
  "gpui-kit",
  "gpui_renderer_d3d11",
