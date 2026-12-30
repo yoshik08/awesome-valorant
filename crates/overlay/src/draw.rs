@@ -215,6 +215,7 @@ impl Artist {
         const FORM: f32 = 5.0 * 8.0;
         let (_, top, width) = r.place;
         let row = r.row_height;
+        let tiny = if row >= 40.0 { 10.5 } else { 9.5 };
         let mut boxes = Vec::new();
         let mut next = top;
         for g in &r.groups {
@@ -282,7 +283,7 @@ impl Artist {
                     // Someone still choosing keeps the place free.
                     x += face + 9.0;
                     let mut right = width - PAD - PEAK;
-                    let small = |s: &str, x: f32, c: D2D1_COLOR_F| say(s, 9.5, half, 0.0, x, lower, 200.0, c);
+                    let small = |s: &str, x: f32, c: D2D1_COLOR_F| say(s, tiny, half, 0.0, x, lower, 200.0, c);
                     match &l.peak {
                         Rank::Blank => {}
                         Rank::Words(w) => _ = say(w, 11.0, plain, 0.0, right + 21.0, mid, PEAK - 21.0, ink(0.4))?,
@@ -326,7 +327,7 @@ impl Artist {
                         say(&l.name, 13.0, bold, 0.0, x, mid, room, who)?;
                     } else {
                         say(&l.name, 13.0, bold, 0.0, x, upper, room, who)?;
-                        say(&l.facts, 9.5, half, 0.0, x, lower, room, ink(0.5))?;
+                        say(&l.facts, tiny, half, 0.0, x, lower, room, ink(0.55))?;
                     }
                 }
             }
