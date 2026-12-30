@@ -731,7 +731,7 @@ mod tests {
                 Riot::NoNetwork => Err(NoAnswer::Connect),
                 Riot::EntitlementsDown if r.url.contains("entitlements") => answer(503, Value::Null),
                 _ if r.url.contains("entitlements") => answer(200, json!({ "entitlements_token": "ent" })),
-                _ if r.url.contains("userinfo") => answer(200, json!({ "sub": "puuid-1", "acct": { "game_name": "Yoshi", "tag_line": "767" } })),
+                _ if r.url.contains("userinfo") => answer(200, json!({ "sub": "puuid-1", "acct": { "game_name": "Mintie", "tag_line": "767" } })),
                 _ => answer(200, json!({ "affinities": { "live": "ap" } })),
             };
             futures::future::ready(res).boxed()
@@ -773,7 +773,7 @@ mod tests {
         time.advance(wall_h, 0.0);
         let jars = Jars::new(dir.path().join("sign-in"));
         if !file.exists() {
-            files::write_json(&file, &json!({ "accounts": [{ "id": ID, "puuid": "puuid-1", "name": "Yoshi", "tag": "767", "region": "ap", "addedAt": 1, "fromTheFuture": true }], "activeId": ID }))
+            files::write_json(&file, &json!({ "accounts": [{ "id": ID, "puuid": "puuid-1", "name": "Mintie", "tag": "767", "region": "ap", "addedAt": 1, "fromTheFuture": true }], "activeId": ID }))
                 .unwrap();
             jars.save(ID, &[ssid()], time.wall_ms()).unwrap();
         }
@@ -875,7 +875,7 @@ mod tests {
         t.time.advance(2.0, 2.0);
         t.answer(LOGIN).await;
         assert_eq!(t.acct().status, AccountStatus::Expired);
-        assert_eq!(t.count(|e| *e == AccountEvent::Expired { label: "Yoshi#767".into() }), 1);
+        assert_eq!(t.count(|e| *e == AccountEvent::Expired { label: "Mintie#767".into() }), 1);
         t.time.advance(6.0, 6.0);
         t.answer(LOGIN).await;
         t.answer(NO_ANSWER).await;

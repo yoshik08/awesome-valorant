@@ -11,7 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const to = resolve(root, process.argv[2] ?? 'scratch/sexyval')
 if (existsSync(to) && !existsSync(join(to, '.edition'))) throw new Error(`${to} is something else`)
 rmSync(to, { recursive: true, force: true })
-const files = execFileSync('git', ['ls-files', '-z', 'crates', 'assets', 'installer', 'tools', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rustfmt.toml', 'clippy.toml', '.cargo', 'THIRD_PARTY.md'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+const files = execFileSync('git', ['ls-files', '-z', 'crates', 'vendor', 'assets', 'installer', 'tools', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rustfmt.toml', 'clippy.toml', '.cargo', 'THIRD_PARTY.md'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
 for (const f of files) { mkdirSync(dirname(join(to, f)), { recursive: true }); cpSync(join(root, f), join(to, f)) }
 writeFileSync(join(to, '.edition'), VERSION)
 
@@ -30,12 +30,15 @@ edit('crates/core/src/moving.rs', ['pub const REPLACES: bool = false;', 'pub con
 edit('crates/app/src/general.rs', ['github.com/yoshik08/awesome-valorant/', 'github.com/yoshik08/sexyval/'])
 edit('crates/app/src/recovery.rs', ['AwesomeValorant-{day}', 'SexyVal-{day}'])
 edit('Cargo.toml', [/^version = "(.*)"$/m.exec(readFileSync(join(root, 'Cargo.toml'), 'utf8'))[0], `version = "${VERSION}"`])
+// Our own crates carry the version in the lock file too.
+const lock = readFileSync(join(to, 'Cargo.lock'), 'utf8').replace(/(\nname = "(?:awesome-valorant|fake-val|sv-[a-z]+)"\r?\nversion = ")[^"]+/g, `$1${VERSION}`)
+writeFileSync(join(to, 'Cargo.lock'), lock)
 cpSync(join(root, 'editions/sexyval/CHANGELOG.md'), join(to, 'CHANGELOG.md'))
 // SexyVal's mark: two bars and a slash through them, in the same 24 units.
 const svg = ['stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18 12 6l7 12M8.6 14h6.8"/>', 'stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 2.7 21.2 21.2M11.2 5.2h9.3M3.6 18.7h9.1"/>']
 edit('crates/app/src/shell.rs', svg)
 edit('crates/app/src/general.rs', svg)
-edit('crates/app/src/tray.rs', ['[[5.0, 18.0, 12.0, 6.0], [12.0, 6.0, 19.0, 18.0], [8.6, 14.0, 15.4, 14.0]]', '[[2.8, 2.7, 21.2, 21.2], [11.2, 5.2, 20.5, 5.2], [3.6, 18.7, 12.7, 18.7]]'], ['- 1.6\n', '- 2.3\n'])
+edit('crates/app/src/tray.rs', ['[[5.0, 18.0, 12.0, 6.0], [12.0, 6.0, 19.0, 18.0], [8.6, 14.0, 15.4, 14.0]]', '[[2.8, 2.7, 21.2, 21.2], [11.2, 5.2, 20.5, 5.2], [3.6, 18.7, 12.7, 18.7]]'], ['at(16, 11).0 < 60', 'at(16, 16).0 < 60'], ['- 1.6\n', '- 2.3\n'])
 edit('tools/make-exe-icon.py', ['[(5, 18, 12, 6), (12, 6, 19, 18), (8.6, 14, 15.4, 14)]', '[(2.8, 2.7, 21.2, 21.2), (11.2, 5.2, 20.5, 5.2), (3.6, 18.7, 12.7, 18.7)]'], ['- 1.6\n', '- 2.3\n'])
 execFileSync('python', ['tools/make-exe-icon.py', 'crates/app/windows/app.ico'], { cwd: to, stdio: 'inherit' })
 // Then the name wherever the app says it.

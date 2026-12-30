@@ -33,7 +33,8 @@ struct Mock {
 
 impl Mock {
     fn start(name: &str) -> Self {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.ref/sexyval-3.0.1");
+        // SexyVal 4 is tested from a copy of this folder, without the reference in it (tools/edition.mjs).
+        let root = std::env::var_os("SEXYVAL_REF").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.ref/sexyval-3.0.1"), PathBuf::from);
         let script = root.join("dist-electron/mock/standalone.js");
         assert!(script.exists(), "no reference build at {}: see the top of this file", script.display());
         let dir = std::env::temp_dir().join(format!("awesome-valorant-e2e-{name}-{}", std::process::id()));
