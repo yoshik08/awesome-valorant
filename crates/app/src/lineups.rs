@@ -657,7 +657,11 @@ impl Lineups {
                     })),
             )
             .child(div().flex_1())
-            .children(v.as_ref().and_then(|v| v.fetched_at.map(|t| div().t_xs().text_color(MUTED).child(format!("{}updated {}", if v.stale { "Offline copy · " } else { "" }, ago(t, wall))))))
+            .children(
+                v.as_ref()
+                    .filter(|_| width > 860.0)
+                    .and_then(|v| v.fetched_at.map(|t| div().t_xs().text_color(MUTED).child(format!("{}updated {}", if v.stale { "Offline copy · " } else { "" }, ago(t, wall))))),
+            )
             .child(
                 round_button("lineup-refresh", "arrow-clockwise-bold", 14.0, "Refresh", (!self.library.busy).then(|| click(move |_, cx| again.update(cx, |s, cx| s.read(true, cx))))).size(px(32.0)),
             );

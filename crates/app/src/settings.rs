@@ -783,8 +783,8 @@ impl Settings {
             .child(heading("Ranks overlay"))
             .child(rows([ranks, tab, show_ranks]))
             .child(foot("Ranks and peaks over the game, in the same kind of window as the map overlay. It uses the ranks already loaded for Live, and shows names because Valorant’s own rows can’t be matched to players."));
-        let end = div().child(heading("Force close")).child(rows([end]));
-        div().flex().items_start().gap(px(32.0)).child(div().flex_1().min_w_0().child(map)).child(div().flex().flex_col().gap(px(32.0)).flex_1().min_w_0().child(ranks).child(end))
+        let end = div().child(heading("Force close")).child(rows([end])).child(foot("Also in the menu of the icon beside the clock."));
+        div().flex().items_start().gap(px(32.0)).child(div().flex_1().min_w_0().child(map)).child(div().flex().flex_col().gap(px(32.0)).flex_1().min_w_0().child(end).child(ranks))
     }
 
     fn web_store(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {

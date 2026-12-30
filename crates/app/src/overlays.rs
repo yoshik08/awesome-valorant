@@ -17,6 +17,8 @@ use sv_shared::live::StartSide;
 use sv_shared::matches::Outcome;
 use sv_shared::overlay::{Director, DisplayMode, Group, Line, MapPanel, Phase, RanksPanel, Showing, Wanted, average, short_tier, tier_name};
 
+/// Closed by force. The tray's thread reads it for its menu.
+pub static STOPPED: AtomicBool = AtomicBool::new(false);
 const TAB_EVERY: Duration = Duration::from_millis(25);
 
 /// Where Settings want the map panel, and on which display.
@@ -114,6 +116,7 @@ impl Overlays {
     /// Every panel off the screen now, its window ended, and Tab no longer read. False: one of them didn't answer.
     pub fn stop(&mut self, cx: &mut Context<Self>) -> bool {
         self.stopped = true;
+        STOPPED.store(true, Relaxed);
         (self.watch, self.again, self.rest, self.tab) = (None, None, None, false);
         self.icons = HashMap::new();
         // Both, even if the first doesn’t answer.
@@ -126,6 +129,7 @@ impl Overlays {
 
     pub fn start_again(&mut self, cx: &mut Context<Self>) {
         self.stopped = false;
+        STOPPED.store(false, Relaxed);
         self.look(cx);
         cx.notify();
     }

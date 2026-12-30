@@ -35,6 +35,8 @@ pub enum Ask {
     Click,
     /// The agent select overlay, on or off.
     Overlay(bool),
+    /// Every overlay closed by force, or allowed again.
+    Stop(bool),
     Quit,
 }
 
@@ -327,10 +329,12 @@ extern "system" fn on_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
 
 fn ask(h: HWND, at: POINT) -> Option<Ask> {
     let overlay = STATE.with_borrow(|s| s.as_ref().is_some_and(|s| s.look.overlay));
+    let stopped = crate::overlays::STOPPED.load(std::sync::atomic::Ordering::Relaxed);
     unsafe {
         let menu = CreatePopupMenu().ok()?;
         _ = AppendMenuW(menu, MF_STRING, 1, w!("Show Awesome Valorant"));
         _ = AppendMenuW(menu, MF_STRING | if overlay { MF_CHECKED } else { MF_UNCHECKED }, 3, w!("Agent select overlay"));
+        _ = AppendMenuW(menu, MF_STRING, 4, if stopped { w!("Start overlays again") } else { w!("Force close overlays") });
         _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         _ = AppendMenuW(menu, MF_STRING, 2, w!("Quit"));
         // Without this the menu stays open when you click elsewhere.
@@ -341,6 +345,7 @@ fn ask(h: HWND, at: POINT) -> Option<Ask> {
             1 => Some(Ask::Show),
             2 => Some(Ask::Quit),
             3 => Some(Ask::Overlay(!overlay)),
+            4 => Some(Ask::Stop(!stopped)),
             _ => None,
         }
     }

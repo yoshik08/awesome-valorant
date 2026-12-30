@@ -374,6 +374,7 @@ fn main() {
                         overlays::refresh(cx);
                         tray::refresh(cx);
                     }
+                    tray::Ask::Stop(on) => overlays::the(cx).update(cx, |o, cx| if on { _ = o.stop(cx) } else { o.start_again(cx) }),
                     tray::Ask::Quit => cx.quit(),
                 });
             }
