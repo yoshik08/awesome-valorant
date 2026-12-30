@@ -2,7 +2,7 @@
 //! ever changed, so going back to SexyVal is starting SexyVal.
 //!
 //! Both apps keep the same files in the same formats. Not taken along: saved Riot sign-ins (they lie encrypted in
-//! Electron's cookie store, and every account signs in again once), pictures and clips (they load again), and Stretch's
+//! Electron's cookie store, and every account signs in again once), clips (they load again), and Stretch's
 //! note about a display it is changing right now, which is SexyVal's to undo.
 //!
 //! Everything here reads and writes files, before anything else opens the data folder.
@@ -37,8 +37,9 @@ const OWN: [&str; 21] = [
     "settings.json",
 ];
 const FOLDERS: [&str; 6] = ["mastery", "mmr-updates", "warehouse", "lineups", "views", "catalog"];
-/// Can be thousands of files, and none of them ever changes: they follow while the app is already in use.
-const LATER: [&str; 2] = ["matches", "match-archive"];
+/// Can be thousands of files, and none of them ever changes: they follow while the app is already in use. The pictures
+/// have the same names in both apps.
+const LATER: [&str; 3] = ["matches", "match-archive", "assets"];
 const NOTE: &str = "moved-in.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -101,7 +102,7 @@ pub fn bring_matches(to: &Path) {
     let n: usize = LATER.iter().map(|d| copy_folder(&note.from.join(d), &to.join(d))).sum();
     note.done = true;
     _ = files::write_json(&to.join(NOTE), &note);
-    log::info!("brought over from SexyVal: {n} saved matches");
+    log::info!("brought over from SexyVal: {n} matches and pictures");
 }
 
 /// One whole file of yours. A damaged one is left out, or its backup taken. `Ok(false)`: there is none.

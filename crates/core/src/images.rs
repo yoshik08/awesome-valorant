@@ -4,6 +4,7 @@
 use crate::disk_cache::DiskCache;
 use crate::files;
 use crate::http::{Http, Request};
+use futures::StreamExt;
 use futures::future::{BoxFuture, FutureExt, Shared};
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
@@ -53,6 +54,44 @@ impl ImageStore {
         let key: String = Sha1::digest(u.as_str()).iter().map(|b| format!("{b:02x}")).collect();
         let ext = u.path().rsplit('/').next().and_then(|n| n.rsplit_once('.')).map_or("bin", |(_, e)| e);
         self.dir.join(format!("{key}.{ext}"))
+    }
+
+    /// Fetches what isn't on the disk yet, a few at a time, so it is there before anyone looks. Each entry is one
+    /// thing's pictures, best first. `may_go_on` is asked before each. Says how many are new.
+    pub async fn fill(&self, all: Vec<Vec<String>>, may_go_on: impl Fn() -> bool + Sync) -> usize {
+        /// What one picture weighs, about: all 1,401 skins are 96 MB.
+        const EACH: u64 = 72 * 1024;
+        let here = |l: &[String]| l.iter().filter_map(|u| Url::parse(u).ok()).any(|u| self.file(&u).exists());
+        let missing: Vec<_> = tokio::task::block_in_place(|| all.into_iter().filter(|l| !l.is_empty() && !here(l)).collect());
+        // Pushing out what was looked at for what nobody asked for helps no one.
+        if missing.is_empty() || !self.index.has_room(sv_shared::cache::Area::Images, missing.len() as u64 * EACH) {
+            return 0;
+        }
+        let may_go_on = &may_go_on;
+        let one = |l: Vec<String>| async move {
+            for u in l {
+                if !may_go_on() {
+                    return Some(false);
+                }
+                match self.bytes(&u).await {
+                    Ok(_) => return Some(true),
+                    Err(NoPicture::Unavailable) => return None,
+                    Err(NoPicture::Refused) => {}
+                }
+            }
+            Some(false)
+        };
+        let mut done = futures::stream::iter(missing).map(one).buffer_unordered(4);
+        let (mut new, mut failed) = (0, 0);
+        while let Some(r) = done.next().await {
+            new += usize::from(r == Some(true));
+            failed = if r.is_none() { failed + 1 } else { 0 };
+            // No connection: the next start tries again.
+            if failed >= 8 {
+                break;
+            }
+        }
+        new
     }
 
     /// The picture's bytes: from disk, else downloaded and kept. The same picture asked for twice is loaded once.
@@ -159,6 +198,21 @@ mod tests {
     const HOST: &str = "https://media.valorant-api.com";
     /// `sha1("https://media.valorant-api.com/flaky.png")`
     const EXPECTED: &str = "e3e8081ed92abca8c32d0e2120379c65122e8d31.png";
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fills_the_gaps_once_and_never_more_than_fits() {
+        let d = TempDir::new("images-fill");
+        let cdn = Arc::new(Cdn(AtomicUsize::new(1)));
+        let all: Vec<Vec<String>> = (0..30).map(|i| if i == 3 { vec![format!("{HOST}/gone.png"), format!("{HOST}/second.png")] } else { vec![format!("{HOST}/{i}.png")] }).collect();
+        let s = ImageStore::new(d.path().join("assets").join("img"), cdn.clone(), index(&d));
+        assert_eq!(s.fill(all.clone(), || false).await, 0);
+        assert_eq!((s.fill(all.clone(), || true).await, cdn.0.load(Ordering::SeqCst)), (30, 32));
+        // Saved behind the answer.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!((s.fill(all.clone(), || true).await, cdn.0.load(Ordering::SeqCst)), (0, 32));
+        let small = ImageStore::new(d.path().join("small").join("img"), cdn.clone(), DiskCache::load(d.path().join("small"), crate::time::SystemTimes::new(), || 1));
+        assert_eq!((small.fill(all, || true).await, cdn.0.load(Ordering::SeqCst)), (0, 32));
+    }
 
     #[tokio::test]
     async fn downloads_once_retries_a_reset_and_answers_from_disk() {

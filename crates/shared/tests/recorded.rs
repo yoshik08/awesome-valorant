@@ -41,7 +41,8 @@ fn owned(r: &Recorded) -> OwnedSets {
 }
 
 fn prices(r: &Recorded) -> HashMap<String, PriceQuote> {
-    let list: PriceList = serde_json::from_str(include_str!("../../../assets/data/skin-prices.json")).unwrap();
+    // The list SexyVal had when it was recorded. The app ships a newer one.
+    let list: PriceList = serde_json::from_str(include_str!("../fixtures/skin-prices-3.0.1.json")).unwrap();
     build_price_map(&r.skins, &r.weapons, &HashMap::new(), &OfferPrices::default(), &list)
 }
 
@@ -103,4 +104,11 @@ fn every_skin_previews_the_same_clips() {
     for (s, want) in r.skins.iter().zip(&r.clips) {
         assert_eq!(&level_videos(s), want, "{}", s.name);
     }
+}
+
+#[test]
+fn the_newer_price_list_has_everything_the_older_one_had() {
+    let [old, new]: [PriceList; 2] = [include_str!("../fixtures/skin-prices-3.0.1.json"), include_str!("../../../assets/data/skin-prices.json")].map(|t| serde_json::from_str(t).unwrap());
+    assert!(new.date > old.date && new.prices.len() > old.prices.len());
+    assert!(old.prices.keys().all(|k| new.prices.contains_key(k)));
 }

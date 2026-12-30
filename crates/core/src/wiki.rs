@@ -155,4 +155,17 @@ mod tests {
         assert!(w.ensure("13.12").await);
         assert_eq!(seen(&w)["s0"], 1);
     }
+
+    /// Not a check: reads the real wiki and writes the list that ships with the app.
+    /// `NEW_LIST=<file> cargo test -p sv-core the_list_that_ships -- --ignored`
+    #[tokio::test]
+    #[ignore = "asks the real wiki"]
+    async fn the_list_that_ships() {
+        let Some(to) = std::env::var_os("NEW_LIST") else { return };
+        let d = TempDir::new("wiki-real");
+        let file = d.path().join("skin-prices.json");
+        let w = Wiki::load(file.clone(), DiskCache::load(d.path().into(), SystemTimes::new(), || 512), Arc::new(crate::http::Net::new().unwrap()), SystemTimes::new());
+        assert!(w.ensure("ships").await);
+        std::fs::copy(file, to).unwrap();
+    }
 }

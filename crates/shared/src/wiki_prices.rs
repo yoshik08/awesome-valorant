@@ -57,6 +57,7 @@ pub fn rows(text: &str) -> Vec<Row> {
     }
     static START: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^===\s*(?:\[\[Store\]\]|Store)\s*==="));
     static NEXT: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^===?[^=]"));
+    static ROW: LazyLock<Regex> = LazyLock::new(|| re(r"\n\|-|\|-[ \t]*\n"));
     static FILE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\[\[File:([^|\]]+?)\.(?:png|jpg|jpeg|webp|gif)"));
     static PRICE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\{\{VP\|([0-9,]+)\}\}"));
     static EDITION: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\{\{ci\|"));
@@ -80,7 +81,8 @@ pub fn rows(text: &str) -> Vec<Row> {
         let name = FILE.captures(row).map(|c| c[1].trim().to_owned()).unwrap_or_default();
         Some(Row { name, collection: collection.trim().to_owned(), vp })
     };
-    section.split("\n|-").filter_map(row).collect()
+    // Now and then a row ends without a new line: "…White|-".
+    ROW.split(section).filter_map(row).collect()
 }
 
 /// One weapon page's rows as prices, and the rows that fit no skin.
@@ -166,6 +168,8 @@ mod tests {
         let row = |name: &str, collection: &str, vp| Row { name: name.into(), collection: collection.into(), vp };
         assert_eq!(rows(VANDAL), [row("Prime Vandal", "Prime", 1775), row("", "Araxys 2.0", 2175), row("", "Rogue", 875), row("Nobody Knows", "Nowhere", 875)]);
         assert_eq!(rows("===Store===\n|-\n|{{VP|5}}"), [row("", "", 5)]);
+        let run_together = "=== Store ===\n|-\n|{{ci|Exclusive}}\n|Blackspyre\n|{{VP|2,175}}\n|White|-\n|[[File:BlastX Phantom.png]]\n|{{VP|1}}";
+        assert_eq!(rows(run_together), [row("", "Blackspyre", 2175), row("BlastX Phantom", "", 1)]);
         assert!(rows("== Skins ==\n{{VP|5}}").is_empty() && rows("").is_empty());
     }
 

@@ -414,6 +414,7 @@ pub struct Backend {
     pub social: Arc<SocialService>,
     pub replays: Arc<ReplayService>,
     pub lineups: Arc<LineupService>,
+    images: Arc<ImageStore>,
     pub players: Arc<Players>,
     pub career: Arc<CareerService>,
     live_changed: Arc<tokio::sync::Notify>,
@@ -650,6 +651,7 @@ impl Backend {
             social,
             replays,
             lineups,
+            images: images.clone(),
             players,
             career,
             live_changed,
@@ -915,7 +917,39 @@ impl Backend {
             self.career.set_catalog(c.clone());
             self.say(Event::Catalog(c, at));
             self.look_for_offers(false);
+            self.fetch_pictures();
         }
+    }
+
+    /// Every skin's picture, before the Collection is opened. Quietly: not at once, never while Valorant runs or with
+    /// Data saver on, and only as many as the cache has room for.
+    fn fetch_pictures(&self) {
+        // A check that isn't about this measures without it.
+        if self.config.mock.is_some() && std::env::var_os("AV_PRELOAD").is_none() {
+            return;
+        }
+        let me = self.me.clone();
+        self.rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(8)).await;
+            loop {
+                let Some(b) = me.upgrade() else { return };
+                if b.settings.bool("dataSaver", false) {
+                    return;
+                }
+                if !b.holds("the pictures of all skins") {
+                    let all = b.known().skins.iter().map(sv_shared::skin_art::catalog_skin_art).collect();
+                    let n = b.images.fill(all, || !b.is_lite() && !b.settings.bool("dataSaver", false)).await;
+                    if n > 0 {
+                        log::info!("{n} pictures of skins saved for later");
+                    }
+                    if !b.is_lite() {
+                        return;
+                    }
+                }
+                drop(b);
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+        });
     }
 
     /// HenrikDev's list of offers, when there is a key and a reason to ask (or a click).

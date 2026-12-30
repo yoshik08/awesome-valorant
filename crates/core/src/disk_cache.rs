@@ -252,6 +252,11 @@ impl DiskCache {
         stats
     }
 
+    /// Whether this much more fits into an area without pushing anything out.
+    pub fn has_room(&self, of: Area, bytes: u64) -> bool {
+        self.state().total(of) + bytes <= budget((self.limit_mb)(), of)
+    }
+
     /// Files and bytes of one area.
     pub fn count(&self, of: Area) -> (usize, u64) {
         let s = self.state();
