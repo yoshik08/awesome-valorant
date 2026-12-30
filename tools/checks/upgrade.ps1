@@ -32,7 +32,8 @@ if ($Way -eq 'updater') {
   Wait-For 'the old one is gone' 420 { -not (Test-Path "$old\resources\app.asar") }
   Copy-Item "$data\logs\*", "$data\*.log" logs -ErrorAction SilentlyContinue
 } else {
-  Start-Process $setup '/S --force-run' -Wait
+  # Not -Wait: that would wait for the app it starts, too.
+  $i = Start-Process $setup '/S --force-run' -PassThru; if (-not $i.WaitForExit(180000)) { throw 'the installer hangs' }
 }
 Wait-For 'the new one runs' 90 { Get-Process SexyVal -ErrorAction SilentlyContinue | ? { $_.Path -eq "$old\SexyVal.exe" } }
 Wait-For 'the data came along' 60 { Test-Path "$mine\moved-in.json" }
