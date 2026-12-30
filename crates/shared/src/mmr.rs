@@ -18,6 +18,13 @@ const START_OF_ACT_MS: i64 = 3 * 24 * 3_600_000;
 const FULL_SIDE: f64 = 3.0;
 const FULL_SAMPLE: f64 = 3.0;
 const MIN_RANKED_LOBBY: usize = 3;
+/// A match this many games ago counts half (`Input::recent`).
+const HALF_LIFE: f64 = 12.0;
+/// The formula itself is a guess: no range is narrower than this many divisions to either side.
+const LEAST_SPREAD: f64 = 0.5;
+/// Fair coins before your own results are believed.
+const PRIOR_GAMES: f64 = 10.0;
+const CHANCE_GAMES: usize = 10;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
@@ -68,6 +75,9 @@ pub struct Input {
     pub premades: HashMap<String, PremadeInfo>,
     /// Your party's RR penalty right now, 0 to 1.
     pub penalty: Option<f64>,
+    /// Each match is held against the rank it was played at, and newer ones count more. SexyVal adds the act's average
+    /// gap to today's rank, so whoever climbed three divisions has a gap from down there counted from up here.
+    pub recent: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +124,18 @@ pub struct Forecast {
     pub skip_possible: bool,
     /// What your party leaves of each win and loss, already counted in.
     pub rr_factor: Option<f64>,
+    /// The share of wins that holds your rank, in percent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_even: Option<f64>,
+    /// How often you win, drawn towards a half while there are few games.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub win_chance: Option<f64>,
+    /// RR for an average game at that rate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub per_game: Option<f64>,
+    /// The chance of the next rank within ten games, in percent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chance: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -155,6 +177,9 @@ pub struct Estimate {
     pub my_tier: i64,
     #[serde(rename = "myRR")]
     pub my_rr: i64,
+    /// The truth is likely within this many divisions of the estimate, as far as the matches can tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spread: Option<f64>,
     /// How far the RR split alone leans from your rank. It explains the estimate; it is not the estimate.
     pub gap_divisions: f64,
     pub rank_gap: Option<f64>,
@@ -283,7 +308,50 @@ struct Side {
     coef: Option<[f64; 3]>,
 }
 
-fn side(rows: &[&Row]) -> Side {
+/// How a match `age` games ago counts against the last one.
+fn weight(age: usize) -> f64 {
+    0.5f64.powf(age as f64 / HALF_LIFE)
+}
+
+fn weighted(x: impl Iterator<Item = (f64, f64)>) -> f64 {
+    let (sum, all) = x.fold((0.0, 0.0), |a, (v, w)| (a.0 + v * w, a.1 + w));
+    if all > 0.0 { sum / all } else { 0.0 }
+}
+
+/// Where a rank and its RR stand on the scale of tiers: the middle of a division is its whole number.
+fn position(tier: i64, rr: i64) -> f64 {
+    tier as f64 + (rr.clamp(0, 100) - 50) as f64 / 100.0
+}
+
+/// Mean and its standard error, for matches that count differently.
+fn certainty(x: &[(f64, f64)]) -> Option<(f64, f64)> {
+    let all: f64 = x.iter().map(|v| v.1).sum();
+    let enough = all.powi(2) / x.iter().map(|v| v.1.powi(2)).sum::<f64>();
+    let m = weighted(x.iter().copied());
+    (x.len() >= 3).then(|| (m, (weighted(x.iter().map(|v| ((v.0 - m).powi(2), v.1))) / (enough - 1.0).max(1.0)).sqrt()))
+}
+
+/// The chance to reach 100 RR within so many games. A loss stops at 0: Riot shields the first one there.
+fn reach(rr: i64, win: f64, loss: f64, p: f64, games: usize) -> f64 {
+    let mut at = [0.0f64; 100];
+    at[rr.clamp(0, 99) as usize] = 1.0;
+    let mut there = 0.0;
+    for _ in 0..games {
+        let mut next = [0.0f64; 100];
+        for (i, q) in at.iter().enumerate().filter(|x| *x.1 > 0.0) {
+            match i + round(win).max(1.0) as usize {
+                100.. => there += q * p,
+                n => next[n] += q * p,
+            }
+            next[i.saturating_sub(round(loss).max(0.0) as usize)] += q * (1.0 - p);
+        }
+        at = next;
+    }
+    there
+}
+
+/// `weights`: only with `Input::recent`, how much each row counts.
+fn side(rows: &[&Row], weights: Option<&[f64]>) -> Side {
     let raw = mean(&rows.iter().map(|r| r.rr().abs()).collect::<Vec<_>>());
     // One odd match (a rank shield, a double-RR event) shouldn't set the average.
     let mut rr: Vec<f64> = rows.iter().map(|r| r.rr()).collect();
@@ -303,9 +371,15 @@ fn side(rows: &[&Row]) -> Side {
     if with.len() >= MIN_REGRESSION
         && let Some(c) = fit3(&with)
     {
-        return Side { g: c[0].abs(), raw, coef: Some(c) };
+        // What margin and performance gave is taken out of every match; what is left is averaged, newer ones first.
+        let g = weights.map_or(c[0].abs(), |w| {
+            let rest = rows.iter().zip(&rr).zip(w).map(|((r, y), w)| (r.f.map_or(*y, |f| y - c[1] * f.round_diff - c[2] * (f.acs - 200.0) / 100.0), *w));
+            weighted(rest).abs()
+        });
+        return Side { g, raw, coef: Some(c) };
     }
-    let g = mean(&rows.iter().zip(&rr).map(|(r, y)| (y - r.u.perf_bonus.unwrap_or(0) as f64 / r.scale.unwrap_or(1.0)).abs()).collect::<Vec<_>>());
+    let plain: Vec<f64> = rows.iter().zip(&rr).map(|(r, y)| (y - r.u.perf_bonus.unwrap_or(0) as f64 / r.scale.unwrap_or(1.0)).abs()).collect();
+    let g = weights.map_or_else(|| mean(&plain), |w| weighted(plain.iter().copied().zip(w.iter().copied())));
     Side { g, raw, coef: None }
 }
 
@@ -389,14 +463,18 @@ fn core(input: &Input, updates: &[Update], (tier, rr): (i64, i64), full: bool) -
 
     let usable: Vec<&Row> = rows.iter().filter(|r| r.out.is_none() && r.u.rr_earned != 0).collect();
     let (wins, losses): (Vec<&Row>, Vec<&Row>) = usable.iter().copied().partition(|r| r.u.rr_earned > 0);
-    let (w, l) = (side(&wins), side(&losses));
+    let counts: Vec<f64> = (0..usable.len()).rev().map(|age| if input.recent { weight(age) } else { 1.0 }).collect();
+    let of = |won: bool| usable.iter().zip(&counts).filter(|(r, _)| (r.u.rr_earned > 0) == won).map(|(_, c)| *c).collect::<Vec<_>>();
+    let (w, l) = if input.recent { (side(&wins, Some(&of(true))), side(&losses, Some(&of(false)))) } else { (side(&wins, None), side(&losses, None)) };
     let split = !wins.is_empty() && !losses.is_empty();
     let gap = if split { (w.g - l.g) / RR_PER_DIVISION } else { 0.0 };
 
     // A lobby where hardly anyone has a rank says little: those count only when there is nothing better.
-    let all: Vec<(f64, usize)> = usable.iter().filter_map(|r| r.f).filter_map(|f| Some((lobby_average(&f.other_tiers)?, f.other_tiers.iter().filter(|t| **t >= 3.0).count()))).collect();
-    let good: Vec<f64> = all.iter().filter(|x| x.1 >= MIN_RANKED_LOBBY).map(|x| x.0).collect();
-    let lobby = some_mean(&if good.is_empty() { all.iter().map(|x| x.0).collect() } else { good });
+    let all: Vec<(f64, usize, f64)> =
+        usable.iter().zip(&counts).filter_map(|(r, c)| Some((r.f?, *c))).filter_map(|(f, c)| Some((lobby_average(&f.other_tiers)?, f.other_tiers.iter().filter(|t| **t >= 3.0).count(), c))).collect();
+    let good: Vec<(f64, f64)> = all.iter().filter(|x| x.1 >= MIN_RANKED_LOBBY).map(|x| (x.0, x.2)).collect();
+    let lobbies: Vec<(f64, f64)> = if good.is_empty() { all.iter().map(|x| (x.0, x.2)).collect() } else { good };
+    let lobby = if input.recent { (!lobbies.is_empty()).then(|| weighted(lobbies.iter().copied())) } else { some_mean(&lobbies.iter().map(|x| x.0).collect::<Vec<_>>()) };
     let in_act = |u: &&Update| act.is_none_or(|a| u.season_id.is_empty() || u.season_id.eq_ignore_ascii_case(a));
     let my_tier = if tier >= 3 { tier } else { updates.iter().rfind(in_act).map_or(0, |u| u.tier_after) };
 
@@ -417,7 +495,9 @@ fn core(input: &Input, updates: &[Update], (tier, rr): (i64, i64), full: bool) -
     let stacked = if signal.is_empty() { 0.0 } else { signal.iter().filter(|s| s.2.is_some_and(|n| n >= 2)).count() as f64 / signal.len() as f64 };
 
     // A split seen from one win and twenty losses is mostly that one win.
-    let from_split = (my_tier >= 3).then(|| my_tier as f64 + gap * (wins.len().min(losses.len()) as f64 / FULL_SIDE).min(1.0));
+    // The rank the RR of these matches was given at.
+    let from = if input.recent && !usable.is_empty() { weighted(usable.iter().zip(&counts).map(|(r, c)| (position(r.u.tier_before, r.u.rr_before), *c))) } else { my_tier as f64 };
+    let from_split = (my_tier >= 3).then(|| from + gap * (wins.len().min(losses.len()) as f64 / FULL_SIDE).min(1.0));
     let (mut est, w_team) = match (team_signal, from_split, lobby) {
         (Some((t, se)), Some(s), _) => {
             // A solo-only window has nothing to correct for; the weights by certainty come in with stacked games.
@@ -437,6 +517,18 @@ fn core(input: &Input, updates: &[Update], (tier, rr): (i64, i64), full: bool) -
     }
     let mut e = Estimate { my_tier, my_rr: rr, usable: usable.len(), ..Default::default() };
     e.set(est);
+    if input.recent && split && my_tier >= 3 && usable.len() >= 5 {
+        // How far the matches scatter around their own mean, for each of the two signals, by what it weighs.
+        let part = |won: bool, g: f64| {
+            let x: Vec<(f64, f64)> = usable.iter().zip(&counts).filter(|(r, _)| (r.u.rr_earned > 0) == won).map(|(r, c)| (r.rr().abs() - g, *c)).collect();
+            certainty(&x).map_or(RR_PER_DIVISION, |c| c.1)
+        };
+        let by_split = part(true, w.g).hypot(part(false, l.g)) / RR_PER_DIVISION;
+        let by_lobby = team_signal.map(|t| t.1).filter(|s| s.is_finite()).or_else(|| certainty(&lobbies).map(|c| c.1)).unwrap_or(1.0);
+        // Four times out of five.
+        let off = 1.28 * (w_team * by_lobby).hypot((1.0 - w_team) * by_split);
+        e.spread = Some(r1(off.hypot(LEAST_SPREAD).min(4.0)));
+    }
     if !full {
         return e;
     }
@@ -460,6 +552,7 @@ fn core(input: &Input, updates: &[Update], (tier, rr): (i64, i64), full: bool) -
         next_tier: climbing.then_some(my_tier + 1),
         skip_possible: gap >= 2.0 && e.est_tier > my_tier,
         rr_factor: factor.map(r2),
+        ..Default::default()
     };
     let decided: Vec<char> = rows.iter().rev().filter(|r| r.out != Some("other act")).map(Row::result).collect();
     let win_rate = |n: usize| {
@@ -467,6 +560,14 @@ fn core(input: &Input, updates: &[Update], (tier, rr): (i64, i64), full: bool) -
         (!l.is_empty()).then(|| round(l.iter().filter(|r| ***r == 'W').count() as f64 / l.len() as f64 * 100.0))
     };
     (e.win_rate10, e.win_rate20) = (win_rate(10), win_rate(20));
+    if input.recent && win_rr > 0.0 && loss_rr > 0.0 {
+        let last: Vec<&char> = decided.iter().take(20).filter(|r| matches!(r, 'W' | 'L')).collect();
+        let p = (last.iter().filter(|r| ***r == 'W').count() as f64 + PRIOR_GAMES / 2.0) / (last.len() as f64 + PRIOR_GAMES);
+        let f = &mut e.forecast;
+        (f.break_even, f.win_chance, f.per_game) = (Some(round(loss_rr / (win_rr + loss_rr) * 100.0)), Some(round(p * 100.0)), Some(r1(p * win_rr - (1.0 - p) * loss_rr)));
+        // Above that a rank has no fixed hundred RR.
+        f.chance = (3..24).contains(&my_tier).then(|| round(reach(rr, win_rr, loss_rr, p, CHANCE_GAMES) * 100.0));
+    }
     e.gap_divisions = r1(gap);
     (e.win, e.loss, e.win_raw, e.loss_raw) = (r1(w.g), r1(l.g), r1(w.raw), r1(l.raw));
     e.lobby_avg = lobby.map(r1);
@@ -602,4 +703,93 @@ pub fn climb_sentence(e: &Estimate) -> &'static str {
 /// "Gold 3" for a decimal tier.
 pub fn name(t: f64) -> String {
     tier_name(t, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    /// The same dice every time.
+    struct Dice(u64);
+    impl Dice {
+        fn roll(&mut self) -> f64 {
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) as f64 / (1u64 << 31) as f64
+        }
+        /// About normal, one wide.
+        fn bell(&mut self) -> f64 {
+            (0..12).map(|_| self.roll()).sum::<f64>() - 6.0
+        }
+    }
+
+    /// A made-up player whose MMR is known: their RR leans towards it by what the community believes, plus noise.
+    fn career(seed: u64, mmr: f64, start: i64, games: usize) -> Input {
+        let mut d = Dice(seed);
+        let mut rr = start * 100 + 50;
+        let mut input = Input { now: 1_000, act: None, ..Default::default() };
+        for i in 0..games {
+            let gap = mmr - (rr as f64 / 100.0 - 0.5);
+            let won = d.roll() < 0.5 + (0.06 * gap).clamp(-0.3, 0.3);
+            let earned = round(if won { 20.0 + 2.5 * gap + 2.0 * d.bell() } else { -20.0 + 2.5 * gap + 2.0 * d.bell() }) as i64;
+            let earned = if won { earned.max(5) } else { earned.min(-5) };
+            let before = rr;
+            rr = (rr + earned).max(300);
+            let id = format!("m{i}");
+            input.updates.push(Update {
+                match_id: id.clone(),
+                start_time: i as i64,
+                tier_before: before / 100,
+                rr_before: before % 100,
+                tier_after: rr / 100,
+                rr_after: rr % 100,
+                rr_earned: earned,
+                ..Default::default()
+            });
+            let facts = Facts { result: if won { 'W' } else { 'L' }, total_rounds: 20, acs: 200.0, other_tiers: (0..9).map(|_| round(mmr + d.bell())).collect(), party: 1, ..Default::default() };
+            input.facts.insert(id, facts);
+        }
+        (input.tier, input.rr) = (rr / 100, rr % 100);
+        input
+    }
+
+    /// Root mean square error in divisions over many careers, and how often the truth was inside the range.
+    fn error(mmr: f64, start: i64, recent: bool) -> (f64, f64) {
+        let (mut sum, mut inside) = (0.0, 0);
+        for seed in 1..=200 {
+            let e = estimate(&Input { recent, ..career(seed, mmr, start, 25) });
+            sum += (e.est_tier_decimal - mmr).powi(2);
+            inside += usize::from(e.spread.is_some_and(|s| (e.est_tier_decimal - mmr).abs() <= s + 0.05));
+        }
+        ((sum / 200.0).sqrt(), inside as f64 / 200.0)
+    }
+
+    /// 0.52 to 0.10 divisions off for who climbed, 0.50 to 0.09 for who fell, 0.23 to 0.09 for who stayed.
+    #[test]
+    fn who_climbed_or_fell_is_no_longer_thrown_off_by_their_old_rank() {
+        for (what, mmr, start, better) in [("climbed", 21.0, 17, 0.7), ("fell", 15.0, 19, 0.7), ("stayed", 18.0, 18, 1.15)] {
+            let ((old, _), (new, inside)) = (error(mmr, start, false), error(mmr, start, true));
+            assert!(new <= old * better, "{what}: {old} -> {new}");
+            assert!(inside >= 0.75, "{what}: inside the range {inside}");
+        }
+    }
+
+    #[test]
+    fn climbing_is_plain_arithmetic() {
+        assert_eq!((reach(99, 20.0, 20.0, 1.0, 1), reach(0, 20.0, 20.0, 1.0, 4), reach(0, 20.0, 20.0, 1.0, 5)), (1.0, 0.0, 1.0));
+        // From 80: win, or lose and win twice.
+        assert!((reach(80, 20.0, 20.0, 0.5, 3) - 0.625).abs() < 1e-9);
+        assert_eq!(reach(0, 20.0, 20.0, 0.0, 10), 0.0);
+        let f = estimate(&Input { recent: true, ..career(7, 20.0, 19, 25) }).forecast;
+        let (even, p, each) = (f.break_even.unwrap(), f.win_chance.unwrap(), f.per_game.unwrap());
+        assert!((30.0..60.0).contains(&even) && (each > 0.0) == (p > even), "{even} {p} {each}");
+        assert_eq!(position(21, 50), 21.0);
+    }
+
+    #[test]
+    fn as_in_sexyval_nothing_new_is_said_and_one_match_has_no_range() {
+        let e = estimate(&career(3, 20.0, 19, 25));
+        assert_eq!((e.spread, e.forecast.break_even, e.forecast.chance), (None, None, None));
+        assert_eq!(estimate(&Input { recent: true, ..career(3, 20.0, 19, 1) }).spread, None);
+    }
 }

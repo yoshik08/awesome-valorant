@@ -300,6 +300,12 @@ impl MmrScreen {
                 .child(div().text_color(INK).child(format!("{:?} confidence", e.confidence)))
                 .child(format!("· based on {} match{}", e.usable, if e.usable == 1 { "" } else { "es" }))
         });
+        let range = e.spread.map(|s| {
+            let (low, high) = (name((e.est_tier_decimal - s).max(3.0)), name((e.est_tier_decimal + s).min(27.0)));
+            let text = if low == high { format!("Likely {low}") } else { format!("Likely {low} to {high}") };
+            let why = "Four times out of five, going by how much these matches differ from each other.\nRiot’s formula is private, so the estimate itself may be off as well.";
+            div().id("mmr-range").flex().items_center().rounded_full().bg(white(0.08)).px(px(12.0)).py(px(5.0)).t_sm().text_color(MUTED).child(text).tooltip(tooltip(why))
+        });
         let played = e.performance.as_ref().map(|p| {
             let n = |k: &'static str, t: String, c: Rgba| div().text_right().child(div().t_2xs().text_color(FAINT).child(k)).child(div().t_num(16.0).text_color(c).child(t));
             let before = p.base_rank_gap.map(|g| format!(" ({}{g} vs rank)", if g > 0.0 { "+" } else { "" })).unwrap_or_default();
@@ -371,7 +377,7 @@ impl MmrScreen {
                             ),
                     ),
             )
-            .child(div().mt(px(20.0)).flex().flex_wrap().gap(px(10.0)).children(gap).children(sure))
+            .child(div().mt(px(20.0)).flex().flex_wrap().gap(px(10.0)).children(gap).children(range).children(sure))
             .children(extra)
             .child(div().mt(px(16.0)).max_w(px(672.0)).body(15.0, 22.0).text_color(MUTED).child(climb_sentence(e)))
             .children(played)
@@ -487,29 +493,74 @@ impl MmrScreen {
             .child(chart)
     }
 
-    fn forecast(&self, e: &Estimate) -> Div {
+    /// What climbing takes: arithmetic on the RR of these matches, with nothing guessed about Riot's formula.
+    fn climb(&self, e: &Estimate, v: &MmrView, names: &Names, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let f = &e.forecast;
+        let (even, p, each) = (f.break_even?, f.win_chance?, f.per_game?);
+        let (you, your) = if v.is_me { ("You", "your") } else { ("They", "their") };
+        let next = f.next_tier.map(|t| name(t as f64));
+        let small = |t: String| div().mt(px(2.0)).t_xs().text_color(MUTED).child(t);
+        let big = |t: String, c: Rgba| div().t_num(24.0).text_color(c).child(t);
+        let part = || div().flex_1().min_w_0();
+        let good = if p > even { WIN } else { LOSS };
+        let [at, mark] = glide("climb-rate", [p as f32 / 100.0, even as f32 / 100.0], 420, window, cx);
+        // The own win rate as a bar, with a mark where it holds the rank.
+        let bar = div()
+            .relative()
+            .mt(px(14.0))
+            .h(px(8.0))
+            .rounded_full()
+            .bg(white(0.06))
+            .child(div().h_full().w(relative(at)).rounded_full().bg(good))
+            .child(div().absolute().top(px(-4.0)).left(relative(mark)).ml(px(-1.0)).w(px(2.0)).h(px(16.0)).rounded_full().bg(WHITE));
+        let to_next = next.as_ref().zip(f.wins_to_next).map(|(n, w)| {
+            let chance = f.chance.map_or("–".into(), |c| format!("{}%", c.clamp(1.0, 99.0)));
+            let icon = f.next_tier.and_then(|t| names.rank(t)).and_then(|r| r.icon);
+            part().flex().gap(px(12.0)).child(rank_icon(icon.as_ref(), 40.0, window, cx)).child(
+                div().min_w_0().child(big(chance, INK)).child(small(format!("to reach {n} within 10 games"))).child(small(format!("{w} win{} away without a loss", if w == 1 { "" } else { "s" }))),
+            )
+        });
+        let sentence = if p > even {
+            format!("{you} win about {p}%. {even}% is enough to hold {your} rank, so {} climb{}.", you.to_lowercase(), if v.is_me { "" } else { " over time" })
+        } else {
+            format!("{you} win about {p}%, and it takes {even}% to hold {your} rank.")
+        };
+        Some(
+            panel()
+                .p(px(20.0))
+                .child(div().flex().justify_between().child(div().t_xs().text_color(FAINT).child("Climbing")).child(div().t_xs().text_color(FAINT).child("From the last 20 games and this act’s RR")))
+                .child(
+                    div()
+                        .mt(px(12.0))
+                        .flex()
+                        .gap(px(24.0))
+                        .children(to_next)
+                        .child(part().child(big(format!("{} RR", signed(each, 1)), if each >= 0.0 { WIN } else { LOSS })).child(small("in an average game".into())).child(small(format!(
+                            "a win {} · a loss {}",
+                            signed(e.win_raw, 0),
+                            signed(-e.loss_raw, 0)
+                        ))))
+                        .child(part().child(big(format!("{even}%"), INK)).child(small(format!("wins hold {your} rank"))).child(small(format!("{your} rate is about {p}%")))),
+                )
+                .child(bar)
+                .child(div().mt(px(12.0)).t_sm().text_color(MUTED).child(sentence)),
+        )
+    }
+
+    fn forecast(&self, e: &Estimate) -> Option<Div> {
         let f = &e.forecast;
         let pill = || div().flex().gap(px(4.0)).rounded(px(18.0)).bg(white(0.06)).px(px(16.0)).py(px(12.0)).t_sm().text_color(INK);
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(px(12.0))
-            .children(f.wins_to_next.zip(f.next_tier).map(|(w, t)| {
-                pill().child(format!("About {w} win{} to {}", if w == 1 { "" } else { "s" }, name(t as f64))).child(div().text_color(FAINT).child(format!(
-                    "({} → {})",
-                    name(e.my_tier as f64),
-                    name(t as f64)
-                )))
-            }))
-            .children(f.loss_cost.map(|l| pill().child("A loss costs about").child(div().tabular().text_color(LOSS).child(format!("−{l} RR")))))
-            .when(f.skip_possible, |d| d.child(pill().bg(alpha(WIN, 0.12)).semibold().text_color(WIN).child("Division skip possible")))
-            .children(f.rr_factor.map(|x| {
-                pill()
-                    .bg(alpha(LOSS, 0.1))
-                    .child("With your current party:")
-                    .child(div().semibold().text_color(LOSS).child(format!("RR ×{x:.2}")))
-                    .child(div().text_color(FAINT).child("(already in these numbers)"))
-            }))
+        (f.skip_possible || f.rr_factor.is_some()).then(|| {
+            div().flex().flex_wrap().gap(px(12.0)).when(f.skip_possible, |d| d.child(pill().bg(alpha(WIN, 0.12)).semibold().text_color(WIN).child("Division skip possible"))).children(f.rr_factor.map(
+                |x| {
+                    pill()
+                        .bg(alpha(LOSS, 0.1))
+                        .child("With your current party:")
+                        .child(div().semibold().text_color(LOSS).child(format!("RR ×{x:.2}")))
+                        .child(div().text_color(FAINT).child("(already in these numbers)"))
+                },
+            ))
+        })
     }
 
     fn table(&self, e: &Estimate, v: &MmrView, names: &Names, team: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -1142,7 +1193,7 @@ impl MmrScreen {
             let e = &v.solo;
             return column()
                 .child(self.headline(v, e, &names, None, None, window, cx))
-                .when(e.usable > 0, |d| d.child(self.signals(v, &names, window, cx)).child(self.graph(e, v, &names, false)).child(self.forecast(e)))
+                .when(e.usable > 0, |d| d.children(self.climb(e, v, &names, window, cx)).children(self.forecast(e)).child(self.signals(v, &names, window, cx)).child(self.graph(e, v, &names, false)))
                 .when(!e.matches.is_empty(), |d| d.child(self.table(e, v, &names, false, window, cx)))
                 .child(div().t_xs().text_color(FAINT).child(format!("Estimate from {} RR changes and lobby ranks. Riot doesn’t show real MMR.", if me { "your" } else { "their" })));
         }
@@ -1194,8 +1245,9 @@ impl MmrScreen {
             .child(self.headline(v, e, &names, Some(under), Some(extra), window, cx))
             .child(self.tiles(t, v.penalty))
             .child(self.squad(v, t, &names, window, cx))
+            .children(self.climb(e, v, &names, window, cx))
+            .children(self.forecast(e))
             .child(self.graph(e, v, &names, true))
-            .child(self.forecast(e))
             .child(self.table(e, v, &names, true, window, cx))
             .child(foot)
     }

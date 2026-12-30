@@ -129,7 +129,7 @@ impl CareerService {
 
     fn input(&self, tier: i64, rr: i64, updates: &[Update]) -> Input {
         let now = self.time.wall_ms();
-        Input { updates: updates.to_vec(), tier, rr, act: self.players.content().act(now).map(|a| (a.0.to_owned(), a.1)), now, ..Default::default() }
+        Input { updates: updates.to_vec(), tier, rr, act: self.players.content().act(now).map(|a| (a.0.to_owned(), a.1)), now, recent: true, ..Default::default() }
     }
 
     async fn read_matches(&self, who: &str, ids: Vec<String>, priority: f64) -> Vec<Read> {
