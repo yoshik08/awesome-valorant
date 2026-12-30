@@ -56,7 +56,7 @@ fn label(t: impl Into<SharedString>) -> Div {
 }
 
 fn field(i: &Entity<InputState>, w: f32) -> Div {
-    div().flex().w(px(w)).h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
+    div().flex().w(px(w)).h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).reached().child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
 }
 
 fn riot_id(id: impl Into<ElementId>, name: &str, tag: &str, model: &Entity<Model>) -> Div {
@@ -368,7 +368,7 @@ impl Hub {
                     .hover(|s| s.bg(white(0.08)))
                     .child(icon(if watched { "star-fill" } else { "star-regular" }, 14.0, if watched { WARN } else { FAINT }))
                     .tooltip(tooltip(if watched { "Watching: you get a notification when they come online or finish a match" } else { "Watch: tell me when they come online or finish a match" }))
-                    .on_click(cx.listener(move |s, _, _, cx| s.watch(&who, cx))),
+                    .press(cx.listener(move |s, _, _, cx| s.watch(&who, cx))),
             )
             .child(
                 div()
@@ -378,7 +378,7 @@ impl Hub {
                     .hover(|s| s.bg(white(0.08)))
                     .tooltip(tooltip("Open profile"))
                     .child(icon("arrow-right-bold", 14.0, FAINT))
-                    .on_click(self.open_player(f.puuid.clone())),
+                    .press(self.open_player(f.puuid.clone())),
             )
     }
 
@@ -414,7 +414,7 @@ impl Hub {
                         .t_sm()
                         .hover(|s| s.bg(white(0.04)))
                         .child(riot_id(ElementId::Name(format!("kept-{}", f.puuid).into()), &f.name, &f.tag, &self.model))
-                        .on_click(self.open_player(f.puuid.clone()))
+                        .press(self.open_player(f.puuid.clone()))
                 })
                 .collect();
             return panel()
@@ -625,7 +625,7 @@ impl Hub {
                     .child(div().w(px(130.0)).child(rank))
                     .child(div().w(px(80.0)).text_right().tabular().text_color(INK).child(format!("{} RR", p.rr)))
                     .child(div().w(px(64.0)).text_right().tabular().text_color(MUTED).child(format!("{} W", p.wins)))
-                    .when(!p.anonymized && !p.tag.is_empty(), |d| d.hover(|s| s.bg(white(0.03))).on_click(self.open_player(who))),
+                    .when(!p.anonymized && !p.tag.is_empty(), |d| d.hover(|s| s.bg(white(0.03))).press(self.open_player(who))),
             );
         }
         let empty = rows.is_empty() && v.is_some() && !self.board.busy;
@@ -690,7 +690,7 @@ impl Hub {
                     .child(div().relative().w(px(w)).h(px(h)).flex_none().children(picture))
                     .child(div().flex_1().min_w_0().truncate().child(name(x)))
                     .children(x["role"].as_str().map(|r| div().t_2xs().text_color(FAINT).child(r.to_owned())))
-                    .on_click(cx.listener(move |s, _, _, cx| {
+                    .press(cx.listener(move |s, _, _, cx| {
                         s.picked[kind] = Some(id.clone());
                         cx.notify();
                     })),
@@ -708,7 +708,19 @@ impl Hub {
             .h(px(height))
             .flex_none()
             .overflow_hidden()
-            .child(div().id("lists").size_full().overflow_y_scroll().track_scroll(&self.list.handle).child(div().on_scroll(wheel).py(px(4.0)).children(rows)))
+            .child(
+                div().id("lists").size_full().overflow_y_scroll().track_scroll(&self.list.handle).child(
+                    div()
+                        .on_key_up(cx.listener(|s, e, _, cx| {
+                            if s.list.reveal(e) {
+                                cx.notify()
+                            }
+                        }))
+                        .on_scroll(wheel)
+                        .py(px(4.0))
+                        .children(rows),
+                ),
+            )
             .relative()
             .children(self.list.bar());
         let w = width - side - 20.0;

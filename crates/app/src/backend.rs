@@ -74,6 +74,8 @@ pub struct Config {
     pub valorant: PathBuf,
     /// Snapshots of your data, outside the data folder.
     pub vault: PathBuf,
+    /// SexyVal's data folder: read once, on the first start, and never written.
+    pub sexyval: Option<PathBuf>,
     /// The same folder as `valorant`, only where Stretch and Boost may write to it.
     pub game_files: Option<PathBuf>,
 }
@@ -90,7 +92,10 @@ impl Config {
         let vault = if mock.is_some() || var("AWESOME_VALORANT_DATA").is_some() { data.join("Vault") } else { local_app.join("Awesome Valorant").join("Vault") };
         let demos = if mock.is_some() { data.join("demos") } else { game.join("Demos") };
         let game_files = (mock.is_some() || sv_core::pc::REAL).then(|| game.join("Config"));
-        Self { data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED"), val_base: local("SEXYVAL_VAL_BASE") }
+        // A run on other data has its own, if any. On this PC's own data it waits for the owner's word, like the account.
+        let own_data = mock.is_none() && var("AWESOME_VALORANT_DATA").is_none() && sv_core::pc::REAL;
+        let sexyval = var("AV_SEXYVAL").map(PathBuf::from).or_else(|| own_data.then(|| PathBuf::from(var("APPDATA").unwrap_or_default()).join("SexyVal")));
+        Self { sexyval, data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED"), val_base: local("SEXYVAL_VAL_BASE") }
     }
 }
 

@@ -334,6 +334,9 @@ fn main() {
     let Some((tray, mut asks)) = tray::start(&config.data, !is_off_screen() || std::env::var_os("AV_TRAY").is_some()) else { return };
     sign_in::sweep(&config.data, "sign-in-page-");
     sign_in::sweep(&config.data, "riot-page-");
+    let moved = config.sexyval.as_ref().is_some_and(|from| sv_core::moving::bring_over(from, &config.data, &config.vault));
+    let to = config.data.clone();
+    std::thread::spawn(move || sv_core::moving::bring_matches(&to));
     let resumed = updates::resume(&config.data);
     let news = news::updated_from(&config.data);
     // Started by Windows, or by an update that found it in the tray: it stays there, and never touches the graphics card.
@@ -376,6 +379,10 @@ fn main() {
             }
         })
         .detach();
+        if moved {
+            let words = "Your SexyVal data came along: settings, history, watchlist and spending. Saved Riot accounts sign in once more.";
+            model.update(cx, |m, cx| m.toast(backend::Level::Ok, words.into(), cx));
+        }
         let main = cx.default_global::<Main>();
         main.news = news;
         main.headless = hidden;

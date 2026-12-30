@@ -202,7 +202,7 @@ impl Past {
             cells.push(match skin {
                 Some(s) => {
                     let open = self.open_skin(&s.id, i.discounted_price, i.base_price, None, format!("Bundle: {name}"));
-                    previewed(cell, id, skin, size, window).hover(|s| s.bg(rgb(0x141416))).on_click(move |_, w, cx| open(w, cx))
+                    previewed(cell, id, skin, size, window).hover(|s| s.bg(rgb(0x141416))).press(move |_, w, cx| open(w, cx))
                 }
                 None => cell,
             });
@@ -347,6 +347,7 @@ impl Past {
                     .bg(white(0.08))
                     .px(px(14.0))
                     .child(icon("magnifying-glass-regular", 14.0, FAINT))
+                    .reached()
                     .child(Input::new(&self.search).text_size(px(13.0)).px_0().appearance(false)),
             );
         let chips: Vec<_> = found
@@ -367,7 +368,7 @@ impl Past {
                     .hover(|s| s.bg(white(0.14)))
                     .child(name.clone())
                     .child(div().text_color(MUTED).child(format!("· {} · last {}", s.text(), short_day(&s.last))))
-                    .on_click(move |_, _, cx| me.update(cx, |s, cx| s.turn_to(last.clone(), cx)))
+                    .press(move |_, _, cx| me.update(cx, |s, cx| s.turn_to(last.clone(), cx)))
             })
             .collect();
         let none = q.chars().count() >= 2 && found.is_empty();
@@ -470,7 +471,7 @@ impl Past {
                     .when(known, |d| d.hover(|s| s.bg(white(0.08))))
                     .child(head)
                     .child(body)
-                    .on_click(move |_, w, cx| open.update(cx, |s, cx| s.open_day(&date, w, cx))),
+                    .press(move |_, w, cx| open.update(cx, |s, cx| s.open_day(&date, w, cx))),
             );
         }
         let turn = |id: &'static str, name: &'static str, tip: &'static str, by: i64| {
@@ -572,7 +573,7 @@ impl Render for DaySheet {
             };
             previewed(d, id, skin, size, window)
                 .hover(|s| s.bg(white(0.04)))
-                .on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_skin(OpenSkin { skin: skin_id.clone(), ctx: ctx.clone() }, w, cx)))
+                .press(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_skin(OpenSkin { skin: skin_id.clone(), ctx: ctx.clone() }, w, cx)))
         };
         let day = self.day.clone();
         let daily: Vec<_> = day.daily.iter().enumerate().map(|(n, i)| row(i, n, false, cx)).collect();

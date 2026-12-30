@@ -305,7 +305,7 @@ impl PartyScreen {
 
     fn side(&self, p: &Party, width: f32, cx: &mut Context<Self>) -> Div {
         let field = |i: &Entity<InputState>| {
-            div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
+            div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).reached().child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
         };
         let access = |id: &'static str, t: &'static str, open: bool, cx: &mut Context<Self>| {
             let on = p.accessibility.as_deref() == Some(if open { "OPEN" } else { "CLOSED" });

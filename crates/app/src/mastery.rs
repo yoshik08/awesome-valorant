@@ -102,7 +102,7 @@ fn dash(n: Option<i64>) -> String {
 }
 
 fn link(id: &'static str, text: &'static str, url: &'static str) -> Stateful<Div> {
-    div().id(id).text_color(INK).underline().child(text).on_click(move |_, _, cx| crate::out::web(url, cx))
+    div().id(id).text_color(INK).underline().child(text).press(move |_, _, cx| crate::out::web(url, cx))
 }
 
 impl MasteryScreen {
@@ -248,6 +248,7 @@ impl MasteryScreen {
             State::Progress => format!("Lifetime {}", a.lifetime_level.unwrap_or(0)),
         };
         let open = id.clone();
+        let turn = cx.listener(move |s, _, _, cx| s.turn_to(Some(open.clone()), cx));
         div()
             .id(ElementId::Name(format!("agent-{id}").into()))
             .relative()
@@ -289,7 +290,7 @@ impl MasteryScreen {
                     cx.notify();
                 })
             })
-            .on_click(cx.listener(move |s, _, _, cx| s.turn_to(Some(open.clone()), cx)))
+            .press_card(ElementId::Name(format!("ring-{id}").into()), 28.0, window, cx, turn)
     }
 
     fn act_bar(a: &AgentView) -> Div {

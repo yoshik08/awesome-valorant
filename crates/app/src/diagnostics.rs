@@ -116,7 +116,7 @@ impl Render for Diagnostics {
                     .t_sm()
                     .map(|d| if on { d.bg(white(0.1)).text_color(INK) } else { d.text_color(MUTED).hover(|s| s.text_color(INK)) })
                     .child(name)
-                    .on_click(move |_, _, cx| me.update(cx, |s, cx| s.pick(name, cx)))
+                    .press(move |_, _, cx| me.update(cx, |s, cx| s.pick(name, cx)))
             }))
         });
         let copy = me.clone();

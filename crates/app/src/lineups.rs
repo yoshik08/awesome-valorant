@@ -444,7 +444,7 @@ impl Lineups {
                     .map(|d| if on { d.bg(white(0.14)) } else { d.hover(|s| s.bg(white(0.06)).text_color(INK)) })
                     .child(picture.when(!on, |d| d.opacity(0.7)))
                     .child(div().w_full().truncate().text_center().child(name.clone()))
-                    .on_click(cx.listener(move |s, _, _, cx| {
+                    .press(cx.listener(move |s, _, _, cx| {
                         s.agent = i;
                         s.read(false, cx);
                     })),
@@ -511,7 +511,7 @@ impl Lineups {
                     .map(|d| if only { d.bg(WHITE).text_color(BLACK) } else { d.bg(white(0.08)).text_color(MUTED).hover(|s| s.text_color(INK)) })
                     .child(icon(if only { "star-fill" } else { "star-bold" }, 13.0, if only { BLACK } else { MUTED }))
                     .child("Favourites")
-                    .on_click(cx.listener(|s, _, _, cx| {
+                    .press(cx.listener(|s, _, _, cx| {
                         s.only_stars = !s.only_stars;
                         cx.notify();
                     })),
@@ -558,7 +558,7 @@ impl Lineups {
                     .hover(|s| s.text_color(INK).underline())
                     .child("Blitz.gg")
                     .child(icon("arrow-square-out-bold", 11.0, MUTED))
-                    .on_click(move |_, _, cx| crate::out::web(&source, cx)),
+                    .press(move |_, _, cx| crate::out::web(&source, cx)),
             )
             .child(", fetched when you open an agent and map and kept for a day.");
         if shown.is_empty() {
@@ -605,7 +605,7 @@ impl Lineups {
                             .text_color(BLACK)
                             .child((i + 1).to_string())
                             .tooltip(tooltip(t.title.clone()))
-                            .on_click(cx.listener(move |s, _, w, cx| s.open(&tip, w, cx))),
+                            .press(cx.listener(move |s, _, w, cx| s.open(&tip, w, cx))),
                     )
                 })
                 .collect();
@@ -639,6 +639,7 @@ impl Lineups {
             let picture = t.thumbnail.as_ref().and_then(|u| art(std::slice::from_ref(u), w - 2.0, h, Look::Cover, 0.0, 1.0, 0.0, window, cx));
             let (id, tip, k) = (t.id.clone(), (*t).clone(), key(t));
             let starred = self.stars.contains(&k);
+            let show = cx.listener(move |s, _, w, cx| s.open(&tip, w, cx));
             cards.push(
                 div()
                     .id(ElementId::Name(format!("tip-{}", t.id).into()))
@@ -704,7 +705,7 @@ impl Lineups {
                                     .bg(alpha(BLACK, 0.7))
                                     .child(icon(if starred { "star-fill" } else { "star-bold" }, 14.0, if starred { WARN } else { alpha(INK, 0.7) }))
                                     .tooltip(tooltip(if starred { "Remove from favourites" } else { "Add to favourites" }))
-                                    .on_click(cx.listener(move |s, _, _, cx| {
+                                    .press(cx.listener(move |s, _, _, cx| {
                                         cx.stop_propagation();
                                         s.star(k.clone(), cx);
                                     })),
@@ -719,7 +720,7 @@ impl Lineups {
                         }
                         cx.notify();
                     }))
-                    .on_click(cx.listener(move |s, _, w, cx| s.open(&tip, w, cx))),
+                    .press_card(("tip-ring", i), 18.0, window, cx, show),
             );
         }
         let (row, scroll) = (self.row.clone(), self.scroll.handle.clone());
@@ -781,7 +782,7 @@ impl Lineups {
                     .text_color(MUTED)
                     .hover(|s| s.text_color(INK))
                     .child(u.clone())
-                    .on_click(move |_, _, cx| crate::out::web(&to, cx))
+                    .press(move |_, _, cx| crate::out::web(&to, cx))
             });
             let me = cx.entity();
             list.push(
@@ -808,7 +809,7 @@ impl Lineups {
         }
         let none = list.is_empty();
         let field = |i: &Entity<InputState>| {
-            div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
+            div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).reached().child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
         };
         let win = f32::from(window.viewport_size().width);
         let (side, gap) = ((win * 0.28).clamp(290.0, 360.0).floor(), if win >= 1280.0 { 20.0 } else { 16.0 });

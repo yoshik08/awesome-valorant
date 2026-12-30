@@ -8,6 +8,7 @@ use crate::shell::{OpenSkin, Shell};
 use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
+use gpui_kit::base::FocusTrapElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::json;
@@ -352,7 +353,7 @@ impl Sheet {
                 .child(div().flex_1().min_w_0().truncate().t_sm().medium().text_color(INK).child(level_label(l, i)))
                 .when(l.video.is_some(), |d| d.child(icon("play-fill", 11.0, if on { INK } else { FAINT })))
                 .children(levels[i].map(|o| dot(6.0, if o { WIN } else { white(0.2) })))
-                .on_click(cx.listener(move |s, _, w, cx| s.select(Selected::Level(i), w, cx)))
+                .press(cx.listener(move |s, _, w, cx| s.select(Selected::Level(i), w, cx)))
         };
         let level_rows: Vec<_> = skin.levels.iter().enumerate().map(level).collect();
         let head = div().mb(px(12.0)).flex().items_center().justify_between().child(div().t_head(16.0).text_color(INK).child("Levels")).when(clips > 1, |d| {
@@ -367,7 +368,7 @@ impl Sheet {
                     .text_color(if sequence { FAINT } else { MUTED })
                     .child(icon("play-fill", 12.0, if sequence { FAINT } else { MUTED }))
                     .child(if sequence { "Playing all" } else { "Play all" })
-                    .when(!sequence, |d| d.hover(|s| s.text_color(INK)).on_click(cx.listener(|s, _, w, cx| s.play_all(w, cx)))),
+                    .when(!sequence, |d| d.hover(|s| s.text_color(INK)).press(cx.listener(|s, _, w, cx| s.play_all(w, cx)))),
             )
         });
         let mut swatches = Vec::new();
@@ -391,7 +392,7 @@ impl Sheet {
                         dot(16.0, SHEET).absolute().right(px(-4.0)).top(px(-4.0)).p(px(2.0)).child(dot(12.0, if o { WIN } else { Rgba { a: 1.0, ..white(0.0) } }).when(!o, |d| d.bg(rgb(0x454546))))
                     }))
                     .tooltip(tooltip(named))
-                    .on_click(cx.listener(move |s, _, w, cx| s.select(Selected::Variant(i), w, cx))),
+                    .press(cx.listener(move |s, _, w, cx| s.select(Selected::Variant(i), w, cx))),
             );
         }
         let which = match self.selected {
@@ -441,7 +442,18 @@ impl Render for Sheet {
                         .relative()
                         .w(px(w - stage))
                         .h_full()
-                        .child(div().id("info").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(div().on_scroll(wheel).child(right)))
+                        .child(
+                            div().id("info").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
+                                div()
+                                    .on_key_up(cx.listener(|s, e, _, cx| {
+                                        if s.scroll.reveal(e) {
+                                            cx.notify()
+                                        }
+                                    }))
+                                    .on_scroll(wheel)
+                                    .child(right),
+                            ),
+                        )
                         .children(self.scroll.bar()),
                 )
             }
@@ -449,7 +461,6 @@ impl Render for Sheet {
         let me = cx.entity();
         div()
             .id("sheet")
-            .track_focus(&self.focus)
             .key_context("Sheet")
             .occlude()
             .absolute()
@@ -485,6 +496,7 @@ impl Render for Sheet {
                     .child(div().absolute().size_full().rounded(px(32.0)).border_1().border_color(white(0.1)))
                     .child(div().absolute().right(px(16.0)).top(px(16.0)).child(round_button("close", "x-bold", 16.0, "Close (Esc)", Some(click(move |_, cx| me.update(cx, |s, cx| s.close(cx))))))),
             )
+            .focus_trap("sheet", &self.focus)
     }
 }
 

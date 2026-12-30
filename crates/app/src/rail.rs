@@ -150,7 +150,20 @@ impl RenderOnce for Rolling {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let own = window.use_keyed_state((self.id.clone(), "rail"), cx, |_, _| (ScrollHandle::new(), Pull::default())).read(cx).clone();
         let (handle, pull) = self.kept.unwrap_or(own);
-        let area = div().id(self.id).track_scroll(&handle);
+        let (to, across) = (handle.clone(), self.across);
+        let area = div().id(self.id).track_scroll(&handle).on_key_up(move |e, window, _| {
+            let Some(b) = crate::ui::reveal(e) else { return };
+            let (view, mut at) = (to.bounds(), to.offset());
+            if across {
+                at.x -= px(crate::motion::shift((b.left().into(), b.right().into()), (view.left().into(), view.right().into())));
+                at.x = at.x.clamp(-to.max_offset().x, px(0.0));
+            } else {
+                at.y -= px(crate::motion::shift((b.top().into(), b.bottom().into()), (view.top().into(), view.bottom().into())));
+                at.y = at.y.clamp(-to.max_offset().y, px(0.0));
+            }
+            to.set_offset(at);
+            window.refresh();
+        });
         let area = if self.across {
             // Only a body that may not shrink is measured wider than its box.
             area.flex().w_full().overflow_x_scroll().restrict_scroll_to_axis().child(div().flex_none().child(self.body))

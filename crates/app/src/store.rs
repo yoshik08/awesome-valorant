@@ -348,6 +348,11 @@ impl Render for Store {
             .child(
                 div().id("store").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
                     div()
+                        .on_key_up(cx.listener(|s, e, _, cx| {
+                            if s.scroll.reveal(e) {
+                                cx.notify();
+                            }
+                        }))
                         .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                             if s.scroll.wheel(e) {
                                 crate::preview::scrolled(cx.entity_id(), cx);

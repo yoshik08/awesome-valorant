@@ -588,7 +588,11 @@ pub fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, wind
         }
         "key" => {
             if let Ok(k) = Keystroke::parse_with_os(arg, OperatingSystem::Windows) {
-                window.dispatch_keystroke(k, cx);
+                window.dispatch_keystroke(k.clone(), cx);
+                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: k }), cx);
+                if arg.ends_with("tab") {
+                    say(format!("tab: {} at {:?}", window.focused(cx).is_some(), crate::ui::reached()));
+                }
             }
         }
         "shot" => {

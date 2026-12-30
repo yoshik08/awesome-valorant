@@ -8,6 +8,7 @@ use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
 use crate::{preview, settings, thumb};
+use gpui_kit::base::FocusTrapElement;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -224,6 +225,7 @@ impl Render for Palette {
             })
             .collect();
         let none = rows.is_empty();
+        let inside = window.use_keyed_state("palette-inside", cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let (away, keys) = (self.shell.clone(), me.clone());
         let esc = self.shell.clone();
         div()
@@ -301,7 +303,8 @@ impl Render for Palette {
                             .text_color(FAINT)
                             .child("↑↓ choose · Enter open")
                             .child("Ctrl+1…0 jumps to sidebar items"),
-                    ),
+                    )
+                    .focus_trap("palette-box", &inside),
             )
     }
 }

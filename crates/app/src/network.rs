@@ -148,6 +148,7 @@ impl Network {
             .bg(white(0.08))
             .px(px(14.0))
             .font_family(MONO)
+            .reached()
             .child(Input::new(&self.proxy).text_size(px(12.0)).px_0().appearance(false));
         let warp = self.warp.as_ref().map(|(mode, _)| {
             let is_proxy = mode.as_deref().is_some_and(|m| m.to_lowercase().contains("proxy"));

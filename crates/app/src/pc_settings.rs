@@ -39,7 +39,7 @@ fn chip(id: impl Into<ElementId>, on: bool, dim: bool, text: impl Into<SharedStr
         .map(|d| if on { d.bg(WHITE).text_color(BLACK) } else { d.bg(white(0.08)).text_color(INK).hover(|s| s.bg(white(0.14))) })
         .active(|s| s.opacity(0.8))
         .child(div().when(dim, |d| d.opacity(0.5)).child(text.into()))
-        .on_click(move |_, w, cx| click(w, cx))
+        .press(move |_, w, cx| click(w, cx))
 }
 
 /// Nothing below really happens yet, and it is said where it would.
@@ -155,7 +155,7 @@ impl PcSettings {
         };
         let boxes = custom.then(|| {
             let field = |i: &Entity<InputState>| {
-                div().flex().w(px(84.0)).h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
+                div().flex().w(px(84.0)).h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).reached().child(Input::new(i).text_size(px(13.0)).px_0().appearance(false))
             };
             let me = me.clone();
             div()

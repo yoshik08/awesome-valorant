@@ -227,6 +227,11 @@ impl Shell {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let subs = vec![
+            // Tab is an action to GPUI: key listeners never hear it.
+            cx.intercept_keystrokes(|e, window, cx| {
+                pictures::touched(cx);
+                crate::ui::heard(&e.keystroke, window);
+            }),
             cx.observe(&model, |s: &mut Self, m, cx| {
                 // Another account: what was open belongs to the one before.
                 let now = m.read(cx).session.as_ref().and_then(|s| s.puuid.clone());
@@ -610,7 +615,7 @@ impl Shell {
                 .when(!on, |d| d.hover(|s| s.text_color(INK)))
                 .child(icon(if on { i.3 } else { i.2 }, 20.0, fg))
                 .child(i.1)
-                .on_click(cx.listener(move |s, _, _, cx| s.go(view, cx)))
+                .press(cx.listener(move |s, _, _, cx| s.go(view, cx)))
         };
         let [hy] = glide("highlight", [at.unwrap_or(y)], 360, window, cx);
         let groups: Vec<_> = GROUPS.iter().map(|g| div().flex().flex_col().gap(px(1.0)).children(g.iter().map(|i| item(i, cx)).collect::<Vec<_>>())).collect();
@@ -663,7 +668,7 @@ impl Shell {
                     .child(icon("magnifying-glass-bold", 15.0, MUTED))
                     .child(div().flex_1().child("Search"))
                     .child(div().rounded(px(8.0)).bg(white(0.08)).px(px(6.0)).py(px(1.0)).t_2xs().text_color(FAINT).child("Ctrl K"))
-                    .on_click(cx.listener(|s, _, window, cx| s.toggle_palette(window, cx))),
+                    .press(cx.listener(|s, _, window, cx| s.toggle_palette(window, cx))),
             )
             .child(
                 div()
@@ -735,7 +740,7 @@ impl Shell {
                 .py(px(12.0))
                 .child(icon(glyph, 18.0, color))
                 .child(div().flex_1().min_w_0().t_sm().text_color(alpha(INK, 0.9)).child(t.text.clone()))
-                .child(div().id("dismiss").child(icon("x-bold", 14.0, FAINT)).on_click(move |_, _, cx| model.update(cx, |m, cx| m.dismiss(id, cx))))
+                .child(div().id("dismiss").child(icon("x-bold", 14.0, FAINT)).press(move |_, _, cx| model.update(cx, |m, cx| m.dismiss(id, cx))))
         };
         div().absolute().right(px(20.0)).bottom(px(20.0)).w(px(360.0)).flex().flex_col().gap(px(8.0)).children(m.toasts.iter().map(one))
     }

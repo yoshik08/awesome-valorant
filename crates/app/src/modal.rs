@@ -5,6 +5,7 @@ use crate::shell::Shell;
 use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
+use gpui_kit::base::FocusTrapElement;
 use gpui_kit::*;
 use std::time::Instant;
 
@@ -36,7 +37,6 @@ impl Frame {
             .child(
                 div()
                     .id(self.id)
-                    .track_focus(&self.focus)
                     .occlude()
                     .on_key_down(move |e, window, cx| {
                         if e.keystroke.key == "escape" {
@@ -56,7 +56,8 @@ impl Frame {
                     .bg(SHEET)
                     .border_1()
                     .border_color(white(0.1))
-                    .child(crate::rail::rolling((ElementId::from(self.id), "list"), body).max_height(v.height - px(102.0))),
+                    .child(crate::rail::rolling((ElementId::from(self.id), "list"), body).max_height(v.height - px(102.0)))
+                    .focus_trap(self.id, &self.focus),
             )
     }
 }

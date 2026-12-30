@@ -1,6 +1,7 @@
 // Runs the app against SexyVal 3.0.1's mock Riot server and the fake /val server, all on this PC.
 //
-//   node tools/run.mjs [--show] [--hidden] [--data <folder>] [--no-client] [--exe <file>] [--size 1280x800] [--shots <folder>] [step ...]
+//   node tools/run.mjs [--show] [--hidden] [--data <folder>] [--no-client] [--fault <query,…>] [--exe <file>] [--size 1280x800] [--shots <folder>] [step ...]
+// --fault breaks the mock before the app starts, e.g. match=authorize&status=500&times=99.
 //
 // Steps (see crates/app/src/shots.rs) need a build with `--features shots`. Without --show the window opens far
 // off-screen and never takes focus. --no-client hides the mock's Riot Client, so only a saved sign-in works.
@@ -21,6 +22,7 @@ const data = resolve(root, opt('--data', 'scratch/run'))
 const exe = resolve(root, opt('--exe', 'target/release/awesome-valorant.exe'))
 const size = opt('--size')
 const hidden = flag('--hidden')
+const fault = opt('--fault')
 const shots = resolve(root, opt('--shots', 'scratch/shots'))
 mkdirSync(data, { recursive: true })
 mkdirSync(shots, { recursive: true })
@@ -41,6 +43,7 @@ const [mock, val] = await Promise.all([
   start('node', [join(root, '.ref/sexyval-3.0.1/dist-electron/mock/standalone.js'), '0'], { cwd: join(root, '.ref/sexyval-3.0.1'), env }, /control: (http:\/\/[^/]+)\/__mock/),
   start(join(root, 'target/fast/fake-val.exe'), [], {}, /fake-val: (\S+)/)
 ])
+if (fault) for (const f of fault.split(',')) await fetch(`${mock}/__mock/fault?${f}`)
 const app = spawn(exe, hidden ? ['--hidden'] : [], {
   stdio: 'inherit',
   env: {

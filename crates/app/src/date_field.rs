@@ -93,7 +93,7 @@ impl RenderOnce for DateField {
             .child(self.value.as_deref().map_or(self.none.unwrap_or("Pick a date").to_owned(), said))
             .child(icon("calendar-blank-regular", 14.0, MUTED))
             .when(open.is_some(), |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
-            .on_click(move |_, _, cx| {
+            .press(move |_, _, cx| {
                 flip.update(cx, |s, cx| {
                     *s = if s.0.is_some() { (None, String::new()) } else { (Some(Instant::now()), start.clone()) };
                     cx.notify();

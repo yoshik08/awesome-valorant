@@ -6,6 +6,7 @@ use crate::theme::white;
 use crate::theme::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 use sv_shared::pricing::{PriceQuote, describe_quote};
@@ -15,6 +16,79 @@ pub type Click = Rc<dyn Fn(&mut Window, &mut App)>;
 pub fn click(f: impl Fn(&mut Window, &mut App) + 'static) -> Click {
     Rc::new(f)
 }
+
+#[cfg(feature = "shots")]
+thread_local!(static REACHED: Cell<Option<Bounds<Pixels>>> = const { Cell::new(None) });
+thread_local! {
+    /// Tab was used once. Until then no control has to know where it is.
+    static TABBED: Cell<bool> = const { Cell::new(false) };
+    /// The control Tab just went to, on its way up to the scrolling area it is in.
+    static REVEAL: Cell<Option<Bounds<Pixels>>> = const { Cell::new(None) };
+}
+
+/// Any key, before anything else hears of it.
+pub fn heard(k: &Keystroke, window: &mut Window) {
+    if k.key == "tab" {
+        // Left by a control that nothing scrolls, like the sidebar's.
+        REVEAL.set(None);
+        if !TABBED.replace(true) {
+            window.refresh();
+        }
+    }
+}
+/// For checks: the control Tab went to last, if it is one of ours.
+#[cfg(feature = "shots")]
+pub fn reached() -> Option<Bounds<Pixels>> {
+    REACHED.take()
+}
+/// Where the control is that Tab went to. Whoever scrolls it into sight takes it.
+pub fn reveal(e: &KeyUpEvent) -> Option<Bounds<Pixels>> {
+    (e.keystroke.key == "tab").then(|| REVEAL.take()).flatten()
+}
+
+/// Something to press that is not a `Btn`: with the mouse, or with Tab and then Enter or Space.
+pub trait Press: Sized {
+    fn press(self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
+    /// For a card whose picture would cover the ring: it is drawn on top, with these corners.
+    fn press_card(self, id: impl Into<ElementId>, corners: f32, window: &mut Window, cx: &mut App, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
+}
+impl Press for Stateful<Div> {
+    fn press(self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.tab_index(0)
+            // Drawn inside, so nothing moves.
+            .focus_visible(|s| s.shadow(vec![BoxShadow { color: crate::theme::hsla(white(0.9)), offset: point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: true }]))
+            // The key is this control's alone: not the clip's, not the page's.
+            .on_key_down(|e, _, cx| {
+                if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                    cx.stop_propagation();
+                }
+            })
+            .reached()
+            .on_click(f)
+    }
+    fn press_card(self, id: impl Into<ElementId>, corners: f32, window: &mut Window, cx: &mut App, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        let focus = window.use_keyed_state((id.into(), "focus"), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+        let ring = focus.is_focused(window) && window.last_input_was_keyboard();
+        self.track_focus(&focus).when(ring, |d| d.child(div().absolute().top_0().left_0().size_full().rounded(px(corners)).border_2().border_color(white(0.9)))).press(f).focus_visible(|s| s)
+    }
+}
+
+/// Comes into sight when Tab goes to it or to the text field in it.
+pub trait Reached: InteractiveElement + ParentElement + Sized {
+    fn reached(self) -> Self {
+        let at = Rc::new(Cell::new(None));
+        let seen = at.clone();
+        let d = self.on_key_up(move |e, _, _| {
+            if e.keystroke.key == "tab" && REVEAL.get().is_none() {
+                REVEAL.set(at.get());
+                #[cfg(feature = "shots")]
+                REACHED.set(at.get());
+            }
+        });
+        if TABBED.get() { d.child(canvas(move |b, _, _| seen.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()) } else { d }
+    }
+}
+impl<T: InteractiveElement + ParentElement> Reached for T {}
 
 /// A Phosphor icon: `icon("storefront-fill", 20.0, INK)`.
 pub fn icon(name: &'static str, size: f32, color: Rgba) -> Svg {
@@ -78,19 +152,17 @@ impl Btn {
 }
 
 impl RenderOnce for Btn {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let (bg, over, fg) = match self.tone {
             Tone::Default => (white(0.1), white(0.16), INK),
             Tone::Primary => (WHITE, white(0.9), BLACK),
             Tone::Danger => (alpha(LOSS, 0.14), alpha(LOSS, 0.22), LOSS),
             Tone::Ghost => (CLEAR, white(0.06), MUTED),
         };
-        let focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let ghost = self.tone == Tone::Ghost;
         let glyph = self.icon.map(|(name, size)| move || icon(name, size, fg));
         div()
             .id(self.id)
-            .track_focus(&focus)
             .flex()
             .flex_none()
             .items_center()
@@ -106,13 +178,12 @@ impl RenderOnce for Btn {
             .text_color(fg)
             .border_2()
             .border_color(CLEAR)
-            .focus_visible(|s| s.border_color(white(0.9)))
             .children(glyph.filter(|_| !self.after).map(|g| g()))
             .when(!self.label.is_empty(), |d| d.child(self.label))
             .children(glyph.filter(|_| self.after).map(|g| g()))
             .when_some(self.tip, |d, t| d.tooltip(tooltip(t)))
             .map(|d| match self.on_click.filter(|_| !self.disabled) {
-                Some(f) => d.hover(move |s| if ghost { s.bg(over).text_color(INK) } else { s.bg(over) }).active(|s| s.opacity(0.8)).on_click(move |_, w, cx| f(w, cx)),
+                Some(f) => d.hover(move |s| if ghost { s.bg(over).text_color(INK) } else { s.bg(over) }).active(|s| s.opacity(0.8)).press(move |_, w, cx| f(w, cx)),
                 None => d.opacity(0.4),
             })
     }
@@ -121,7 +192,7 @@ impl RenderOnce for Btn {
 /// A round icon button.
 pub fn round_button(id: impl Into<ElementId>, name: &'static str, size: f32, tip: &'static str, on: Option<Click>) -> Stateful<Div> {
     div().id(id.into()).flex().flex_none().size(px(36.0)).items_center().justify_center().rounded_full().bg(white(0.08)).child(icon(name, size, INK)).tooltip(tooltip(tip)).map(|d| match on {
-        Some(f) => d.hover(|s| s.bg(white(0.14))).active(|s| s.opacity(0.8)).on_click(move |_, w, cx| f(w, cx)),
+        Some(f) => d.hover(|s| s.bg(white(0.14))).active(|s| s.opacity(0.8)).press(move |_, w, cx| f(w, cx)),
         None => d.opacity(0.4),
     })
 }
@@ -213,7 +284,8 @@ impl RenderOnce for Segmented {
                     .when(!on, |d| d.hover(|s| s.text_color(INK)))
                     .child(label)
                     .when(self.beta == Some(i), |d| d.child(beta_mark().ml(px(6.0))))
-                    .on_click(move |_, w, cx| f(i, w, cx))
+                    .rounded_full()
+                    .press(move |_, w, cx| f(i, w, cx))
             }))
     }
 }
@@ -251,7 +323,8 @@ pub fn toggle(
         .py(px(14.0))
         .child(div().min_w_0().child(div().t_base().text_color(INK).child(label.into())).when(!hint.is_empty(), |d| d.child(div().mt(px(2.0)).t_sm().text_color(MUTED).child(hint))))
         .child(div().relative().flex_none().w(px(44.0)).h(px(26.0)).rounded_full().bg(track).child(div().absolute().top(px(2.0)).left(px(2.0 + 18.0 * t)).size(px(22.0)).rounded_full().bg(WHITE)))
-        .on_click(move |_, w, cx| change(!on, w, cx))
+        .rounded(px(8.0))
+        .press(move |_, w, cx| change(!on, w, cx))
         .into_any_element()
 }
 
@@ -527,7 +600,7 @@ pub fn menu_button(id: &'static str, label: impl Into<SharedString>, open: bool,
         .hover(|s| s.bg(white(0.12)))
         .child(div().flex_1().whitespace_nowrap().child(label.into()))
         .child(icon("caret-down-bold", 13.0, MUTED).with_transformation(Transformation::rotate(radians(if open { std::f32::consts::PI } else { 0.0 }))))
-        .on_click(move |_, w, cx| on(w, cx))
+        .press(move |_, w, cx| on(w, cx))
 }
 
 /// A button with the choices hanging under it. `open`: since when they show.
@@ -624,8 +697,17 @@ pub fn page<V: Render>(id: &'static str, scroll: &Scroller, of: fn(&mut V) -> &m
             cx.notify();
         }
     });
+    let tabbed = cx.listener(move |s: &mut V, e: &KeyUpEvent, _, cx| {
+        if of(s).reveal(e) {
+            cx.notify();
+        }
+    });
     let inner = div().w(px(width + pad * 2.0)).mx_auto().px(px(pad)).py(px(28.0)).child(body);
-    div().relative().size_full().child(div().id(id).size_full().overflow_y_scroll().track_scroll(&scroll.handle).child(div().on_scroll(wheel).pr(px(GUTTER)).child(inner))).children(bar)
+    div()
+        .relative()
+        .size_full()
+        .child(div().id(id).size_full().overflow_y_scroll().track_scroll(&scroll.handle).child(div().on_scroll(wheel).on_key_up(tabbed).pr(px(GUTTER)).child(inner)))
+        .children(bar)
 }
 
 /// A page's title with something on its right.

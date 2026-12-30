@@ -12,4 +12,4 @@ The first Awesome Valorant: SexyVal for Windows, rebuilt as a native app.
 
 ### Everything you know
 - Store, collection, loadout, live match, overlays, career, estimated MMR, replays, lineups, missions, party and friends.
-- Your settings, history, presets and backups keep their format. SexyVal’s own **.sxyval** files import in Settings › Data & Recovery.
+- **Coming from SexyVal, your settings, history, watchlist, spending, presets and matches come along** on the first start. SexyVal’s own folder stays as it is.

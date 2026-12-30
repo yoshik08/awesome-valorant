@@ -91,7 +91,8 @@ impl Render for PriceSource {
         let busy = s.state == State::Asking;
         let line = |title: &'static str, color: Rgba, hint: String| div().child(div().t_base().text_color(INK).child(title)).child(div().mt(px(2.0)).t_sm().text_color(color).child(hint));
 
-        let field = div().flex().w(px(220.0)).h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(&self.typed).text_size(px(13.0)).px_0().appearance(false));
+        let field =
+            div().flex().w(px(220.0)).h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).reached().child(Input::new(&self.typed).text_size(px(13.0)).px_0().appearance(false));
         let (save, remove) = (cx.entity(), cx.entity());
         let key = div()
             .flex()

@@ -245,7 +245,7 @@ impl Pill {
                     detail
                 })))
                 .when(selected, |d| d.child(icon("check-bold", 16.0, INK)))
-                .when(free, |d| d.on_click(move |_, w, cx| on(w, cx)))
+                .when(free, |d| d.press(move |_, w, cx| on(w, cx)))
         };
         let first = {
             let (me, label) = (me.clone(), client_name.clone().unwrap_or("the Riot Client account".into()));
@@ -423,7 +423,7 @@ impl Render for Pill {
                             .child(div().flex().items_center().gap(px(8.0)).t_sm().medium().text_color(INK).child(dot(8.0, tone)).child(div().min_w_0().truncate().child(head)))
                             .child(div().mt(px(2.0)).pl(px(16.0)).truncate().t_xs().text_color(MUTED).child(sub))
                             .children(warn.map(|w| div().mt(px(4.0)).pl(px(16.0)).truncate().t_2xs().text_color(WARN).child(w)))
-                            .on_click(move |_, _, cx| h.update(cx, |p, cx| p.toggle(Open::Health, cx))),
+                            .press(move |_, _, cx| h.update(cx, |p, cx| p.toggle(Open::Health, cx))),
                     )
                     .child(
                         div()
@@ -440,7 +440,7 @@ impl Render for Pill {
                             .hover(|s| s.bg(white(0.1)))
                             .tooltip(tooltip("Switch Riot account or check for an account change"))
                             .child(icon("users-three-regular", 18.0, if accounts_open { INK } else { MUTED }))
-                            .on_click(move |_, _, cx| a.update(cx, |p, cx| p.toggle(Open::Accounts, cx))),
+                            .press(move |_, _, cx| a.update(cx, |p, cx| p.toggle(Open::Accounts, cx))),
                     ),
             )
             .children(panel)

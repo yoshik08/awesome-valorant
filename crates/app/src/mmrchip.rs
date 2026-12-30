@@ -42,7 +42,7 @@ pub fn mmr_chip(v: Option<&MmrView>, icon: Option<String>, who: String, shell: W
         .child(rank_icon(icon.as_ref(), 20.0, window, cx))
         .child(said)
         .tooltip(tooltip(tip(v.map(|v| (v.solo.confidence, v.solo.usable)))))
-        .on_click(move |_, _, cx| {
+        .press(move |_, _, cx| {
             cx.stop_propagation();
             _ = shell.update(cx, |s, cx| s.open_mmr(who.clone(), cx));
         })

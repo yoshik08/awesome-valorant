@@ -184,7 +184,7 @@ impl Settings {
                 .border_color(if i == on { WHITE } else { CLEAR })
                 .child(div().flex().size(px(38.0)).items_center().justify_center().rounded(px(12.0)).bg(rgb(*tile)).child(glyph))
                 .tooltip(tooltip(*name))
-                .on_click(move |_, _, cx| {
+                .press(move |_, _, cx| {
                     me.update(cx, |s, cx| s.set("appIcon", json!(ICONS[i].0), cx));
                     crate::tray::refresh(cx);
                 })

@@ -6,7 +6,7 @@ use crate::pictures::Look;
 use crate::preview::{self, Card};
 use crate::theme::white;
 use crate::theme::*;
-use crate::ui::{Click, art, glow, icon, owned_mark};
+use crate::ui::{Click, Press, art, glow, icon, owned_mark};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -47,6 +47,7 @@ impl RenderOnce for Tile {
         let picture = art(&self.art, aw, ah, Look::Render, 0.0, 1.0 + 0.045 * t, 4.0 * t, window, cx);
         let light = glow(w, h, SURFACE, self.color, false, 22.0, window, cx);
         let words = div().min_w_0().flex_1().child(div().truncate().t_base().semibold().text_color(INK).child(self.name)).child(div().mt(px(1.0)).truncate().t_xs().text_color(MUTED).child(self.sub));
+        let id2 = self.id.clone();
         div()
             .id(self.id)
             .flex()
@@ -99,6 +100,6 @@ impl RenderOnce for Tile {
                     .child(words)
                     .child(div().flex_none().pt(px(1.0)).child(self.price)),
             )
-            .when_some(self.on_open, |d, f| d.on_click(move |_, w, cx| f(w, cx)))
+            .when_some(self.on_open, |d, f| d.press_card(id2, 14.0, window, cx, move |_, w, cx| f(w, cx)))
     }
 }

@@ -22,6 +22,7 @@ pub mod live;
 pub mod loadout;
 pub mod mastery;
 pub mod mmr;
+pub mod moving;
 pub mod net_route;
 pub mod pc;
 mod player_cache;

@@ -138,6 +138,15 @@ impl Scroller {
         }
         limit > 0.0
     }
+    /// Tab went to a control in here: true when it has to come into sight first.
+    pub fn reveal(&mut self, e: &gpui_kit::KeyUpEvent) -> bool {
+        let Some(b) = crate::ui::reveal(e) else { return false };
+        let view = self.view();
+        let by = shift((b.top().into(), b.bottom().into()), (view.top().into(), view.bottom().into()));
+        self.want = None;
+        self.target = (by != 0.0).then(|| (self.top() + by).clamp(0.0, self.limit()));
+        by != 0.0
+    }
     /// Moves one frame closer to the target. Call from `render`.
     pub fn follow<V: Render>(&mut self, window: &Window, cx: &mut Context<V>) {
         if let Some((top, until)) = self.want {
@@ -169,9 +178,25 @@ impl Scroller {
     }
 }
 
+/// How far to scroll until all of `it` is in `view`, with a little air. What is higher than the view shows its top.
+pub fn shift(it: (f32, f32), view: (f32, f32)) -> f32 {
+    const AIR: f32 = 24.0;
+    let (over, under) = (it.0 - AIR - view.0, it.1 + AIR - view.1);
+    if over < 0.0 || it.1 - it.0 + 2.0 * AIR > view.1 - view.0 { over } else { under.max(0.0) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_tab_reaches_comes_into_sight() {
+        let view = (100.0, 500.0);
+        assert_eq!(shift((200.0, 240.0), view), 0.0);
+        assert_eq!(shift((490.0, 530.0), view), 54.0);
+        assert_eq!(shift((60.0, 100.0), view), -64.0);
+        assert_eq!(shift((300.0, 900.0), view), 176.0);
+    }
 
     #[test]
     fn curves_start_and_end_where_they_should() {

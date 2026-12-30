@@ -476,7 +476,7 @@ impl Players {
         let mut s = self.state();
         if s.lines.insert(id.into(), l.clone()).is_none() {
             s.line_order.push_back(id.into());
-            if s.line_order.len() > 600
+            if s.line_order.len() > 200
                 && let Some(old) = s.line_order.pop_front()
             {
                 s.lines.remove(&old);

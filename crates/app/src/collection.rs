@@ -216,7 +216,7 @@ impl Collection {
                 .text_color(if picked { BLACK } else { INK })
                 .child(icon(glyph, 13.0, if picked { BLACK } else { INK }))
                 .child(label)
-                .on_click(move |_, w, cx| on(w, cx))
+                .press(move |_, w, cx| on(w, cx))
         };
         fn flip(f: &mut SkinFilter, to: SkinSort) {
             f.sort = if f.sort == to { SkinSort::Owned } else { to };
@@ -265,7 +265,7 @@ impl Collection {
                 .children(color.map(|c| dot(10.0, c)))
                 .child(div().flex_1().truncate().text_color(INK).child(name))
                 .children(self.lists.tiers.get(&id).map(|n| div().t_xs().tabular().text_color(FAINT).child(fmt_num(*n as i64))))
-                .on_click(move |_, w, cx| pick(w, cx))
+                .press(move |_, w, cx| pick(w, cx))
         };
         let line = || div().mx(px(10.0)).my(px(8.0)).h(px(1.0)).bg(white(0.08));
         let any = !self.filter.tier_ids.is_empty() || matches!(self.filter.sort, SkinSort::PriceAsc | SkinSort::PriceDesc);
@@ -316,7 +316,7 @@ impl Collection {
                         .text_color(MUTED)
                         .hover(|s| s.bg(white(0.07)).text_color(INK))
                         .child("Reset filters")
-                        .on_click(move |_, w, cx| reset(w, cx)),
+                        .press(move |_, w, cx| reset(w, cx)),
                 )
             });
         let me = cx.entity();
@@ -348,7 +348,7 @@ impl Collection {
             .when(bp, |d| d.child(icon("check-bold", 13.0, BLACK)))
             .child("Exclude BP")
             .tooltip(tooltip(if bp { "Battle Pass, Event Pass and agent-gear rewards are hidden. Click to show them." } else { "Hide Battle Pass, Event Pass and agent-gear rewards" }))
-            .on_click(cx.listener(move |s, _, _, cx| {
+            .press(cx.listener(move |s, _, _, cx| {
                 s.select(
                     |f| {
                         f.exclude_bp = !bp;
@@ -381,7 +381,7 @@ impl Collection {
             .child("Filters")
             .when(active > 0, |d| d.child(div().rounded_full().bg(alpha(BLACK, 0.15)).px(px(6.0)).t_xs().child(active.to_string())))
             .when(open, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
-            .on_click(cx.listener(move |s, _, _, cx| if open { s.close_menu(cx) } else { s.open_menu(Menu::Filters, cx) }));
+            .press(cx.listener(move |s, _, _, cx| if open { s.close_menu(cx) } else { s.open_menu(Menu::Filters, cx) }));
 
         let m = self.model.read(cx);
         let known = m.owned.is_some();
@@ -589,7 +589,7 @@ impl Render for Collection {
                             .pr(px(8.0))
                             .gap(px(8.0))
                             .child(icon("magnifying-glass-bold", 15.0, FAINT))
-                            .child(div().flex_1().t_sm().text_color(INK).child(Input::new(&self.search).text_size(px(13.0)).px_0().appearance(false).cleanable(true))),
+                            .child(div().flex_1().t_sm().text_color(INK).reached().child(Input::new(&self.search).text_size(px(13.0)).px_0().appearance(false).cleanable(true))),
                     ),
             )
             .child(self.toolbar(window, cx));
@@ -661,6 +661,11 @@ impl Render for Collection {
                     div().id("grid").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
                         div()
                             .min_h_full()
+                            .on_key_up(cx.listener(|s, e, _, cx| {
+                                if s.scroll.reveal(e) {
+                                    cx.notify();
+                                }
+                            }))
                             .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                                 if s.scroll.wheel(e) {
                                     crate::preview::scrolled(cx.entity_id(), cx);

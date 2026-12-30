@@ -377,6 +377,12 @@ impl LoadoutScreen {
         let light = Self::color(c, s).map(|k| glow(tw, th, SURFACE, k, false, 22.0, window, cx));
         let picture = self.picture(w, s, gun.as_ref(), (tw - 32.0, th - 62.0), 1.0, window, cx);
         let key = w.id.clone();
+        let pick = cx.listener(move |s, _, _, cx| {
+            s.weapon = Some(key.clone());
+            s.menu = None;
+            s.side.jump(0.0);
+            cx.notify();
+        });
         let d = div().id(id.clone()).relative().w(px(tw)).h(px(th)).flex_none().overflow_hidden().rounded(px(22.0)).bg(SURFACE);
         previewed(d, id.clone(), s, (tw, th), window)
             .children(light)
@@ -396,12 +402,7 @@ impl LoadoutScreen {
                     .child(div().truncate().t_xs().text_color(MUTED).child(s.map_or("Standard".into(), |s| s.name.clone()))),
             )
             .child(div().absolute().size_full().rounded(px(22.0)).map(|d| if on { d.border_2().border_color(WHITE) } else { d.border_1().border_color(white(0.06)) }))
-            .on_click(cx.listener(move |s, _, _, cx| {
-                s.weapon = Some(key.clone());
-                s.menu = None;
-                s.side.jump(0.0);
-                cx.notify();
-            }))
+            .press_card(id, 22.0, window, cx, pick)
     }
 
     fn select(&self, id: &'static str, which: Menu, shown: String, options: Vec<(String, String)>, now: &str, pick: fn(&mut Self, &Menu, &str, &mut Context<Self>), cx: &mut Context<Self>) -> Div {
@@ -586,12 +587,12 @@ impl LoadoutScreen {
         let mut chips = Vec::new();
         let standard = w.default_skin.as_ref().and_then(|d| d.icon.clone()).or_else(|| w.icon.clone());
         let id = w.id.clone();
-        chips.push(self.chip("skin-standard".into(), "Standard".into(), None, standard, None, s.is_none(), window, cx).on_click(cx.listener(move |s, _, _, cx| s.pick_skin(&id, None, cx))));
+        chips.push(self.chip("skin-standard".into(), "Standard".into(), None, standard, None, s.is_none(), window, cx).press(cx.listener(move |s, _, _, cx| s.pick_skin(&id, None, cx))));
         for k in mine {
             let (id, skin) = (w.id.clone(), k.id.clone());
             chips.push(
                 self.chip(format!("skin-{}", k.id), k.name.clone(), Some(k), k.icon.clone(), Self::color(c, Some(k)), s.is_some_and(|s| s.id == k.id), window, cx)
-                    .on_click(cx.listener(move |s, _, _, cx| s.pick_skin(&id, Some(&skin), cx))),
+                    .press(cx.listener(move |s, _, _, cx| s.pick_skin(&id, Some(&skin), cx))),
             );
         }
         let head = |t: &'static str| div().mb(px(8.0)).t_sm().text_color(MUTED).child(t);
@@ -641,7 +642,7 @@ impl LoadoutScreen {
                         .map(|d| if on { d.bg(WHITE).text_color(BLACK) } else { d.bg(white(0.1)).text_color(INK) })
                         .child((i + 1).to_string())
                         .tooltip(tooltip(if can { name } else { format!("{name} (not owned)") }))
-                        .map(|d| if can { d.when(!on, |d| d.hover(|s| s.bg(white(0.16)))).on_click(cx.listener(move |s, _, _, cx| s.pick_level(&id, i, cx))) } else { d.opacity(0.3) })
+                        .map(|d| if can { d.when(!on, |d| d.hover(|s| s.bg(white(0.16)))).press(cx.listener(move |s, _, _, cx| s.pick_level(&id, i, cx))) } else { d.opacity(0.3) })
                 })
                 .collect();
             let top = is_top_level(s, level);
@@ -673,7 +674,7 @@ impl LoadoutScreen {
                             .map(|d| if v.swatch.is_some() { d.children(picture) } else { d.t_xs().text_color(MUTED).child((i + 1).to_string()) })
                             .child(div().absolute().size_full().rounded(px(24.0)).map(|d| if on { d.border_2().border_color(WHITE) } else { d.border_1().border_color(white(0.1)) }))
                             .tooltip(tooltip(if can { v.name.clone() } else { format!("{} (not owned)", v.name) }))
-                            .map(|d| if can { d.on_click(cx.listener(move |s, _, _, cx| s.pick_variant(&id, i, cx))) } else { d.opacity(0.3) }),
+                            .map(|d| if can { d.press(cx.listener(move |s, _, _, cx| s.pick_variant(&id, i, cx))) } else { d.opacity(0.3) }),
                     );
                 }
                 body = body.child(div().child(head("Variant")).child(div().flex().flex_wrap().gap(px(10.0)).children(swatches)));
@@ -740,7 +741,7 @@ impl LoadoutScreen {
                         .hover(|s| s.bg(white(0.08)))
                         .tooltip(tooltip("Delete"))
                         .child(icon("trash-regular", 14.0, FAINT))
-                        .on_click(move |_, _, cx| {
+                        .press(move |_, _, cx| {
                             two.update(cx, |s, cx| {
                                 match s.model.read(cx).backend.loadout.delete_preset(&id) {
                                     Ok(l) => s.presets = l,
@@ -770,6 +771,7 @@ impl LoadoutScreen {
                             .rounded_full()
                             .bg(white(0.08))
                             .px(px(14.0))
+                            .reached()
                             .child(Input::new(&self.name).text_size(px(13.0)).px_0().appearance(false)),
                     )
                     .child(btn("save-preset", "Save").icon("floppy-disk-bold", 14.0).on_click(move |w, cx| save.update(cx, |s, cx| s.save_preset(w, cx)))),
@@ -965,6 +967,11 @@ impl Render for LoadoutScreen {
                     .child(
                         div().id("loadout-side").size_full().overflow_y_scroll().track_scroll(&self.side.handle).child(
                             div()
+                                .on_key_up(cx.listener(|s, e, _, cx| {
+                                    if s.side.reveal(e) {
+                                        cx.notify();
+                                    }
+                                }))
                                 .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                                     if s.side.wheel(e) {
                                         cx.stop_propagation();
@@ -990,6 +997,11 @@ impl Render for LoadoutScreen {
             .child(
                 div().id("loadout").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
                     div()
+                        .on_key_up(cx.listener(|s, e, _, cx| {
+                            if s.scroll.reveal(e) {
+                                cx.notify();
+                            }
+                        }))
                         .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                             if s.scroll.wheel(e) {
                                 preview::scrolled(cx.entity_id(), cx);

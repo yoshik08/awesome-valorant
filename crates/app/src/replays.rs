@@ -448,7 +448,7 @@ impl Replays {
             )
             .children(m.score.clone().map(|s| div().t_num(15.0).text_color(color).child(s)))
             .child(div().flex().size(px(36.0)).items_center().justify_center().rounded_full().bg(white(0.08)).group_hover("replay", |s| s.bg(white(0.2))).child(icon("play-fill", 14.0, INK)))
-            .on_click(cx.listener(move |s, _, w, cx| s.open(id.clone(), w, cx)))
+            .press(cx.listener(move |s, _, w, cx| s.open(id.clone(), w, cx)))
     }
 
     fn list_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {

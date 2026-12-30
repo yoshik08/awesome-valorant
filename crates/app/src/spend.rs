@@ -48,7 +48,19 @@ fn number(s: &str) -> Option<f64> {
 }
 
 fn field(input: &Entity<InputState>) -> Div {
-    div().flex().flex_1().min_w_0().h(px(36.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).t_sm().text_color(INK).child(Input::new(input).text_size(px(13.0)).px_0().appearance(false))
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .h(px(36.0))
+        .items_center()
+        .rounded_full()
+        .bg(white(0.08))
+        .px(px(14.0))
+        .t_sm()
+        .text_color(INK)
+        .reached()
+        .child(Input::new(input).text_size(px(13.0)).px_0().appearance(false))
 }
 
 fn plural(n: usize) -> &'static str {
@@ -268,7 +280,7 @@ impl Spending {
                             .text_color(MUTED)
                             .hover(|s| s.bg(white(0.08)).text_color(INK))
                             .child(if refunded { "Not refunded" } else { "Refunded" })
-                            .on_click(move |_, _, cx| one.update(cx, |s, cx| s.act(s.model.read(cx).backend.spending.set_refunded(&key, !refunded), cx))),
+                            .press(move |_, _, cx| one.update(cx, |s, cx| s.act(s.model.read(cx).backend.spending.set_refunded(&key, !refunded), cx))),
                     )
                     .child(
                         div()
@@ -278,7 +290,7 @@ impl Spending {
                             .hover(|s| s.bg(alpha(LOSS, 0.15)))
                             .tooltip(tooltip("Delete"))
                             .child(icon("trash-regular", 13.0, FAINT))
-                            .on_click(move |_, _, cx| two.update(cx, |s, cx| s.act(s.model.read(cx).backend.spending.remove(&gone), cx))),
+                            .press(move |_, _, cx| two.update(cx, |s, cx| s.act(s.model.read(cx).backend.spending.remove(&gone), cx))),
                     ),
             )
     }
@@ -346,7 +358,7 @@ impl Spending {
                     .text_color(MUTED)
                     .child(div().t_num(28.0).text_color(INK).child(v.battle_passes.map_or("—".into(), |n| n.to_string())))
                     .child(div().flex_1().min_w_0().child("× 1,000 VP, left out of the account value"))
-                    .child(div().id("edit-passes").t_xs().hover(|s| s.text_color(INK)).child("Edit").on_click(move |_, w, cx| {
+                    .child(div().id("edit-passes").t_xs().hover(|s| s.text_color(INK)).child("Edit").press(move |_, w, cx| {
                         let input = cx.new(|cx| InputState::new(w, cx));
                         input.update(cx, |i, cx| i.set_value(n.to_string(), w, cx));
                         me.update(cx, |s, cx| {
@@ -552,7 +564,7 @@ impl Render for Spending {
         if !rows.is_empty() {
             let word = |id: &'static str, t: &'static str, c: Rgba| div().id(id).t_xs().text_color(c).hover(|s| s.text_color(INK)).child(t);
             let (list, view) = (v.purchases.clone(), v.clone());
-            head = head.child(word("export-purchases", "Export CSV", MUTED).on_click(cx.listener(move |s, _, _, cx| s.export(&list, &view, cx))));
+            head = head.child(word("export-purchases", "Export CSV", MUTED).press(cx.listener(move |s, _, _, cx| s.export(&list, &view, cx))));
             head = if self.clearing {
                 let end = |go: bool| {
                     cx.listener(move |s: &mut Self, _: &ClickEvent, _, cx| {
@@ -564,10 +576,10 @@ impl Render for Spending {
                     })
                 };
                 head.child(div().t_xs().text_color(MUTED).child("Remove every purchase?"))
-                    .child(word("clear-yes", "Remove all", LOSS).on_click(end(true)))
-                    .child(word("clear-no", "Keep", MUTED).on_click(end(false)))
+                    .child(word("clear-yes", "Remove all", LOSS).press(end(true)))
+                    .child(word("clear-no", "Keep", MUTED).press(end(false)))
             } else {
-                head.child(word("clear-all", "Clear all", FAINT).on_click(cx.listener(|s, _, _, cx| {
+                head.child(word("clear-all", "Clear all", FAINT).press(cx.listener(|s, _, _, cx| {
                     s.clearing = true;
                     cx.notify();
                 })))

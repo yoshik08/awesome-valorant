@@ -101,7 +101,7 @@ impl LiveScreen {
                     .hover(|s| s.underline())
                     .child(div().min_w_0().truncate().child(name.clone()))
                     .when(!tag.is_empty(), |d| d.child(div().flex_none().text_color(FAINT).child(format!("#{tag}"))))
-                    .on_click(move |_, w, cx| {
+                    .press(move |_, w, cx| {
                         cx.stop_propagation();
                         on(w, cx);
                     })
@@ -352,7 +352,7 @@ impl LiveScreen {
             .when(!r.is_me, |d| d.hover(|s| s.bg(white(0.03))))
             .child(line)
             .children(detail)
-            .on_click(move |_, _, cx| me.update(cx, |s, cx| s.toggle(&who, enemy, detailed, cx)))
+            .press(move |_, _, cx| me.update(cx, |s, cx| s.toggle(&who, enemy, detailed, cx)))
     }
 
     fn line(&self, r: &Row, enemy: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -750,7 +750,7 @@ impl LiveScreen {
                     .children(rank.and_then(|r| r.icon.as_ref()).map(|i| rank_icon(Some(i), 28.0, window, cx)))
                     .child(div().min_w_0().child(div().t_sm().semibold().text_color(INK).child(label)).child(div().max_w(px(200.0)).t_xs().text_color(MUTED).child(name)).children(best))
                     .tooltip(tooltip("Open full profile"))
-                    .on_click(move |_, _, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx)))
+                    .press(move |_, _, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx)))
             })
             .collect();
         let head = div().flex().items_center().justify_between().child(div().t_head(16.0).text_color(INK).child("Enemy ranks"));
@@ -960,6 +960,11 @@ impl Render for LiveScreen {
             .child(
                 div().id("live").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
                     div()
+                        .on_key_up(cx.listener(|s, e, _, cx| {
+                            if s.scroll.reveal(e) {
+                                cx.notify();
+                            }
+                        }))
                         .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                             if s.scroll.wheel(e) {
                                 cx.stop_propagation();

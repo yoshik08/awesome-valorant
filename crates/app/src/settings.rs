@@ -827,7 +827,7 @@ impl Settings {
                                     .when(agree, |d| d.bg(WHITE).child(icon("check-bold", 11.0, BLACK))),
                             )
                             .child(div().min_w_0().child("I understand my Riot sign-in cookies are stored on the server, encrypted, for up to about 30 days."))
-                            .on_click(cx.listener(move |s, _, _, cx| {
+                            .press(cx.listener(move |s, _, _, cx| {
                                 s.agree = !agree;
                                 cx.notify();
                             })),
@@ -1120,6 +1120,11 @@ impl Render for Settings {
             .child(
                 div().id("settings").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
                     div()
+                        .on_key_up(cx.listener(|s, e, _, cx| {
+                            if s.scroll.reveal(e) {
+                                cx.notify();
+                            }
+                        }))
                         .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                             if s.scroll.wheel(e) {
                                 cx.stop_propagation();

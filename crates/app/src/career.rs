@@ -108,6 +108,7 @@ pub fn riot_id(id: impl Into<ElementId>, name: Option<&(String, String)>, missin
         })
         .child(div().min_w_0().truncate().child(name.clone()))
         .when(!tag.is_empty(), |d| d.child(div().flex_none().text_color(FAINT).child(format!("#{tag}"))))
+        .reached()
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
             crate::out::copy(full.clone(), cx);
@@ -183,7 +184,7 @@ pub fn match_line(m: &CareerRow, shell: &WeakEntity<Shell>, window: &mut Window,
                 _ => "No round data".into(),
             },
         )))
-        .on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_match(id.clone(), w, cx)))
+        .press(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_match(id.clone(), w, cx)))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -684,7 +685,7 @@ impl Career {
                 .child("tracker.gg")
                 .child(icon("arrow-square-out-bold", 12.0, INK))
                 .tooltip(tooltip("Opens tracker.gg in your browser"))
-                .on_click(move |_, _, cx| crate::out::web(&u, cx))
+                .press(move |_, _, cx| crate::out::web(&u, cx))
         });
         let chip = self.chip.v.as_ref().map(|v| {
             let icon = self.model.read(cx).backend.players.content().rank(v.solo.est_tier).and_then(|r| r.icon);
@@ -1054,7 +1055,7 @@ impl Career {
                             .child(div().t_num(14.0).text_color(trs_tone(m.trs)).child(format!("≈{}", m.trs)))
                             .child(div().t_2xs().tabular().text_color(swing_tone(m.swing)).child(fmt_swing(m.swing))),
                     )
-                    .on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_match(id.clone(), w, cx)))
+                    .press(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_match(id.clone(), w, cx)))
             })
             .collect();
         div()
@@ -1280,7 +1281,7 @@ impl Career {
                     )
                     .child(div().t_xs().text_color(FAINT).child(format!("{map}{}", when::moment(e.last_at))))
                     .child(icon("arrow-right-bold", 14.0, FAINT))
-                    .on_click(move |_, _, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx)))
+                    .press(move |_, _, cx| _ = shell.update(cx, |s, cx| s.open_player(who.clone(), cx)))
             })
             .collect();
         let none = rows.is_empty();
@@ -1295,7 +1296,18 @@ impl Career {
                     .px(px(20.0))
                     .py(px(12.0))
                     .child(div().t_xs().medium().text_color(MUTED).child(format!("Players you’ve met in 2+ matches · {}", l.len())))
-                    .child(div().flex().w(px(176.0)).h(px(32.0)).items_center().rounded_full().bg(white(0.08)).px(px(14.0)).child(Input::new(&self.met).text_size(px(13.0)).px_0().appearance(false))),
+                    .child(
+                        div()
+                            .flex()
+                            .w(px(176.0))
+                            .h(px(32.0))
+                            .items_center()
+                            .rounded_full()
+                            .bg(white(0.08))
+                            .px(px(14.0))
+                            .reached()
+                            .child(Input::new(&self.met).text_size(px(13.0)).px_0().appearance(false)),
+                    ),
             )
             .children(rows)
             .when(none, |d| d.child(div().px(px(20.0)).py(px(24.0)).t_sm().text_color(MUTED).child(if l.is_empty() { "No repeat players in your cached matches yet." } else { "Nobody matches." })))
@@ -1349,7 +1361,7 @@ impl Render for Career {
                     .pr(px(4.0))
                     .gap(px(8.0))
                     .child(icon("magnifying-glass-bold", 15.0, FAINT))
-                    .child(div().flex_1().t_sm().text_color(INK).child(Input::new(&self.lookup).text_size(px(13.0)).px_0().appearance(false)))
+                    .child(div().flex_1().t_sm().text_color(INK).reached().child(Input::new(&self.lookup).text_size(px(13.0)).px_0().appearance(false)))
                     .child(
                         div()
                             .id("look-up")
@@ -1414,6 +1426,11 @@ impl Render for Career {
             .child(
                 div().id("career").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
                     div()
+                        .on_key_up(cx.listener(|s, e, _, cx| {
+                            if s.scroll.reveal(e) {
+                                cx.notify();
+                            }
+                        }))
                         .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                             if s.scroll.wheel(e) {
                                 cx.stop_propagation();

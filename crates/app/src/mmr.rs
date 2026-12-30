@@ -549,7 +549,7 @@ impl MmrScreen {
                     .when(i > 0, |d| d.border_t_1().border_color(white(0.06)))
                     .when(m.excluded.is_some(), |d| d.opacity(0.45))
                     .hover(|s| s.bg(white(0.03)))
-                    .on_click(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_match(id.clone(), w, cx)))
+                    .press(move |_, w, cx| _ = shell.update(cx, |s, cx| s.open_match(id.clone(), w, cx)))
                     .child(cell(56.0).tabular().text_color(MUTED).child(when::day(m.start_time)))
                     .child(cell(86.0).text_color(INK).child(m.map_id.as_deref().and_then(|m| names.map(m)).map_or("–".into(), |m| m.name)))
                     .child(
@@ -911,7 +911,7 @@ impl MmrScreen {
                             .text_color(MUTED)
                             .hover(|s| s.text_color(INK))
                             .child(format!("{} {} game{}", if open { "Hide" } else { "Show" }, r.games, if r.games == 1 { "" } else { "s" }))
-                            .on_click(move |_, _, cx| {
+                            .press(move |_, _, cx| {
                                 me.update(cx, |s, cx| {
                                     if !s.open.remove(&key) {
                                         s.open.insert(key.clone());
@@ -1252,6 +1252,7 @@ impl Render for MmrScreen {
                             .px(px(14.0))
                             .t_sm()
                             .text_color(INK)
+                            .reached()
                             .child(Input::new(&self.lookup).text_size(px(13.0)).px_0().appearance(false)),
                     )
                     .child(btn("mmr-find", if self.finding { "Looking…" } else { "Look up" }).disabled(self.finding).on_click(act(Self::find)))
@@ -1299,7 +1300,7 @@ impl Render for MmrScreen {
                     .text_color(if on { BLACK } else { INK })
                     .child(n)
                     .child(div().text_color(if on { alpha(BLACK, 0.5) } else { FAINT }).child(format!("#{t}")))
-                    .on_click(move |_, _, cx| me.update(cx, |s, cx| s.show(Some(p.clone()), cx)))
+                    .press(move |_, _, cx| me.update(cx, |s, cx| s.show(Some(p.clone()), cx)))
             }))
         });
         let refresh = act(|s, _, cx| s.load(cx));
@@ -1322,6 +1323,11 @@ impl Render for MmrScreen {
             .child(
                 div().id("mmr").size_full().overflow_y_scroll().track_scroll(&self.scroll.handle).child(
                     div()
+                        .on_key_up(cx.listener(|s, e, _, cx| {
+                            if s.scroll.reveal(e) {
+                                cx.notify();
+                            }
+                        }))
                         .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                             if s.scroll.wheel(e) {
                                 cx.stop_propagation();

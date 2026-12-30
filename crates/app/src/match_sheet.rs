@@ -9,6 +9,7 @@ use crate::theme::white;
 use crate::theme::*;
 use crate::ui::*;
 use crate::when;
+use gpui_kit::base::FocusTrapElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::Instant;
@@ -121,7 +122,7 @@ impl MatchSheet {
                                     .hover(|s| s.bg(white(0.1)))
                                     .child(icon("arrow-right-bold", 12.0, FAINT))
                                     .tooltip(tooltip("Open profile"))
-                                    .on_click(move |_, w, cx| open(w, cx)),
+                                    .press(move |_, w, cx| open(w, cx)),
                             ),
                     )
                     .child(
@@ -277,7 +278,7 @@ impl MatchSheet {
                 .child((r.n + 1).to_string())
                 .when(r.mvp.is_some() && r.mvp == v.me, |d| d.child(icon("star-fill", 8.0, c)))
                 .tooltip(tooltip(format!("Round {}{who}", r.n + 1)))
-                .on_click(move |_, _, cx| {
+                .press(move |_, _, cx| {
                     me.update(cx, |s, cx| {
                         s.round = if s.round == Some(i) { None } else { Some(i) };
                         cx.notify();
@@ -423,7 +424,6 @@ impl Render for MatchSheet {
         div().id("match-back").absolute().size_full().occlude().flex().items_center().justify_center().pt(px(28.0)).bg(alpha(BLACK, 0.7 * t)).on_click(move |_, w, cx| away(w, cx)).child(
             div()
                 .id("match-sheet")
-                .track_focus(&self.focus)
                 .occlude()
                 .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" {
@@ -465,6 +465,11 @@ impl Render for MatchSheet {
                         .child(
                             div().id("match-scroll").max_h(px(h - 64.0)).overflow_y_scroll().track_scroll(&self.scroll.handle).child(
                                 div()
+                                    .on_key_up(cx.listener(|s, e, _, cx| {
+                                        if s.scroll.reveal(e) {
+                                            cx.notify();
+                                        }
+                                    }))
                                     .on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
                                         if s.scroll.wheel(e) {
                                             cx.stop_propagation();
@@ -475,7 +480,8 @@ impl Render for MatchSheet {
                             ),
                         )
                         .children(bar),
-                ),
+                )
+                .focus_trap("match-sheet", &self.focus),
         )
     }
 }
