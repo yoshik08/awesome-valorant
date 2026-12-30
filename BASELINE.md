@@ -23,7 +23,26 @@ Medians, with the lowest and highest in brackets. **Private memory of every proc
 
 The owner's installed SexyVal with the real account, looked at once (read only, Valorant closed): 394 MB across 6 processes.
 
-## What the numbers don't say
+## Again with everything built (2026-12-30, 5 runs each, median with lowest and highest)
+
+| | SexyVal 3.0.1 | Awesome Valorant | Target |
+| --- | --- | --- | --- |
+| Start until the store shows its pictures | 1.30 s (1.29 to 1.48) | **0.45 s** (0.43 to 0.46) | faster |
+| Store → Collection | 42 ms (42 to 61) | **31 ms** | faster |
+| Memory, store | 360 MB | **94 MB** | 120 |
+| Memory, collection after scrolling | 366 MB | **107 MB** | 120 |
+| Memory, skin video playing | 534 MB | **204 MB** (198 to 205) | 200, **missed by a hair** |
+| Memory, in the tray after a video | 487 MB | **85 MB** | 60, **missed**; 40 without a video |
+| CPU, video playing | 38.4 % | **28.6 %** | |
+| CPU, tray | 3.0 % | **0.8 %** | about 0 |
+| First frame of a clip | **0.65 s** (0.62 to 0.94) | 1.06 s (0.92 to 1.92), before the fixes below | faster |
+| Installer | 108 MB | **12.7 MB** | 40 |
+
+- After these runs clips were made to start sooner: a saved one shows after 0.2 s, a new one after 0.3 to 0.5 s, the first one after a start after 0.8 to 1.1 s, while Windows loads its video parts.
+- About 25 MB of the memory after a clip are the graphics driver's. It keeps them until the program ends, whatever the program lets go of.
+- 52 clips opened and closed: levels off at 128 to 131 MB between clips, 205 to 219 while switching once a second. Six walks through every screen: level at 131 MB.
+
+## What the numbers don't say (first runs, 2026-12-29)
 
 - **Awesome Valorant does far less so far.** No live loop, no history, no other screens. Its memory will grow in phases 2 and 3; these numbers show how much room there is, not where it ends.
 - Electron ran its mock server inside its own main process; ours ran apart and isn't counted. That is worth some megabytes in Electron's column.

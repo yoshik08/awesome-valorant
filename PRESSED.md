@@ -22,12 +22,14 @@ On the owner's PC against the mock, 2026-12-30, window 1280×800 off-screen. `sc
 | MMR | look up, me, graph, rows | works |
 | Party | queue list, start, ready, access, pings, names, kick, leave, code, invite, decline | works |
 | Hub | tabs, names, watch, profile, act list, look up, next page, agents, weapons | works |
-| Lineups | agents, map, side, ability, favourites, refresh, cards, a clip, own lineup with all fields | works |
+| Lineups | all agents, all maps, search, agents, map, side, ability, favourites, refresh, cards, a clip, own lineup with all fields | works |
 | Replays | folder, refresh, rows, viewer: rounds, players, map, play | works |
 | Settings | nine tabs, every drop-down, switch and button in view | works |
 | Tray icon | on the real taskbar: icon, menu, choosing it | works; dark menu |
+| Overlay settings | both samples, Force close, Start again | works; nothing shows in a match until started again |
+| Keyboard | Tab, Enter, Space, Escape on ten screens and in dialogs | reaches everything; the page scrolls along |
 | Notifications | sent for real | Windows has them switched off on this PC, so only the app's own message shows |
 
 Found by pressing, and fixed: Escape, arrows and Enter did nothing in menus and the calendar; going back to Career's first tab kept the other tab; the backup's file name had yesterday's date after midnight.
 
-Not pressed here: restoring a backup to the end, signing in on Riot's real page, opening the replays folder (none in the mock), the overlays (see STATUS.md).
+Not pressed here: restoring a backup to the end, signing in on Riot's real page, opening the replays folder (none in the mock).

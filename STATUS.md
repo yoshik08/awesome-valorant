@@ -2,6 +2,23 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+## 2026-12-30: on the owner's PC, against the mock
+
+Everything here ran on Windows 11 on the owner's own PC, off-screen and muted, with the mock Riot server. **Nothing has touched the real account, the live yoshik.xyz/val, or Windows' own settings.**
+
+| Piece | State | Tested |
+| --- | --- | --- |
+| Moving over from SexyVal: settings, accounts list, history, watchlist, spending, presets, /val link, backups' content, matches, pictures | works, **waits for the owner's yes on real data** (`sv_core::pc::REAL`) | 7 tests; a real start next to a mock SexyVal profile, whose folder stayed the same byte for byte. Saved Riot sign-ins don't come along |
+| Tray: icon, dark menu, click, close to tray, start hidden | works | seen and used on the owner's taskbar |
+| Keyboard: Tab reaches every control and scrolls it into sight, Enter and Space press it, dialogs keep it inside | works | walked through ten screens |
+| Overlays: map and side, match found, ranks in agent select, on the loading screen and on Tab, samples, "Force close" | works | seen on the owner's screen without taking focus; **never over the real game** |
+| Lineups: all 2,766 of Blitz.gg's, by agent, map, ability or word; links to two other sites | works | real lists. Blitz has none for Summit, Miks and Hush |
+| Every skin's picture saved ahead of time (96 MB), price list of today (689 skins) | works | a fresh folder filled itself; waits while Valorant runs |
+| MMR: right for players who climbed, a likely range, what climbing takes | works | 600 made-up careers; **never checked against real ones** |
+| Installer (12.7 MB), and an uninstall that undoes Stretch and Boost | built by `node tools/dist.mjs` | **never installed** |
+| Stretch, Boost, launch at startup, WARP | **dry run only** | tests against a pretend Windows |
+
+Not built: Riot's hidden web page as a second way when the silent sign-in is answered with a check page.
 
 ## Stability, tried on the owner's PC against the mock (2026-12-30)
 
@@ -10,7 +27,10 @@ Newest first. What works, how it was tested, what failed, what's next.
 | Every Riot answer: 401, 403, 429, 500, no answer, cut connection, empty, cut-off JSON | no crash; the saved store stays; each screen says what is wrong; all back within seconds once Riot answers again |
 | All JSON files cut in half, or emptied | no crash; settings, store history, bundles and prices come back from the vault; the damaged files are kept |
 | All files locked for the first 14 seconds; a data folder that can't be written (stands in for a full disk) | no crash; nothing lost; no half-written file left |
-| 2,400 random presses, wheel turns and keys | no crash |
+| 4,800 random presses, wheel turns and keys | no crash |
+| Killed 8 times while saving | 0 of 3,352 files damaged |
+| The Riot Client gone in the middle of a match | waits, and is back when it is |
+| Frozen for 40 seconds in the middle of a clip (stands in for sleep) | goes on where it was |
 
 Not tried yet: a real full disk, real sleep and wake, a real cut of the internet (not wanted on this PC), the real Riot Client.
 

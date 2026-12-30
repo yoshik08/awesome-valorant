@@ -9,7 +9,11 @@ Everything SexyVal 3.0.1 (`v3.0.1`, 509605d) has on Windows, and where Awesome V
 - `verified live`: worked with the real account.
 - `Android only`: not part of this app.
 
-**Now** (2026-12-29): **5 matches, 811 built, 2 missing**, 38 Android only. At gate 1: 5, 106, 683. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+**Now** (2026-12-30): **5 matches, 813 built, 0 missing**, 38 Android only. Nothing is `verified live`: the Rust app has only ever talked to the mock.
+
+39 screens were laid side by side with SexyVal 3.0.1 at 1280×800 and match to a pixel or two; every kind of control in them was pressed ([PRESSED.md](PRESSED.md)). Rows stay `built` because the screens were compared, not each row in each of its states.
+
+On purpose not like SexyVal: MMR counts each match against the rank it was played at, Lineups shows all agents and maps at once, the ranks overlay says more about each player, overlays can be closed by force, the highlight in tab bars is centred (SexyVal draws it 3 px too far right). Not built: the squad list's re-order animation and the reveal of the side badge.
 
 A row of kind `control` with `…` holds text the program works out. One row can stand for a repeated control (every tile, every account).
 
@@ -120,20 +124,20 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | VideoPlayer-2 | 159 | control | (icon or computed) | built | mock |
 | VideoPlayer-3 | 213 | state | WarningCircle: | built | unit test: a clip that is missing |
 | VideoPlayer-4 | 215 | control | Retry | built | not clicked in a run yet |
-| VideoPlayer-5 | 230 | control | Play video | built | unit test; never seen: videos don’t play in Wine |
+| VideoPlayer-5 | 230 | control | Play video | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | VideoPlayer-6 | 235 | control | Replay | built | clip check: end, then replay |
 | VideoPlayer-7 | 245 | control | Pause / Play | built | mock, off-screen run of the app |
 | VideoPlayer-8 | 248 | control | Seek | built | mock, off-screen run of the app |
 | VideoPlayer-9 | 269 | control | Mute / Unmute | built | not listened to: checks are always muted |
-| VideoPlayer-10 | 272 | control | Exit full screen / Full screen | built | unit test; never seen: videos don’t play in Wine |
+| VideoPlayer-10 | 272 | control | Exit full screen / Full screen | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 
 ### components/WhatsNew
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| WhatsNew-1 | 22 | control | Updated from … What’s new in … … Got it | built | mock in Wine; screen not seen yet |
-| WhatsNew-2 | 25 | heading | What’s new in … | built | mock in Wine; screen not seen yet |
-| WhatsNew-3 | 41 | control | Btn: Got it | built | mock in Wine; screen not seen yet |
+| WhatsNew-1 | 22 | control | Updated from … What’s new in … … Got it | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| WhatsNew-2 | 25 | heading | What’s new in … | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| WhatsNew-3 | 41 | control | Btn: Got it | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 
 ### components/kit
 
@@ -167,7 +171,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | --- | --- | --- | --- | --- | --- |
 | players-1 | 206 | part | FloatTip: SV Score … | built | mock |
 | players-2 | 276 | control | Opens tracker.gg in your browser | built | mock |
-| players-3 | 349 | control | Show lifetime and estimated MMR | built | mock; screen not seen yet |
+| players-3 | 349 | control | Show lifetime and estimated MMR | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | players-4 | 368 | control | Full profile | built | mock |
 
 ### components/squad
@@ -204,7 +208,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| Collection-1 | 52 | part | Sparkle: Animated | built | mock; screen not seen yet |
+| Collection-1 | 52 | part | Sparkle: Animated | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Collection-2 | 67 | control | Battle Pass, Event Pass and agent-gear rewards are hidden. Click to show them. / Hide Battle Pass, Event Pass and agent-gear rewards | built | side by side with 07-collection |
 | Collection-3 | 82 | control | … … … … | built | counts checked against the original for all 1,401 skins |
 | Collection-4 | 128 | control | Filters … | built | opened and closed |
@@ -215,7 +219,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Collection-9 | 181 | control | CheckRow: Standard (free) | built | not clicked in a run yet |
 | Collection-10 | 185 | control | Segmented: | built | seen |
 | Collection-11 | 188 | control | Reset filters | built | not clicked in a run yet |
-| Collection-12 | 275 | state | SavedNote: | built | mock; screen not seen yet |
+| Collection-12 | 275 | state | SavedNote: | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Collection-13 | 299 | control | Search · Search | built | search checked by unit tests and in the measuring run |
 | Collection-14 | 307 | control | Clear search | built | seen, not clicked in a run yet |
 | Collection-15 | 318 | control | BpChip: | built | side by side with 07-collection |
@@ -230,20 +234,20 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| DataRecovery-1 | 25 | state | ErrorNote: … | built | mock in Wine; screen not seen yet |
-| DataRecovery-2 | 49 | control | Btn: Snapshot now | built | mock in Wine; screen not seen yet |
-| DataRecovery-3 | 53 | control | Btn: Open folder | built | mock in Wine; screen not seen yet |
-| DataRecovery-4 | 81 | heading | Versions | built | mock in Wine; screen not seen yet |
-| DataRecovery-5 | 94 | control | Btn: Restore | built | mock in Wine; screen not seen yet |
-| DataRecovery-6 | 116 | heading | Back up somewhere safe | built | mock in Wine; screen not seen yet |
-| DataRecovery-7 | 121 | control | Toggle: Include cached match details · Larger file (… matches), so replays and lifetime stats work offline right away. | built | mock in Wine; screen not seen yet |
-| DataRecovery-8 | 123 | control | Btn: Export .sxyval… | built | mock in Wine; screen not seen yet |
-| DataRecovery-9 | 126 | control | Btn: Import… | built | mock in Wine; screen not seen yet |
-| DataRecovery-10 | 144 | control | Toggle: Remind me to back up · An occasional tip (about once a month). | built | mock in Wine; screen not seen yet |
-| DataRecovery-11 | 147 | state | Note: The vault lives outside the install folder, so uninstalling or reinstalling SexyVal keeps it, and a fresh install restores what’s missing on first start. It doesn’t | built | mock in Wine; screen not seen yet |
-| DataRecovery-12 | 167 | control | Btn: Open vault folder | built | mock in Wine; screen not seen yet |
-| DataRecovery-13 | 170 | control | Btn: Dismiss | built | mock in Wine; screen not seen yet |
-| DataRecovery-14 | 173 | control | Btn: Don’t remind me | built | mock in Wine; screen not seen yet |
+| DataRecovery-1 | 25 | state | ErrorNote: … | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-2 | 49 | control | Btn: Snapshot now | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-3 | 53 | control | Btn: Open folder | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-4 | 81 | heading | Versions | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-5 | 94 | control | Btn: Restore | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-6 | 116 | heading | Back up somewhere safe | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-7 | 121 | control | Toggle: Include cached match details · Larger file (… matches), so replays and lifetime stats work offline right away. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-8 | 123 | control | Btn: Export .sxyval… | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-9 | 126 | control | Btn: Import… | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-10 | 144 | control | Toggle: Remind me to back up · An occasional tip (about once a month). | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-11 | 147 | state | Note: The vault lives outside the install folder, so uninstalling or reinstalling SexyVal keeps it, and a fresh install restores what’s missing on first start. It doesn’t | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-12 | 167 | control | Btn: Open vault folder | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-13 | 170 | control | Btn: Dismiss | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| DataRecovery-14 | 173 | control | Btn: Don’t remind me | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 
 ### screens/Hub
 
@@ -338,15 +342,15 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Live-5 | 151 | heading | Live | built | mock: shows your Riot ID |
 | Live-6 | 160 | heading | Last five matches | built | mock: screenshot |
 | Live-7 | 202 | heading | Starting side | built | mock: screenshot |
-| Live-8 | 297 | heading | Enemy ranks | built | mock; screen not seen yet |
+| Live-8 | 297 | heading | Enemy ranks | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Live-9 | 306 | control | Open full profile | built | mock |
 | Live-10 | 381 | heading | Unknown map | built | mock: side by side with 21 and 22 |
-| Live-11 | 396 | control | Btn: Loadout and skins | built | mock; screen not seen yet |
+| Live-11 | 396 | control | Btn: Loadout and skins | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Live-12 | 410 | part | TeamColumn: Your team · …/… locked | built | mock: side by side with 21 |
 | Live-13 | 411 | part | TeamColumn: Enemy team · …/… locked | built | mock: side by side with 21; with a full roster in unit tests only |
 | Live-14 | 418 | part | TeamColumn: Your team · …/… locked | Android only | |
 | Live-15 | 433 | part | TeamColumn: Enemy team · …/… locked | Android only | |
-| Live-16 | 583 | part | TeamColumn: Players · … | built | mock: not seen yet, unit test only |
+| Live-16 | 583 | part | TeamColumn: Players · … | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Live-17 | 586 | part | TeamColumn: Your team | built | mock: side by side with 22; no Tracker Score estimate yet |
 | Live-18 | 587 | part | TeamColumn: Enemy team | built | mock: side by side with 22; no Tracker Score estimate yet |
 
@@ -465,14 +469,14 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| PhoenixSettings-1 | 50 | part | Row: Store connection · No proxy entered below, so store requests go direct. / Applies to store and wallet requests only. Sign-in and live game data always go direct. | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-2 | 51 | control | Segmented: | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-3 | 66 | control | socks5://127.0.0.1:40000 | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-4 | 67 | control | Btn: Test | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-5 | 82 | control | Btn: Use WARP’s proxy | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-6 | 101 | heading | Sync status | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-7 | 102 | control | Btn: Sync now | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-8 | 143 | state | Note: A failed sync never signs an account out or clears its store: the last good store stays on screen with the time it was fetched, and the next rotation tries again. U | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-1 | 50 | part | Row: Store connection · No proxy entered below, so store requests go direct. / Applies to store and wallet requests only. Sign-in and live game data always go direct. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-2 | 51 | control | Segmented: | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-3 | 66 | control | socks5://127.0.0.1:40000 | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-4 | 67 | control | Btn: Test | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-5 | 82 | control | Btn: Use WARP’s proxy | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-6 | 101 | heading | Sync status | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-7 | 102 | control | Btn: Sync now | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-8 | 143 | state | Note: A failed sync never signs an account out or clears its store: the last good store stays on screen with the time it was fetched, and the next rotation tries again. U | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | PhoenixSettings-9 | 219 | heading | Web store | built | mock, off-screen run of the app |
 | PhoenixSettings-10 | 221 | control | Toggle: Show my store at yoshik.xyz/val | built | mock, off-screen run of the app, fake /val |
 | PhoenixSettings-11 | 234 | control | (icon or computed) | built | mock, off-screen run of the app, fake /val |
@@ -485,11 +489,11 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | PhoenixSettings-18 | 359 | control | Btn: Cancel | built | end-to-end test |
 | PhoenixSettings-19 | 375 | control | PinBoxes: | built | typed, with Backspace |
 | PhoenixSettings-20 | 377 | control | Btn: Starting… / Start | built | mock, off-screen run of the app, fake /val |
-| PhoenixSettings-21 | 380 | control | Btn: Clear / Cancel | built | mock; screen not seen yet |
+| PhoenixSettings-21 | 380 | control | Btn: Clear / Cancel | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | PhoenixSettings-22 | 402 | control | PIN digit … | built | typed |
-| PhoenixSettings-23 | 450 | part | Row: Lightweight mode · Keeps SexyVal out of the game’s way. Live, overlay, account switching and your store never wait. | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-24 | 480 | heading | What lightweight mode changes | built | mock in Wine; screen not seen yet |
-| PhoenixSettings-25 | 490 | state | ErrorNote: Loading… | built | mock in Wine; screen not seen yet |
+| PhoenixSettings-23 | 450 | part | Row: Lightweight mode · Keeps SexyVal out of the game’s way. Live, overlay, account switching and your store never wait. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-24 | 480 | heading | What lightweight mode changes | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| PhoenixSettings-25 | 490 | state | ErrorNote: Loading… | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 
 ### screens/Profiles
 
@@ -595,20 +599,20 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
 | Settings-1 | 47 | part | PageHeader: Settings | built | mock |
-| Settings-2 | 48 | control | Segmented: | built | nine tabs, the Beta mark on Stretch; mock in Wine; screen not seen yet |
+| Settings-2 | 48 | control | Segmented: | built | nine tabs, the Beta mark on Stretch; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Settings-3 | 111 | part | Group: Offline cache · All accounts share the limit. Half is reserved for videos, a quarter for images and a quarter for data. Your archive, match records, presets and Va | built | mock, off-screen, screenshots; limit, use per kind, last sync; no "Refresh now" yet |
-| Settings-4 | 115 | control | Select: | built | mock in Wine; screen not seen yet |
-| Settings-5 | 125 | control | Btn: Clear | built | mock in Wine; screen not seen yet |
-| Settings-6 | 131 | control | Btn: Refreshing… / Refresh now | built | mock in Wine; screen not seen yet |
+| Settings-4 | 115 | control | Select: | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-5 | 125 | control | Btn: Clear | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-6 | 131 | control | Btn: Refreshing… / Refresh now | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Settings-7 | 132 | control | Btn: Clear all cache | built | mock: files gone, catalog rebuilt at the next start |
-| Settings-8 | 190 | part | Group: Updates | built | mock in Wine; screen not seen yet |
+| Settings-8 | 190 | part | Group: Updates | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Settings-9 | 192 | part | Row: Debug build / Portable build · This build can't update itself. | built | says this trial version doesn’t update itself; no portable build yet |
 | Settings-10 | 193 | control | Btn: New version on GitHub | built | opens this repository's releases page; lint and tests only, not pressed |
 | Settings-11 | 204 | control | Toggle: Download updates automatically · New versions download in the background. You tap Update now, and Android asks you to confirm. | Android only | |
-| Settings-12 | 206 | control | Toggle: Install updates automatically · Downloads in the background and installs itself the next time you're away, with no prompts. | built | mock in Wine; screen not seen yet |
-| Settings-13 | 208 | part | Row: Version · … → … · … (…%) · checked … … | built | mock in Wine; screen not seen yet |
-| Settings-14 | 222 | control | Btn: Update now | built | mock in Wine; screen not seen yet; the installer itself never started |
-| Settings-15 | 226 | control | Btn: Check now | built | mock in Wine; screen not seen yet |
+| Settings-12 | 206 | control | Toggle: Install updates automatically · Downloads in the background and installs itself the next time you're away, with no prompts. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-13 | 208 | part | Row: Version · … → … · … (…%) · checked … … | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-14 | 222 | control | Btn: Update now | built | seen and pressed on the owner’s PC against the mock, 2026-12-30; the installer itself never started |
+| Settings-15 | 226 | control | Btn: Check now | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Settings-16 | 255 | control | Toggle: Notifications · A skin on your watchlist is in your store, a new bundle is out, a friend you watch comes online, or an update is ready. | Android only |  |
 | Settings-17 | 265 | part | Row: Android has them turned off · Android asks once. / Turn them on in Android's settings for SexyVal. | Android only |  |
 | Settings-18 | 266 | control | Btn: Allow / Open settings | Android only |  |
@@ -622,12 +626,12 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-26 | 333 | part | Group: Ranks overlay · Ranks and peaks over the game, in the same kind of window as the map overlay. It uses the ranks SexyVal already loads for Live, and shows names bec | built | mock |
 | Settings-27 | 334 | control | Toggle: Ranks in agent select and on the loading screen · Your team’s ranks next to their cards in agent select, then the enemy team’s ranks and peaks under VS while the  | built | mock |
 | Settings-28 | 340 | control | Toggle: Hold Tab for ranks · While you hold Tab in a match, both teams’ ranks and peaks show next to the scoreboard. SexyVal only checks whether Tab is held while Valoran | built | mock |
-| Settings-29 | 362 | part | Group: App | built | mock in Wine; screen not seen yet |
+| Settings-29 | 362 | part | Group: App | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Settings-30 | 365 | control | Toggle: Launch at startup · Start SexyVal when you sign in to Windows (installed build only). | built | written, switched off until the owner says yes; the row says “Not yet” |
 | Settings-31 | 366 | control | Toggle: Close to tray · Closing the window keeps SexyVal running in the tray. | built | mock, off-screen, three round trips |
 | Settings-32 | 372 | control | Toggle: Live watch · Get the map and starting side (ATK or DEF) for Competitive matches even with the app closed. A quiet notification stays visible while watching. Live  | Android only | |
 | Settings-33 | 378 | control | Toggle: Data saver · No skin videos and nothing loaded ahead of time. Animations are kept to a minimum. | Android only | |
-| Settings-34 | 381 | control | Toggle: Windows notifications · A skin on your watchlist shows up in your store, or a session expires. | built | mock in Wine; screen not seen yet |
+| Settings-34 | 381 | control | Toggle: Windows notifications · A skin on your watchlist shows up in your store, or a session expires. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Settings-35 | 389 | part | Group: Skin videos · Videos are 1080p and range from about 3 to 150 MB. They stream while you watch; caching keeps the ones you play so they start instantly next time. | built | mock, off-screen, screenshots |
 | Settings-36 | 390 | control | Toggle: Play with sound · Skin videos in the detail view start with their weapon audio. | built | mock, off-screen, screenshots |
 | Settings-37 | 394 | control | Toggle: Hover previews · Point at a skin to play its highest level, muted. While Valorant runs this works only with SexyVal in front. | built | mock, off-screen, screenshots |
@@ -635,16 +639,16 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-39 | 396 | control | Toggle: Data saver · No hover previews, videos wait for you to press play, and nothing is saved in the background. | built | mock, off-screen, screenshots |
 | Settings-40 | 402 | part | Group: Store history · Your stores are kept on this phone only. The background check signs in with your saved Riot sign-in, like the Store widget, and fetches only your s | Android only | |
 | Settings-41 | 403 | control | Toggle: Save stores in the background · A few minutes after each daily reset, SexyVal fetches your new store even when the app is closed, so Store › History has every day | Android only | |
-| Settings-42 | 412 | part | Group: Live and history | built | mock in Wine; screen not seen yet |
-| Settings-43 | 413 | part | Row: Live poll rate · How often the menus and running matches are checked. Queue and agent select are checked every second. | built | mock in Wine; screen not seen yet |
-| Settings-44 | 416 | part | Row: History queue · What Career and other players’ match history open on. | built | mock in Wine; screen not seen yet |
-| Settings-45 | 425 | part | Row: Platform · Only changes a request header. PC is the verified value. | built | mock in Wine; screen not seen yet |
-| Settings-46 | 432 | part | Group: Appearance | built | mock in Wine; screen not seen yet |
-| Settings-47 | 433 | part | Row: App icon · Shown in the taskbar and tray. | built | mock in Wine; screen not seen yet |
-| Settings-48 | 436 | control | … icon | built | mock in Wine; screen not seen yet |
-| Settings-49 | 455 | part | Group: Riot connection | built | mock in Wine; screen not seen yet |
-| Settings-50 | 466 | part | Group: Mock mode · You are running against the built-in fake Riot server. Pick a scenario to drive it. | built | mock in Wine; screen not seen yet |
-| Settings-51 | 469 | control | Btn: Valorant closed / Client closed | built | mock in Wine; screen not seen yet |
+| Settings-42 | 412 | part | Group: Live and history | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-43 | 413 | part | Row: Live poll rate · How often the menus and running matches are checked. Queue and agent select are checked every second. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-44 | 416 | part | Row: History queue · What Career and other players’ match history open on. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-45 | 425 | part | Row: Platform · Only changes a request header. PC is the verified value. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-46 | 432 | part | Group: Appearance | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-47 | 433 | part | Row: App icon · Shown in the taskbar and tray. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-48 | 436 | control | … icon | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-49 | 455 | part | Group: Riot connection | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-50 | 466 | part | Group: Mock mode · You are running against the built-in fake Riot server. Pick a scenario to drive it. | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-51 | 469 | control | Btn: Valorant closed / Client closed | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 | Settings-52 | 497 | state | Note: This is an unofficial login flow. “Sign in with Riot” opens Riot’s own login page and SexyVal never sees your password; it reads the token from the redirect. Riot c | matches | side by side; says where cookies are kept now |
 | Settings-53 | 500 | part | Group: Token source | built | side by side |
 | Settings-54 | 501 | part | Row: Riot Client / Signed-in session / None · Preferred while the Riot Client runs (unless you pin an account below). / Start the Riot Client or sign in. | built | side by side; client and signed-in state seen |
@@ -653,18 +657,18 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Settings-57 | 516 | control | Btn: Checking… / Check now | built | side by side, not clicked in a run yet |
 | Settings-58 | 531 | heading | Signed-in accounts | built | mock, off-screen run of the app |
 | Settings-59 | 552 | control | Btn: Show this account | built | not clicked in a run yet |
-| Settings-60 | 557 | control | Btn: Retry now | built | not seen in a run yet |
+| Settings-60 | 557 | control | Btn: Retry now | built | seen with a broken mock, 2026-12-30 |
 | Settings-61 | 562 | control | Btn: Sign in again | built | not seen in a run yet |
 | Settings-62 | 566 | control | Btn: Remove | built | clicked, cancelled |
-| Settings-63 | 642 | part | Group: Price source · Prices come from your own store first, then the HenrikDev store offers list (needs a key; unofficial, third party, free at api.henrikdev.xyz), then | built | mock in Wine; screen not seen yet |
-| Settings-64 | 650 | part | Row: HenrikDev API key · Saved, ending in … / Not set | built | mock in Wine; screen not seen yet |
-| Settings-65 | 651 | control | Save Remove | built | mock in Wine; screen not seen yet |
-| Settings-66 | 658 | control | Replace key / HDEV-… · HenrikDev API key | built | mock in Wine; screen not seen yet |
-| Settings-67 | 679 | part | Row: Store offers · … · … of … store skins priced · fetched … | built | mock in Wine; screen not seen yet |
-| Settings-68 | 726 | heading | Fields we do not parse yet | built | mock in Wine; screen not seen yet |
-| Settings-69 | 745 | control | … | built | mock in Wine; screen not seen yet |
-| Settings-70 | 758 | control | Btn: Copied / Copy | built | mock in Wine; screen not seen yet |
-| Settings-71 | 766 | heading | Log | built | mock in Wine; screen not seen yet |
+| Settings-63 | 642 | part | Group: Price source · Prices come from your own store first, then the HenrikDev store offers list (needs a key; unofficial, third party, free at api.henrikdev.xyz), then | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-64 | 650 | part | Row: HenrikDev API key · Saved, ending in … / Not set | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-65 | 651 | control | Save Remove | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-66 | 658 | control | Replace key / HDEV-… · HenrikDev API key | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-67 | 679 | part | Row: Store offers · … · … of … store skins priced · fetched … | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-68 | 726 | heading | Fields we do not parse yet | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-69 | 745 | control | … | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-70 | 758 | control | Btn: Copied / Copy | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| Settings-71 | 766 | heading | Log | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 
 ### screens/Shop
 
@@ -687,9 +691,9 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Shop-15 | 255 | part | Balance: Kingdom | matches | side by side with 03-shop |
 | Shop-16 | 260 | control | Refresh store · Refresh store | built | seen, not clicked in a run yet |
 | Shop-17 | 272 | control | Segmented: | built | side by side; three of the six tabs are not built and say so |
-| Shop-18 | 277 | state | ErrorNote: … | built | not seen in a run yet |
-| Shop-19 | 288 | heading | Your store needs the Riot Client | built | not seen in a run yet |
-| Shop-20 | 304 | state | PendingNote: | built | mock in Wine; screen not seen yet |
+| Shop-18 | 277 | state | ErrorNote: … | built | seen with a broken mock, 2026-12-30 |
+| Shop-19 | 288 | heading | Your store needs the Riot Client | built | seen with a broken mock, 2026-12-30 |
+| Shop-20 | 304 | state | PendingNote: | built | seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 
 ### screens/Spending
 
@@ -752,20 +756,20 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Line | What | Text | Status | Tested |
 | --- | --- | --- | --- | --- | --- |
-| SystemSettings-1 | 21 | control | … | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-2 | 47 | control | Toggle: Stretched resolution | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-3 | 50 | control | Chip: … | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-4 | 54 | control | Chip: Custom | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-5 | 58 | control | × Set | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-6 | 67 | control | Width | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-7 | 69 | control | Height | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-8 | 79 | control | Select: | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-9 | 82 | control | Toggle: Native while alt-tabbed | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-10 | 91 | state | ErrorNote: … | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-11 | 110 | control | Toggle: Game boost | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-12 | 120 | control | Toggle: … · … | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-13 | 134 | control | Btn: Apply | built | dry run only; mock in Wine; screen not seen yet |
-| SystemSettings-14 | 137 | control | Btn: Restore my settings | built | dry run only; mock in Wine; screen not seen yet |
+| SystemSettings-1 | 21 | control | … | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-2 | 47 | control | Toggle: Stretched resolution | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-3 | 50 | control | Chip: … | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-4 | 54 | control | Chip: Custom | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-5 | 58 | control | × Set | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-6 | 67 | control | Width | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-7 | 69 | control | Height | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-8 | 79 | control | Select: | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-9 | 82 | control | Toggle: Native while alt-tabbed | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-10 | 91 | state | ErrorNote: … | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-11 | 110 | control | Toggle: Game boost | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-12 | 120 | control | Toggle: … · … | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-13 | 134 | control | Btn: Apply | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
+| SystemSettings-14 | 137 | control | Btn: Restore my settings | built | dry run only; seen and pressed on the owner’s PC against the mock, 2026-12-30 |
 
 
 ## `SexyValApi`
@@ -967,7 +971,7 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | setting cacheLimitMb | built | menu in Settings |
 | setting hoverPreviews | built | switch in Settings |
 | setting soundOn | built | not listened to |
-| setting appIcon | built | mock; tray icon never seen |
+| setting appIcon | built | mock; tray icon seen on the taskbar |
 | setting platformType | built | mock |
 | setting window | built | in Wine; two monitors never tried |
 | setting overlayEnabled | built | mock |
@@ -997,14 +1001,14 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | ID | Status | Note |
 | --- | --- | --- |
-| file settings.json | built | own format; importing SexyVal’s data is phase 4 |
-| file accounts.json + .bak | built | own format; importing SexyVal’s data is phase 4 |
-| file sign-in/<id>.jar (was: Electron partitions) | built | own format; importing SexyVal’s data is phase 4 |
-| file val-web.json | built | own format; importing SexyVal’s data is phase 4 |
-| file connection-cache.json | built | own format; importing SexyVal’s data is phase 4 |
-| file prices.json | built | own format; importing SexyVal’s data is phase 4 |
+| file settings.json | built | comes along from SexyVal on the first start |
+| file accounts.json + .bak | built | comes along from SexyVal on the first start |
+| file sign-in/<id>.jar (was: Electron partitions) | built | own format; saved sign-ins do not come along, each account signs in once more |
+| file val-web.json | built | comes along from SexyVal on the first start |
+| file connection-cache.json | built | comes along from SexyVal on the first start |
+| file prices.json | built | comes along from SexyVal on the first start |
 | file catalog/catalog.json | built | written and read |
-| file assets/img | built | own format; importing SexyVal’s data is phase 4 |
+| file assets/img | built | comes along from SexyVal on the first start |
 | file browse.json | built | mock |
 | file bundles.json | built | mock |
 | file shop-history.json | built | mock |
@@ -1057,8 +1061,8 @@ A row of kind `control` with `…` holds text the program works out. One row can
 | Lightweight mode while Valorant runs | main/services/perf.ts:21 | built | background work waits; the overlay window and polling part comes with Settings › Performance |
 | Stretch watcher and restore | main/services/stretch.ts | built | unit tests; dry run only |
 | Boost journal and restore | main/services/system.ts | built | unit tests; dry run only |
-| Match-found and agent-select overlay | main/overlay.ts | built | mock; never seen over the game |
-| Ranks overlay, Tab hold | main/rosterOverlay.ts, main/tabHold.ts | built | mock, Tab simulated; never seen over the game |
+| Match-found and agent-select overlay | main/overlay.ts | built | mock; seen on the owner’s screen, never over the game |
+| Ranks overlay, Tab hold | main/rosterOverlay.ts, main/tabHold.ts | built | mock, Tab simulated; seen on the owner’s screen, never over the game |
 | Request limiter (4 at a time, 429 back-off) | core/riot | built | mock |
 | Single instance, launch hidden at login, closeToTray | main/main.ts:239-300 | built | in Wine; launching at login waits for the owner’s yes |
 | Quit waits for saves, at most 8 s | main/main.ts:776 | built | the display and Boost first, then the files |
@@ -1077,24 +1081,24 @@ A row of kind `control` with `…` holds text the program works out. One row can
 
 | Item | Status |
 | --- | --- |
-| Icon click: show or hide | built | never seen beside the clock |
-| Show SexyVal | built | never seen beside the clock |
-| Agent select overlay (tick) | built | never seen beside the clock |
-| Quit | built | never seen beside the clock |
+| Icon click: show or hide | built | seen and used on the owner’s taskbar, 2026-12-30 |
+| Show SexyVal | built | seen and used on the owner’s taskbar, 2026-12-30 |
+| Agent select overlay (tick) | built | seen and used on the owner’s taskbar, 2026-12-30 |
+| Quit | built | seen and used on the owner’s taskbar, 2026-12-30 |
 
 ## Keyboard
 
 | Keys | Source | Status | Tested |
 | --- | --- | --- | --- |
-| Ctrl+1 … Ctrl+0: sidebar in order | App.tsx:398 | built | pressed: 1 and 3 |
+| Ctrl+1 … Ctrl+0: sidebar in order | App.tsx:398 | built | pressed: 1, 2, 3, 5, 9 and 0 |
 | Ctrl+K: jump to anything | App.tsx:204 | built | mock |
 | Alt+Left: back | App.tsx:394 | built | mock |
-| Esc: closes the skin sheet, menus, dialogs | several | built | sheet and menus pressed; dialogs not yet |
+| Esc: closes the skin sheet, menus, dialogs | several | built | sheet, menus and dialogs pressed |
 | Command palette: up, down, Enter | CommandPalette.tsx:83 | built | mock |
 | Video: Space or K, left, right, M | VideoPlayer.tsx | built | Space pressed |
 | PIN boxes: digits, Backspace | PhoenixSettings.tsx:420 | built | arrow keys between boxes not needed: one field |
 | Replays: Space, left, right, Esc | Replays.tsx:253 | built | mock |
-| Enter or Space on a player name | PlayerName.tsx:38 | built | not pressed yet |
+| Enter or Space on a player name | PlayerName.tsx:38 | built | Tab reaches it, and every other control |
 | Store calendar: arrows, Enter | StoreArchive.tsx:274 | built | mock |
 
 ## Never proven with the live game, in SexyVal either

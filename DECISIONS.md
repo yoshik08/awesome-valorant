@@ -86,3 +86,9 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **The vault is a folder of its own**, `%LOCALAPPDATA%\Awesome Valorant\Vault`. The file format is SexyVal's, so its `.sxyval` exports import here.
 - **The vault is only read at the start when one of its files is missing** (SexyVal reads it every time), and saved matches come back only when their folder is empty: the cache limit removes matches on purpose.
 - **After a restore nothing is written until the app has started again**: what it holds in memory is the old data.
+- **SexyVal's data is copied, never moved** (`moving.rs`): only into an empty folder, `settings.json` last, matches and pictures afterwards on a thread of their own. Saved sign-ins stay behind: they lie encrypted in Electron's cookie store, and a program that decrypts another one's cookies looks like a thief to every antivirus.
+- **Lineups come from Blitz.gg only.** strats.gg forbids any automated use in its terms, and LineupsValorant's robots.txt closes the addresses that hold its data. Both get a button that opens the same agent and map in the browser.
+- **All skins' pictures are saved ahead of time** as valorant-api.com has them (512 px wide, there is nothing larger), only if they fit the cache without pushing anything out.
+- **MMR: `Input::recent`** counts a match against the rank it was played at and halves its weight every 12 games. SexyVal's way stays in the code, because the tests compare it with SexyVal's own answers. The weights themselves are SexyVal's: Riot publishes no formula to fit them to.
+- **"Force close" ends the overlays' windows** instead of hiding them, and keeps them closed until asked. The window goes off the screen first, from outside its own thread, so it also works when that hangs.
+- **The focus ring is an inset shadow**, so nothing moves; picture cards draw it on top.
