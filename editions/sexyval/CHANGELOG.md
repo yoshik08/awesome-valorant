@@ -11,7 +11,7 @@ Each version’s part is shown once inside the app after an update. Short and pl
 - **In the tray: about 40 MB**, and close to no processor time. Your game keeps the rest.
 - **Your store is up in 0.45 seconds.** It used to take 1.3.
 - **A 13 MB download instead of 108.** One program instead of four or five running at once.
-- **Smooth at 180 Hz.** The slowest frame while scrolling through every skin took 14 ms. The old one had some of 73.
+- **Smooth at 180 Hz.** In all long lists together the slowest frame took 14 ms. The old one had some of 73.
 - No browser engine, no garbage collector, no fans spinning up for a list of guns.
 
 ### Live and overlays
