@@ -16,7 +16,7 @@ use sv_core::disk_cache::CacheStats;
 use sv_core::val_web_sync::{ServerRefresh, ValDevice, ValError, ValWebStatus};
 use sv_overlay::{Overlay, Panel, Side};
 use sv_shared::cache::CACHE_LIMITS;
-use sv_shared::connection::{AuthUrls, TokenSource};
+use sv_shared::connection::TokenSource;
 use sv_shared::format::fmt_bytes;
 use sv_shared::types::{AccountInfo, AccountStatus};
 
@@ -246,10 +246,7 @@ impl Settings {
             return;
         }
         let b = self.model.read(cx).backend.clone();
-        let Some(mock) = &b.config.mock else {
-            return b.toast(Level::Info, "This build only signs in to the mock Riot server. Your real account comes once you say so.");
-        };
-        let page = sign_in::open(AuthUrls::mock(mock).authorize, &b.config.data, visible);
+        let page = sign_in::open(b.config.auth_urls().authorize, &b.config.data, visible);
         self.signing_in = true;
         cx.notify();
         cx.spawn(async move |this, cx| {

@@ -3,7 +3,7 @@
 //!
 //! Both apps keep the same files in the same formats. Not taken along: saved Riot sign-ins (they lie encrypted in
 //! Electron's cookie store, and every account signs in again once), clips (they load again), and Stretch's
-//! note about a display it is changing right now, which is SexyVal's to undo.
+//! note about a display it is changing right now and Boost's journal, which are SexyVal's to undo.
 //!
 //! Everything here reads and writes files, before anything else opens the data folder.
 
@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Your own files, then what makes the first start quick. `settings.json` comes last: it says that the rest is here.
-const OWN: [&str; 21] = [
+const OWN: [&str; 20] = [
     "accounts.json",
     "wishlist.json",
     "lineups.json",
@@ -23,7 +23,6 @@ const OWN: [&str; 21] = [
     "shop-history.json",
     "bundles.json",
     "prices.json",
-    "boost-journal.json",
     "val-web.json",
     "last-account.json",
     "store-cache.json",
@@ -119,13 +118,24 @@ fn copy_own(from: &Path, to: &Path, name: &str) -> Result<bool, String> {
                     log::warn!("SexyVal’s {name} is damaged");
                     continue;
                 }
-                return files::write_atomic(&to.join(name), text).map(|()| true).map_err(|e| e.to_string());
+                let quiet = (name == "settings.json").then(|| start_quiet(text)).flatten();
+                return files::write_atomic(&to.join(name), quiet.as_deref().unwrap_or(text)).map(|()| true).map_err(|e| e.to_string());
             }
             files::Saved::Missing => {}
             files::Saved::Unreadable(e) => return Err(e),
         }
     }
     Ok(false)
+}
+
+/// What changes Windows or sends something out starts switched off, whatever SexyVal had: nobody pressed it here yet,
+/// and SexyVal may still be doing the same.
+const PRESSED_FIRST: [&str; 4] = ["stretchEnabled", "boostEnabled", "launchAtStartup", "valWebSync"];
+
+fn start_quiet(settings: &[u8]) -> Option<Vec<u8>> {
+    let mut all: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(settings).ok()?;
+    PRESSED_FIRST.iter().for_each(|k| _ = all.insert((*k).into(), false.into()));
+    serde_json::to_vec(&all).ok()
 }
 
 /// Every file that isn't here yet. One that can't be copied is skipped: these can all be fetched or worked out again.
@@ -171,12 +181,13 @@ mod tests {
         let d = TempDir::new("moving");
         let (from, to, vault) = (d.path().join("SexyVal"), d.path().join("ours"), d.path().join("vault"));
         for (f, text) in [
-            ("settings.json", r#"{"closeToTray":false,"valWebSync":true}"#),
+            ("settings.json", r#"{"closeToTray":false,"valWebSync":true,"stretchEnabled":true,"launchAtStartup":true}"#),
             ("accounts.json", r#"{"accounts":[{"id":"a1"}],"activeId":"a1"}"#),
             ("spending.json", r#"{"entries":[1]}"#),
             ("val-web.json", r#"{"linked":true}"#),
             ("last-version.txt", "3.0.1"),
             ("stretch-state.txt", "1920x1080"),
+            ("boost-journal.json", "{}"),
             ("Local State", "{}"),
             ("lineups/own.png", "picture"),
             ("views/Shop/a/1.json", "{}"),
@@ -195,13 +206,16 @@ mod tests {
         let (_d, from, to, vault) = sexyval();
         let before = all(&from);
         assert!(bring_over(&from, &to, &vault));
-        for f in ["settings.json", "accounts.json", "spending.json", "val-web.json", "last-version.txt", "lineups/own.png", "views/Shop/a/1.json"] {
+        for f in ["accounts.json", "spending.json", "val-web.json", "last-version.txt", "lineups/own.png", "views/Shop/a/1.json"] {
             assert_eq!(fs::read(to.join(f)).unwrap(), before[&from.join(f)].0, "{f}");
         }
+        // Switched off until it is pressed here; the rest of the settings as they were.
+        let s: serde_json::Value = serde_json::from_slice(&fs::read(to.join("settings.json")).unwrap()).unwrap();
+        assert_eq!((&s["closeToTray"], PRESSED_FIRST.map(|k| s[k] == false)), (&serde_json::json!(false), [true; 4]));
         assert!(!to.join("matches").exists());
         bring_matches(&to);
         assert!(to.join("matches/1.v2.json").exists() && to.join("matches/2.v2.json").exists());
-        for f in ["Partitions", "Local State", "stretch-state.txt"] {
+        for f in ["Partitions", "Local State", "stretch-state.txt", "boost-journal.json"] {
             assert!(!to.join(f).exists(), "{f}");
         }
         assert_eq!(all(&from), before);

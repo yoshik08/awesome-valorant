@@ -2,7 +2,7 @@
 //! Windows asks. From then on commands are written to a file and the task runs a second copy of this app, which does
 //! nothing but a short list of them. The same second copy also guards the display.
 
-use super::REAL;
+use super::is_real;
 use super::windows::{exec, show, system_file};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -188,7 +188,7 @@ fn guard(pid: u32, state: &Path) {
     std::thread::sleep(Duration::from_millis(1500));
     let Some((device, native)) = std::fs::read_to_string(state).ok().and_then(|t| read_watchdog(&t)) else { return };
     // The app may be running again already, and knows better.
-    if !REAL || std::env::current_exe().is_ok_and(|e| e.file_name().is_some_and(|n| is_running_twice(&n.to_string_lossy()))) {
+    if !is_real() || std::env::current_exe().is_ok_and(|e| e.file_name().is_some_and(|n| is_running_twice(&n.to_string_lossy()))) {
         return;
     }
     if show(&device, native).is_ok() {
@@ -207,7 +207,7 @@ pub fn helper(args: &[String]) -> Option<i32> {
             guard(pid.parse().ok()?, Path::new(state));
             Some(0)
         }
-        [verb, commands, results] if verb == RUN => Some(i32::from(run_file(Path::new(commands), Path::new(results), !REAL).is_err())),
+        [verb, commands, results] if verb == RUN => Some(i32::from(run_file(Path::new(commands), Path::new(results), !is_real()).is_err())),
         _ => None,
     }
 }

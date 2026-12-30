@@ -381,7 +381,7 @@ fn main() {
         })
         .detach();
         if moved {
-            let words = "Your SexyVal data came along: settings, history, watchlist and spending. Saved Riot accounts sign in once more.";
+            let words = "Your SexyVal data came along: settings, history, watchlist and spending. Saved Riot accounts sign in once more. Stretch, Boost, launch at startup and the web store are off until you switch them on.";
             model.update(cx, |m, cx| m.toast(backend::Level::Ok, words.into(), cx));
         }
         let main = cx.default_global::<Main>();

@@ -1,6 +1,6 @@
 //! "Launch at startup": one line in this user's own list of programs Windows starts. `--hidden` keeps it in the tray.
 
-use super::REAL;
+use super::is_real;
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -24,9 +24,9 @@ fn registered() -> Option<String> {
     }
 }
 
-/// Makes Windows' list match the setting. A moved program is put right too. Nothing until the owner says so.
+/// Makes Windows' list match the setting. A moved program is put right too. Nothing in a run that may not change Windows.
 pub fn sync(on: bool) {
-    if !REAL || registered() == command().filter(|_| on) {
+    if !is_real() || registered() == command().filter(|_| on) {
         return;
     }
     let done = match command().filter(|_| on) {

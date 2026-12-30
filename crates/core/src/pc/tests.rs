@@ -412,7 +412,7 @@ fn the_thread_answers_and_stops() {
 #[test]
 fn this_pc_is_only_read_until_the_owner_says_so() {
     let d = TempDir::new("this-pc");
-    const { assert!(!REAL) };
+    assert!(!is_real(), "a test may never change this PC");
     let pc = super::windows::ThisPc::new(d.path(), false, Some(Box::new(|| true)));
     let l = Windows::monitors(&pc);
     // A build machine may have no display at all; one that is there has modes.

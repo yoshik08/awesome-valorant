@@ -2,9 +2,9 @@
 
 Each version’s part is shown once inside the app after an update. Short and plain: what changed for you.
 
-## 0.1.0
+## 4.0.0
 
-The first Awesome Valorant: SexyVal for Windows, rebuilt as a native app.
+SexyVal for Windows, rebuilt as a native app with a new name.
 
 ### Lighter and faster
 - **Less than a third of the memory** SexyVal used with the store open, and next to nothing in the tray.

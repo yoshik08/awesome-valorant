@@ -1,7 +1,7 @@
-//! This PC (`helper/stretch.cs` and `main/services/system.ts`). Until `REAL` is switched on it only reads.
+//! This PC (`helper/stretch.cs` and `main/services/system.ts`). It only reads where `is_real` says no.
 
 use super::admin::Admin;
-use super::{GAME, Monitor, Pretend, REAL, Windows, programs};
+use super::{GAME, Monitor, Pretend, Windows, is_real, programs};
 use std::collections::HashSet;
 use std::io::Read;
 use std::os::windows::process::CommandExt;
@@ -61,7 +61,7 @@ pub struct ThisPc {
 impl ThisPc {
     /// `dry`: read the display, change nothing.
     pub fn new(data: &Path, dry: bool, game: Option<Box<dyn Fn() -> bool + Send>>) -> Self {
-        Self { game, pretend: (dry || !REAL).then(Pretend::default), admin: Admin::new(data.join("helper")) }
+        Self { game, pretend: (dry || !is_real()).then(Pretend::default), admin: Admin::new(data.join("helper")) }
     }
 }
 

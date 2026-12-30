@@ -29,9 +29,17 @@ use stretch::Stretch;
 use sv_shared::boost::{Answer, Cmd, Id};
 use sv_shared::stretch::{Mode, Res};
 
-/// Whether this app may really change Windows. **The owner says when** (PROMPT.md: "Ask before a real run"). Until then
-/// the display is only read, and Boost's commands go to a pretend Windows.
-pub const REAL: bool = false;
+/// Whether this run may really change Windows. Off until `allow` is called, and only the app itself does that, on this
+/// PC's own data (the owner's yes, 2026-12-30). Tests, mock runs and runs on other data never do: there the display is
+/// only read, and Boost's commands go to a pretend Windows.
+static REAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn allow() {
+    REAL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+pub fn is_real() -> bool {
+    REAL.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 pub const GAME: &str = "VALORANT-Win64-Shipping.exe";
 

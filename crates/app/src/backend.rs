@@ -61,10 +61,10 @@ use sv_shared::val_web::ValCookie;
 #[derive(Clone, Debug)]
 pub struct Config {
     pub data: PathBuf,
-    /// The mock Riot server. Without it nothing here talks to Riot: the owner's real account comes in phase 5, with
-    /// their approval (PROMPT.md, "Mock first").
+    /// The mock Riot server of checks and demo runs. Without it this is the real thing: the Riot Client on this PC, or a
+    /// saved sign-in.
     pub mock: Option<String>,
-    /// The /val Worker: a fake one in mock runs, else none.
+    /// The /val Worker: a fake one in mock runs, else the real one. Nothing is sent there until "Web store" is on.
     pub val_base: Option<String>,
     /// Where Valorant keeps downloaded replays; mock runs have a folder of their own. Only read.
     pub demos: PathBuf,
@@ -91,12 +91,26 @@ impl Config {
         // A run on other data never touches the real vault.
         let vault = if mock.is_some() || var("AWESOME_VALORANT_DATA").is_some() { data.join("Vault") } else { local_app.join("Awesome Valorant").join("Vault") };
         let demos = if mock.is_some() { data.join("demos") } else { game.join("Demos") };
-        let game_files = (mock.is_some() || sv_core::pc::REAL).then(|| game.join("Config"));
-        // A run on other data has its own, if any. On this PC's own data it waits for the owner's word, like the account.
-        let own_data = mock.is_none() && var("AWESOME_VALORANT_DATA").is_none() && sv_core::pc::REAL;
+        // Only the app on its own data may change this PC, and what brings SexyVal's data along.
+        let own_data = mock.is_none() && var("AWESOME_VALORANT_DATA").is_none() && !crate::is_off_screen();
+        if own_data {
+            sv_core::pc::allow();
+        }
+        let game_files = (mock.is_some() || sv_core::pc::is_real()).then(|| game.join("Config"));
         let sexyval = var("AV_SEXYVAL").map(PathBuf::from).or_else(|| own_data.then(|| PathBuf::from(var("APPDATA").unwrap_or_default()).join("SexyVal")));
-        Self { sexyval, data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED"), val_base: local("SEXYVAL_VAL_BASE") }
+        let val_base = if mock.is_some() { local("SEXYVAL_VAL_BASE") } else { Some(sv_core::val_web_sync::REAL_BASE.to_owned()) };
+        Self { sexyval, data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED"), val_base }
     }
+}
+
+impl Config {
+    pub fn auth_urls(&self) -> AuthUrls {
+        self.mock.as_ref().map_or_else(AuthUrls::real, |m| AuthUrls::mock(m))
+    }
+}
+
+fn local_app() -> PathBuf {
+    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default())
 }
 
 pub enum Event {
@@ -475,7 +489,7 @@ impl Backend {
         let accounts = Accounts::load(AccountsOptions {
             file: d.join("accounts.json"),
             jars: Jars::new(d.join("sign-in")),
-            urls: AuthUrls::mock(config.mock.as_ref().unwrap_or(&nowhere)),
+            urls: config.auth_urls(),
             http: http.clone(),
             time: time.clone(),
             on_event: Box::new(move |e| {
@@ -512,15 +526,22 @@ impl Backend {
             Box::new(move || _ = news.unbounded_send(Event::Network)),
         ));
         let news = events.clone();
-        // On the mock WARP is a pretend one. Otherwise its state is read, and changed only once the owner says so.
+        // On the mock WARP is a pretend one. Otherwise its state is read, and changed when asked.
         let machine: Box<dyn sv_core::warp::Machine> = if config.mock.is_some() { Box::<sv_core::warp::Pretend>::default() } else { Box::new(sv_core::warp::ThisPc) };
-        let warp = Arc::new(Warp::new(machine, http.clone(), net.clone(), std::env::temp_dir(), config.mock.is_some() || sv_core::pc::REAL, Box::new(move || _ = news.unbounded_send(Event::Network))));
+        let warp =
+            Arc::new(Warp::new(machine, http.clone(), net.clone(), std::env::temp_dir(), config.mock.is_some() || sv_core::pc::is_real(), Box::new(move || _ = news.unbounded_send(Event::Network))));
         let session = Arc::new(Session::new(SessionOptions {
-            lockfile: config.mock.as_ref().map_or_else(|| d.join("no-riot-client"), |_| std::env::temp_dir().join("sexyval-mock").join("lockfile")),
-            shooter_log: d.join("no-shooter-log"),
+            lockfile: match &config.mock {
+                Some(_) => std::env::temp_dir().join("sexyval-mock").join("lockfile"),
+                None => local_app().join("Riot Games").join("Riot Client").join("Config").join("lockfile"),
+            },
+            shooter_log: match &config.mock {
+                Some(_) => d.join("no-shooter-log"),
+                None => local_app().join("VALORANT").join("Saved").join("Logs").join("ShooterGame.log"),
+            },
             cache: d.join("connection-cache.json"),
-            override_pd: Some(format!("{}/pd", config.mock.as_deref().unwrap_or("http://127.0.0.1:9"))),
-            override_glz: Some(format!("{}/glz", config.mock.as_deref().unwrap_or("http://127.0.0.1:9"))),
+            override_pd: config.mock.as_ref().map(|m| format!("{m}/pd")),
+            override_glz: config.mock.as_ref().map(|m| format!("{m}/glz")),
             http: http.clone(),
             store_http: route.clone(),
             time: time.clone(),
@@ -566,8 +587,7 @@ impl Backend {
             catalogs.clone(),
             SpendingOptions {
                 data: d.clone(),
-                // Riot's own page waits for the owner's word; mock runs have a stand-in.
-                support: config.mock.as_ref().and(config.val_base.clone()),
+                support: if config.mock.is_some() { config.val_base.clone() } else { Some(sv_core::spending::SUPPORT.to_owned()) },
                 page: Box::new(move |job| {
                     let (cookies, folder) = match &job.jar {
                         PageJar::Account(id) => (jars.sso_cookies(id), folder.join(format!("riot-page-{}", sv_core::time::random_hex(4)))),
@@ -660,7 +680,7 @@ impl Backend {
             moved: Default::default(),
             net,
         });
-        sv_core::pc::startup::sync(b.settings.bool("launchAtStartup", true));
+        sv_core::pc::startup::sync(b.settings.bool("launchAtStartup", false));
         let me = Arc::downgrade(&b);
         _ = b.settings.changed.set(Box::new(move |key| {
             let Some(b) = me.upgrade() else { return };
@@ -669,7 +689,7 @@ impl Backend {
                 "netMode" | "proxyUrl" => b.route.forget(),
                 "perfMode" => b.apply_lite(),
                 "platformType" => b.check_now(),
-                "launchAtStartup" => sv_core::pc::startup::sync(b.settings.bool("launchAtStartup", true)),
+                "launchAtStartup" => sv_core::pc::startup::sync(b.settings.bool("launchAtStartup", false)),
                 "henrikKey" => b.another_key(),
                 _ => {}
             }

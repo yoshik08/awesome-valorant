@@ -82,7 +82,7 @@ pub fn install(cx: &mut App) {
     save(&b.config.data, main.window.is_none(), main.place.as_ref(), &b);
     b.close();
     tray::gone();
-    if sv_core::pc::REAL {
+    if sv_core::pc::is_real() {
         if let Err(e) = std::process::Command::new(&file).args(QUIET).arg(RUN_AGAIN).spawn() {
             log::error!("the update didn’t start: {e}");
             crate::start_again();
@@ -97,7 +97,7 @@ pub fn install(cx: &mut App) {
 
 /// The app is ending anyway, and an update is ready: it goes in without starting the app again.
 pub fn at_quit(b: &Backend) {
-    if sv_core::pc::REAL
+    if sv_core::pc::is_real()
         && b.settings.bool("autoUpdate", true)
         && let Some(file) = b.updater.installer()
         && let Err(e) = std::process::Command::new(file).args(QUIET).spawn()

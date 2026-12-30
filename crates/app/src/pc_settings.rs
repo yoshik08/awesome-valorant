@@ -46,7 +46,7 @@ fn chip(id: impl Into<ElementId>, on: bool, dim: bool, text: impl Into<SharedStr
 fn dry(b: &Backend) -> Option<&'static str> {
     if b.config.mock.is_some() {
         Some("Mock: changes go to a pretend Windows.")
-    } else if !sv_core::pc::REAL {
+    } else if !sv_core::pc::is_real() {
         Some("Trial run: this version only shows what it would do. Nothing on this PC is changed.")
     } else {
         None

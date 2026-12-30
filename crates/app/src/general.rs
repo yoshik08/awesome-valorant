@@ -89,10 +89,10 @@ impl Settings {
 
     pub(crate) fn app_group(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = self.model.read(cx).backend.settings.clone();
-        let startup = if sv_core::pc::REAL {
-            self.switch("launchAtStartup", s.bool("launchAtStartup", true), "Launch at startup", "Starts in the tray when you sign in to Windows.", window, cx)
+        let startup = if sv_core::pc::is_real() {
+            self.switch("launchAtStartup", s.bool("launchAtStartup", false), "Launch at startup", "Starts in the tray when you sign in to Windows.", window, cx)
         } else {
-            split(words("Launch at startup", "Comes later: this trial version isn’t registered with Windows."), div().t_sm().text_color(FAINT).child("Not yet")).into_any_element()
+            split(words("Launch at startup", "Not in a trial run: Windows stays as it is."), div().t_sm().text_color(FAINT).child("Not yet")).into_any_element()
         };
         let tray = self.switch("closeToTray", s.bool("closeToTray", true), "Close to tray", "Closing the window keeps Awesome Valorant running in the tray.", window, cx);
         let tell = self.switch(
