@@ -1,0 +1,34 @@
+name: Upgrade test
+
+# SexyVal 3.0.1 as people have it, on a clean Windows: installed, given data, updated by its own updater to the installer
+# in the draft release `upgrade-test`, and then everything is checked. By hand, before a release of SexyVal 4.
+on: workflow_dispatch
+
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write # drafts can't be read with less
+    steps:
+      - uses: actions/checkout@v4
+      - name: Both installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p old new
+          gh release download v3.0.1 -R yoshik08/sexyval -p 'SexyVal-Setup-3.0.1.exe' -D old
+          gh release download upgrade-test -R "$GITHUB_REPOSITORY" -D new
+          ls -la old new
+      - name: From 3.0.1 to 4, by the old app's own updater
+        shell: pwsh
+        run: ./tools/checks/upgrade.ps1 -Way updater
+      - name: And back, and again by hand
+        shell: pwsh
+        run: ./tools/checks/upgrade.ps1 -Way byhand
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs
+          path: logs/
