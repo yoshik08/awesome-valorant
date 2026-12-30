@@ -2,9 +2,21 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+## 2026-12-30, evening: 1.0.0, and SexyVal 4.0.0
+
+Released: Awesome Valorant 1.0.0 here, and the same code as SexyVal 4.0.0 (`tools/edition.mjs`) for everyone who has SexyVal on Windows.
+
+| Piece | Tested |
+| --- | --- |
+| Real Riot account: store, wallet, collection, loadout, missions, mastery, career, MMR, friends | read on the owner's PC; a real Skirmish on Live, with ranks and form. Party actions, Apply and Activate were never pressed for real |
+| SexyVal's real data comes along | on the owner's PC, SexyVal's files unchanged |
+| SexyVal 3.0.1 updates itself to 4.0.0 | `.github/workflows/upgrade-test.yml`: the real 3.0.1 on a clean Windows, by its own updater and by hand |
+| Installer | installed on the owner's PC |
+| Overlays over the real game, Stretch, Boost, launch at startup, WARP, /val with a real account | **not confirmed yet**. All of these act only when switched on |
+
 ## 2026-12-30: on the owner's PC, against the mock
 
-Everything here ran on Windows 11 on the owner's own PC, off-screen and muted, with the mock Riot server. **Nothing has touched the real account, the live yoshik.xyz/val, or Windows' own settings.**
+Everything here ran on Windows 11 on the owner's own PC, off-screen and muted, with the mock Riot server. This part was mock only.
 
 | Piece | State | Tested |
 | --- | --- | --- |

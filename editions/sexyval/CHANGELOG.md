@@ -20,7 +20,7 @@ Each version’s part is shown once inside the app after an update. Short and pl
 - Try both overlays with a made-up match in Settings, without queueing.
 
 ### MMR
-- **The estimate is right for players who climbed or fell.** Each match now counts against the rank it was played at, and newer ones count more.
+- **The estimate no longer lags behind when you climb or fall.** Each match now counts against the rank it was played at, and newer ones count more.
 - **A likely range** instead of one bold number.
 - **What climbing takes**: the win rate that holds your rank, RR for an average game, and your chance of the next rank within ten games.
 
