@@ -629,7 +629,8 @@ impl Backend {
             session.clone(),
             time.clone(),
             camera,
-            d.join("clips-waiting"),
+            // The mock writes no such log.
+            (d.join("clips-waiting"), if config.mock.is_some() { d.join("ShooterGame.log") } else { local_app().join("VALORANT").join("Saved").join("Logs").join("ShooterGame.log") }),
             Box::new(move || wishes.clip_wishes(&own_folder)),
             Box::new(move |n| {
                 _ = news.unbounded_send(match n {

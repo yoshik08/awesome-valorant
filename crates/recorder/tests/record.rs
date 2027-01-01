@@ -3,6 +3,10 @@
 //! GitHub's are, and "windows" leaves NVIDIA's own way out, as on AMD and Intel. The beeps are silent unless AV_RECORD_BEEP
 //! says how loud (1500 is quiet): somebody may be sitting here.
 //!
+//! AV_CLIPS=<folder> looks at the clips in a folder the way the recorder did, and compares what it finds with the kills that
+//! Riot's details say are in them. AV_CLIPS_OUT=<folder> gets a picture of each difference: they show other players' names,
+//! so they never belong into this repository.
+//!
 //! AV_RECORD_COST=<seconds> records 1920x1080 at 60 instead and says what that takes. The game is a process of its own then.
 #![cfg(windows)]
 
@@ -330,7 +334,7 @@ fn a_pretend_match_becomes_clips() {
         through_windows: mode == "windows",
     };
     let r = Recorder::start(o, shelf.clone()).unwrap();
-    r.round(0);
+    r.round(0, 0);
     let mut most = 0;
     for second in 1..=17 {
         std::thread::sleep(Duration::from_secs(second).saturating_sub(began.elapsed()));
@@ -338,7 +342,7 @@ fn a_pretend_match_becomes_clips() {
         most = most.max(s.memory);
         eprintln!("{second} s: {s:?}");
         match second {
-            14 => r.round(1),
+            14 => r.round(1, 0),
             15 => r.save(),
             _ => {}
         }
@@ -483,4 +487,134 @@ fn what_recording_takes() {
         last.dropped - first.dropped
     );
     assert!(last.recording && last.trouble.is_none(), "{last:?}");
+}
+
+/// The corner of a picture in the video's colours, as the graphics card would have given it. `lines`: how many the decoder
+/// gives, `h` how many of them are picture.
+fn corner_of(nv12: &[u8], (w, h): (usize, usize), lines: usize) -> (Vec<u8>, (usize, usize)) {
+    let (x0, y0, cw, ch) = sv_shared::killfeed::corner(w as u32, h as u32);
+    let mut out = Vec::with_capacity((cw * ch * 4) as usize);
+    for y in y0 as usize..(y0 + ch) as usize {
+        for x in x0 as usize..(x0 + cw) as usize {
+            let l = 1.1644 * (f32::from(nv12[y * w + x]) - 16.0);
+            let c = lines * w + y / 2 * w + x / 2 * 2;
+            let (u, v) = (f32::from(nv12[c]) - 128.0, f32::from(nv12[c + 1]) - 128.0);
+            out.extend([l + 2.1124 * u, l - 0.2132 * u - 0.5329 * v, l + 1.7927 * v, 255.0].map(|c| c.clamp(0.0, 255.0) as u8));
+        }
+    }
+    (out, (cw as usize, ch as usize))
+}
+
+#[test]
+fn what_real_clips_show() {
+    use sv_shared::highlights::{Info, Moment, Tracker};
+    use sv_shared::killfeed::Corner;
+    let Some(folder) = std::env::var_os("AV_CLIPS") else { return };
+    let out = std::env::var_os("AV_CLIPS_OUT").map(PathBuf::from);
+    let say = std::env::var_os("AV_CLIPS_ROWS").is_some();
+    unsafe {
+        _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
+    }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder).unwrap().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "mp4")).collect();
+    files.sort();
+    let (files, sums) = (Mutex::new(files), Mutex::new((0, 0, 0)));
+    let work = || {
+        unsafe { _ = CoInitializeEx(None, COINIT_MULTITHREADED) };
+        loop {
+            let Some(f) = files.lock().unwrap().pop() else { return };
+            // The app may give it another name meanwhile.
+            let Some(words) = std::fs::File::open(&f).ok().and_then(|mut f| sv_recorder::mp4::read_words(&mut f).ok()) else { continue };
+            let info: Info = serde_json::from_slice(&words).unwrap();
+            let (mut tracker, mut found, mut deaths, mut covered, mut looks) = (Tracker::default(), Vec::new(), Vec::new(), 0, 0);
+            let mut corners: Vec<(i64, Vec<u8>, (usize, usize))> = Vec::new();
+            let (mut loudest, mut heard, mut pieces) = (0u16, 0usize, 0usize);
+            unsafe {
+                let reader = MFCreateSourceReaderFromURL(&HSTRING::from(f.as_path()), None).unwrap();
+                for (stream, kind, format) in
+                    [(MF_SOURCE_READER_FIRST_VIDEO_STREAM, MFMediaType_Video, MFVideoFormat_NV12), (MF_SOURCE_READER_FIRST_AUDIO_STREAM, MFMediaType_Audio, MFAudioFormat_PCM)]
+                {
+                    let stream = stream.0 as u32;
+                    let t = MFCreateMediaType().unwrap();
+                    t.SetGUID(&MF_MT_MAJOR_TYPE, &kind).unwrap();
+                    t.SetGUID(&MF_MT_SUBTYPE, &format).unwrap();
+                    if reader.SetCurrentMediaType(stream, None, &t).is_err() {
+                        continue;
+                    }
+                    let size = reader.GetNativeMediaType(stream, 0).unwrap().GetUINT64(&MF_MT_FRAME_SIZE).unwrap_or(0);
+                    let (w, h) = ((size >> 32) as usize, (size & 0xffff_ffff) as usize);
+                    let mut next = 0;
+                    loop {
+                        let (mut flags, mut time, mut sample) = (0, 0, None);
+                        reader.ReadSample(stream, 0, None, Some(&mut flags), Some(&mut time), Some(&mut sample)).unwrap();
+                        let at = time / 10_000;
+                        if let Some(s) = sample.filter(|_| w == 0 || at >= next) {
+                            let b = s.ConvertToContiguousBuffer().unwrap();
+                            let (mut p, mut n) = (std::ptr::null_mut(), 0);
+                            b.Lock(&mut p, None, Some(&mut n)).unwrap();
+                            let data = std::slice::from_raw_parts(p, n as usize);
+                            if w > 0 {
+                                // Four looks a second, as while recording.
+                                next = at + 250;
+                                let (bgra, (cw, ch)) = corner_of(data, (w, h), data.len() * 2 / 3 / w);
+                                let seen = Corner { bgra: &bgra, pitch: cw * 4, width: cw, lines: ch, height: h as u32 }.look();
+                                (looks, covered) = (looks + 1, covered + u32::from(seen.is_none()));
+                                if let Some(rows) = seen.filter(|r| say && r.iter().any(Option::is_some)) {
+                                    eprintln!("ROW {} {at} {rows:?}", f.file_stem().unwrap().display());
+                                }
+                                for m in tracker.look(&seen, at) {
+                                    match m {
+                                        Moment::Kill(t) => found.push(t),
+                                        Moment::Death(t) => deaths.push(t),
+                                    }
+                                }
+                                corners.push((at, bgra, (cw, ch)));
+                            } else {
+                                for piece in data.chunks(19_200) {
+                                    let peak = piece.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s).unsigned_abs()).max().unwrap_or(0);
+                                    (loudest, heard, pieces) = (loudest.max(peak), heard + usize::from(peak > 100), pieces + 1);
+                                }
+                            }
+                            b.Unlock().unwrap();
+                        }
+                        if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                            break;
+                        }
+                    }
+                }
+            }
+            // A kill just before the clip begins is still in the list, so only what is well inside is compared.
+            let inside = |t: &&i64| (600..info.length - 900).contains(*t);
+            // One kill seen for each of Riot's, the nearest first.
+            let mut free = found.clone();
+            let mut lost = Vec::new();
+            for k in &info.kills {
+                match (0..free.len()).min_by_key(|i| (free[*i] - k).abs()).filter(|i| (free[*i] - k).abs() <= 1000) {
+                    Some(i) => _ = free.remove(i),
+                    None if inside(&k) => lost.push(*k),
+                    None => {}
+                }
+            }
+            let more: Vec<i64> = free.iter().filter(inside).copied().collect();
+            if info.checked {
+                let mut s = sums.lock().unwrap();
+                *s = (s.0 + info.kills.iter().filter(inside).count() - lost.len(), s.1 + lost.len(), s.2 + more.len());
+            }
+            let name = f.file_stem().unwrap().to_string_lossy().into_owned();
+            eprintln!(
+                "{name}: Riot {:?}, seen {found:?}, deaths {deaths:?}; missed {lost:?}, extra {more:?}{}; {covered} of {looks} looks covered; loudest {loudest}, sound in {heard} of {pieces} pieces",
+                info.kills,
+                if info.checked { "" } else { " (not checked by Riot)" }
+            );
+            for (what, t) in lost.iter().map(|t| ("missed", t)).chain(more.iter().map(|t| ("extra", t))) {
+                let (Some(dir), Some((at, bgra, (cw, ch)))) = (&out, corners.iter().find(|c| c.0 >= t + 900)) else { continue };
+                let rgb: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
+                _ = std::fs::create_dir_all(dir);
+                _ = image::RgbImage::from_raw(*cw as u32, *ch as u32, rgb).map(|i| i.save(dir.join(format!("{what} {name} {at}.png"))));
+            }
+        }
+    };
+    std::thread::scope(|s| (0..5).for_each(|_| _ = s.spawn(work)));
+    let (right, missed, extra) = *sums.lock().unwrap();
+    eprintln!("ALL: {right} right, {missed} missed, {extra} extra");
 }

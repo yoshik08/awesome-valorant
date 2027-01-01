@@ -96,7 +96,8 @@ impl Corner<'_> {
         if self.width < 200 || self.lines < 60 || self.bgra.len() < self.pitch * self.lines {
             return Some(rows);
         }
-        if self.mean((0, self.lines as i32), (0, self.width), 8, |p| (yellowness(p) > 40).into()) > 0.25 {
+        // As yellow as the frames themselves. A sandy wall is half of that, and rows are easy to see in front of it.
+        if self.mean((0, self.lines as i32), (0, self.width), 8, |p| (yellowness(p) > 75).into()) > 0.25 {
             return None;
         }
         for (n, row) in rows.iter_mut().enumerate() {

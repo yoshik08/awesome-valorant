@@ -24,11 +24,11 @@ Skin pictures and clips are Riot's, loaded from valorant-api.com and Riot's own 
 | What | From | Licence | Changed |
 | --- | --- | --- | --- |
 | `crates/recorder/src/nvidia.rs`, and the way through Windows in `encoder.rs` | [Crust](https://github.com/kleo6647/Crust) 1.0.6 | MIT, `crates/recorder/LICENSE-crust.txt` | H.264 only, NVIDIA's interface 12.2 instead of 13.1 (older drivers), sizes and places checked against NVIDIA's header, this recorder's types |
-| The rules for holes and early stamps in `mix.rs`, the capture loop's in `gpu.rs` and `recorder.rs` | the same | the same | written anew |
+| The rules for holes and early stamps in `mix.rs`, the capture loop's in `gpu.rs` and `recorder.rs`, and when its thread may go before other programs | the same | the same | written anew |
 
 ## Read, not copied
 
-For clips (2027-01-01) the code of 33 open-source recorders was read, among them Segra, OBS, Rewarp, Clutch and Rewind (GPL: nothing taken), and Clipit, metal-tv and cliprs (MIT). That Valorant frames your own kills in yellow is known to all that look for kills. The detector here was written anew and tested on 157 real frames of another project, which aren't in this repository because they show other players' names.
+For clips (2027-01-01) the code of 33 open-source recorders was read, among them Segra (its use of the game's log gave the idea for the round borders), OBS, Rewarp, Clutch and Rewind (GPL: nothing taken), and Clipit, metal-tv and cliprs (MIT). That Valorant frames your own kills in yellow is known to all that look for kills. The detector here was written anew and tested on 157 real frames of another project, which aren't in this repository because they show other players' names.
 
 `C:\vibecoded\rust-refs` holds projects read for ideas. **gravecord is GPL-3.0: nothing from it is copied or translated.** The two GPUI Kit skills in `.claude/skills` come from the GPUI Kit repository (Apache-2.0) and are not part of the app.
 

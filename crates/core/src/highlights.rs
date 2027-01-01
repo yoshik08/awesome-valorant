@@ -4,6 +4,7 @@
 //! A clip that is worth showing goes straight into your folder. One that only Riot's details can tell about (a clutch, a
 //! first blood) waits in a folder of the app's own, and either joins the others after the match or is deleted.
 
+use crate::game_log::{GameLog, Said};
 use crate::hotkey::{HotKey, play_chirp};
 use crate::players::priority;
 use crate::riot::Session;
@@ -12,11 +13,12 @@ use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 pub use sv_recorder::{Done, Keeper, Options, Quality, Sound, Status, bitrate, microphones};
 use sv_recorder::{Recorder, mp4};
-use sv_shared::highlights::{Event, Info, State, has_rounds, live_events, over_limit, settle, verdict};
+use sv_shared::highlights::{Event, Info, State, has_rounds, is_quick, live_events, over_limit, settle, verdict};
 use sv_shared::live::Live;
 
 /// A clip whose match Riot says nothing about isn't worth its space for longer.
@@ -69,14 +71,20 @@ pub struct Target {
 
 /// Dropping it finishes what is open and waits for the files.
 pub trait Running: Send {
-    fn round(&self, played: i64);
+    /// This many rounds are over, the last one since `ago` milliseconds.
+    fn round(&self, played: i64, ago: i64);
+    /// A round began `ago` milliseconds ago.
+    fn begins(&self, ago: i64);
     fn save(&self);
     fn status(&self) -> Status;
 }
 
 impl Running for Recorder {
-    fn round(&self, played: i64) {
-        Self::round(self, played);
+    fn round(&self, played: i64, ago: i64) {
+        Self::round(self, played, ago);
+    }
+    fn begins(&self, ago: i64) {
+        Self::begins(self, ago);
     }
     fn save(&self) {
         Self::save(self);
@@ -116,7 +124,8 @@ impl Camera for Pretend {
 }
 
 impl Running for PretendRunning {
-    fn round(&self, _: i64) {}
+    fn round(&self, _: i64, _: i64) {}
+    fn begins(&self, _: i64) {}
     fn save(&self) {}
     fn status(&self) -> Status {
         Status { recording: true, encoder: "Pretend encoder".into(), source: "window", size: (1920, 1080), fps: 60, memory: 74 << 20, pictures: 3600, ..Default::default() }
@@ -147,6 +156,8 @@ struct Scene {
     queue: String,
     who: Option<String>,
     rounds: bool,
+    /// Rounds so short that the score comes too late to tell them apart.
+    quick: bool,
 }
 
 type Say = Box<dyn Fn(News) + Send + Sync>;
@@ -163,6 +174,10 @@ struct Now {
     scene: Scene,
     running: Option<Box<dyn Running>>,
     key: Option<HotKey>,
+    /// Reads the game's log while it records.
+    reader: Option<Reader>,
+    /// The log says when rounds begin and end, so nobody has to go by the score.
+    log_knows: bool,
     /// The wishes it was started with.
     with: Option<Wishes>,
     /// And the game's window.
@@ -175,6 +190,15 @@ struct Now {
     over: bool,
 }
 
+/// Dropping it ends the thread.
+struct Reader(Arc<AtomicBool>);
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
+}
+
 pub struct Highlights {
     me: Weak<Self>,
     session: Arc<Session>,
@@ -182,6 +206,8 @@ pub struct Highlights {
     camera: Box<dyn Camera>,
     /// The app's own folder for what waits.
     waiting: PathBuf,
+    /// Valorant's `ShooterGame.log`.
+    log: PathBuf,
     wishes: Box<dyn Fn() -> Wishes + Send + Sync>,
     say: Say,
     now: Mutex<Now>,
@@ -192,8 +218,8 @@ pub struct Highlights {
 }
 
 impl Highlights {
-    pub fn new(session: Arc<Session>, time: Arc<dyn Time>, camera: Box<dyn Camera>, waiting: PathBuf, wishes: Box<dyn Fn() -> Wishes + Send + Sync>, say: Say) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self { me: me.clone(), session, time, camera, waiting, wishes, say, now: Mutex::default(), shelf: Mutex::default(), turn: Mutex::default() })
+    pub fn new(session: Arc<Session>, time: Arc<dyn Time>, camera: Box<dyn Camera>, (waiting, log): (PathBuf, PathBuf), wishes: Box<dyn Fn() -> Wishes + Send + Sync>, say: Say) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self { me: me.clone(), session, time, camera, waiting, log, wishes, say, now: Mutex::default(), shelf: Mutex::default(), turn: Mutex::default() })
     }
 
     fn now(&self) -> MutexGuard<'_, Now> {
@@ -221,7 +247,7 @@ impl Highlights {
             // The game may have crashed and come back in the middle of its match: then it has another window.
             let lost = n.running.as_ref().is_some_and(|r| !r.status().recording) && self.camera.game().is_some_and(|t| n.target.is_some_and(|old| (old.window, old.process) != (t.window, t.process)));
             let goes_on = game.is_some_and(|g| g.id == n.scene.match_id) && n.with.as_ref() == Some(&w) && !lost;
-            if goes_on { None } else { Some((n.key.take(), n.running.take())).filter(|o| o.1.is_some()) }
+            if goes_on { None } else { Some((n.reader.take(), n.key.take(), n.running.take())).filter(|o| o.2.is_some()) }
         };
         if stop.is_some() {
             log::info!("clips: the recording ends");
@@ -249,6 +275,7 @@ impl Highlights {
                 queue: g.queue.clone(),
                 who: who.map(str::to_owned),
                 rounds: !g.ffa && has_rounds(&g.queue, &g.mode),
+                quick: is_quick(&g.queue, &g.mode),
             };
             n.running.is_none()
         };
@@ -258,10 +285,12 @@ impl Highlights {
         let mut n = self.now();
         // In team deathmatch the score counts kills: that would end a clip in the middle of a fight.
         let played = if n.scene.rounds { g.rounds } else { 0 };
+        // It comes late, so it only says where a recording begins when the game's log knows better.
         if n.played != played
+            && (n.played < 0 || !n.log_knows)
             && let Some(r) = &n.running
         {
-            r.round(played);
+            r.round(played, 0);
             n.played = played;
         }
     }
@@ -269,10 +298,16 @@ impl Highlights {
     fn begin(&self, w: Wishes) {
         // The window comes a little after the match; it is looked for again at the next look.
         let Some(t) = self.camera.game() else { return };
-        let rounds = self.now().scene.rounds;
+        let (rounds, quick) = {
+            let n = self.now();
+            (n.scene.rounds, n.scene.quick)
+        };
         if room(&self.waiting).is_some_and(|r| r < ROOM) || room(&w.folder).is_some_and(|r| r < ROOM) {
             return self.trouble("No clips: the disk is almost full.");
         }
+        // A match that began long ago says nothing about what the game writes today.
+        let (log, last) = GameLog::open(&self.log);
+        let log_knows = last.is_some_and(|t| crate::time::age(self.time.wall_ms(), t) < 10 * 60_000);
         let o = Options {
             window: t.window,
             panel: t.panel,
@@ -285,8 +320,8 @@ impl Highlights {
             after: w.after,
             watch: !w.events.is_empty() && (rounds || w.endless),
             comes_back: !rounds,
-            // Where nobody waits for the next round, ten seconds make a fight.
-            quiet: if rounds { 110 } else { 10 },
+            // Where there are no rounds, or nobody says when they end, ten seconds make a fight.
+            quiet: if rounds && (!quick || log_knows) { 110 } else { 10 },
             allow_processor: false,
             through_windows: false,
         };
@@ -299,6 +334,8 @@ impl Highlights {
                     (n.running, n.with, n.target) = (Some(r), Some(w), Some(t));
                     // It doesn't know the round yet.
                     n.played = -1;
+                    n.log_knows = log_knows;
+                    n.reader = rounds.then(|| self.read_log(log)).flatten();
                 }
                 if let Some((code, _)) = key {
                     let me = self.me.clone();
@@ -320,6 +357,38 @@ impl Highlights {
                 self.trouble("Clips can’t be recorded right now. Settings › Diagnostics has the details.");
             }
         }
+    }
+
+    /// Tells the recorder when rounds begin and end, from the game's own log.
+    fn read_log(&self, mut log: GameLog) -> Option<Reader> {
+        let (stop, me) = (Arc::new(AtomicBool::new(false)), self.me.clone());
+        let over = stop.clone();
+        let run = move || {
+            while !over.load(Relaxed) {
+                std::thread::sleep(Duration::from_millis(400));
+                let news = log.news();
+                let Some(me) = me.upgrade().filter(|_| !news.is_empty()) else { continue };
+                let wall = me.time.wall_ms();
+                let mut n = me.now();
+                if over.load(Relaxed) {
+                    return;
+                }
+                n.log_knows = true;
+                for (t, said) in news {
+                    let ago = (wall - t).max(0);
+                    match (&n.running, said) {
+                        (Some(r), Said::Over(k)) => {
+                            log::info!("clips: round {k} ended {ago} ms ago");
+                            r.round(k + 1, ago);
+                        }
+                        (Some(r), Said::Begins) => r.begins(ago),
+                        (None, _) => {}
+                    }
+                }
+            }
+        };
+        std::thread::Builder::new().name("clips: rounds".into()).stack_size(256 * 1024).spawn(run).ok()?;
+        Some(Reader(stop))
     }
 
     /// The key was pressed. Says whether anything is being recorded.
@@ -347,7 +416,7 @@ impl Highlights {
         let all = {
             let mut n = self.now();
             (n.with, n.over) = (None, true);
-            (n.key.take(), n.running.take())
+            (n.reader.take(), n.key.take(), n.running.take())
         };
         drop(all);
     }
@@ -428,6 +497,37 @@ impl Highlights {
         gone
     }
 
+    /// Several rounds or lives got into one clip: each becomes one of its own, without encoding anything again.
+    fn take_apart(&self, c: &Clip, pieces: &[(Option<(i64, i64)>, Info)]) -> std::io::Result<()> {
+        // Nobody may be watching it: it goes afterwards.
+        drop(OpenOptions::new().read(true).write(true).open(&c.file)?);
+        let mut made = Vec::new();
+        let run = || -> std::io::Result<()> {
+            std::fs::create_dir_all(&self.waiting)?;
+            for (window, info) in pieces {
+                let (from, to) = window.unwrap_or((0, info.length));
+                let part = self.waiting.join(format!("{}.part", random_hex(6)));
+                made.push(part.clone());
+                let mut cut = Info::default();
+                let note = |at: i64, length: i64| {
+                    cut = info.cut(at / 10_000, length / 10_000);
+                    serde_json::to_vec(&cut).unwrap_or_default()
+                };
+                mp4::trim(&mut File::open(&c.file)?, File::create(&part)?, from * 10_000, to * 10_000, note)?;
+                made.push(self.put_away(&part, &cut)?);
+            }
+            Ok(())
+        };
+        let done = { run }();
+        match &done {
+            Ok(()) if c.info.state == State::Waiting => std::fs::remove_file(&c.file)?,
+            // You have seen this one.
+            Ok(()) => _ = recycle(std::slice::from_ref(&c.file)),
+            Err(_) => made.iter().for_each(|f| _ = std::fs::remove_file(f)),
+        }
+        done
+    }
+
     fn keep_to_limit(&self) {
         let w = (self.wishes)();
         if w.limit == 0 {
@@ -466,43 +566,62 @@ impl Highlights {
             }
         }
         let Some(raw) = raw else { return };
-        self.clone().blocking(move |s| s.apply(&mine, &raw, &me)).await;
-        (self.say)(News::Changed);
+        let raw = Arc::new(raw);
+        let mut left = mine;
+        for _ in 0..10 {
+            let (raw, me) = (raw.clone(), me.clone());
+            left = self.clone().blocking(move |s| s.apply(&left, &raw, &me)).await;
+            (self.say)(News::Changed);
+            if left.is_empty() {
+                break;
+            }
+            // Somebody watches it right now, so it can't be changed.
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
     }
 
     async fn blocking<T: Send + 'static>(self: Arc<Self>, f: impl FnOnce(&Self) -> T + Send + 'static) -> T {
         tokio::task::spawn_blocking(move || f(&self)).await.expect("a job with files")
     }
 
-    fn apply(&self, clips: &[Clip], raw: &Value, me: &str) {
+    /// Gives the clips that couldn't be changed now.
+    fn apply(&self, clips: &[Clip], raw: &Value, me: &str) -> Vec<Clip> {
         let _one = self.shelf();
         let infos: Vec<Info> = clips.iter().map(|c| c.info.clone()).collect();
-        let done = settle(&infos, raw, me, &(self.wishes)().events);
+        let w = (self.wishes)();
+        let done = settle(&infos, raw, me, &w.events, (i64::from(w.before) * 1000, i64::from(w.after) * 1000));
         if done.is_none() {
             log::warn!("clips: Riot’s details don’t line up with {} clips", clips.len());
         }
-        let (mut kept, mut gone) = (0, 0);
+        let (mut kept, mut gone, mut left) = (0, 0, Vec::new());
         for (i, c) in clips.iter().enumerate() {
             let waits = c.info.state == State::Waiting;
-            let info = match &done {
-                Some(d) => d[i].clone(),
+            let pieces = match &done {
+                // What you have seen in your folder isn't taken away again, whatever Riot says: it only gets its right name.
+                Some(d) if d[i].pieces.is_empty() && !waits => vec![(None, d[i].whole.clone())],
+                Some(d) => d[i].pieces.clone(),
                 // Nothing will ever say more about them.
-                None => (!waits).then(|| Info { checked: true, ..c.info.clone() }),
+                None if waits => Vec::new(),
+                None => vec![(None, Info { checked: true, ..c.info.clone() })],
             };
-            // What you have seen in your folder isn't taken away again, whatever Riot says: it only gets its right name.
-            let info = info.or_else(|| (!waits).then(|| Info { checked: true, kills: Vec::new(), doubt: Vec::new(), events: Vec::new(), ..c.info.clone() }));
-            let Some(info) = info else {
+            if pieces.is_empty() {
                 gone += 1;
                 _ = std::fs::remove_file(&c.file);
                 continue;
+            }
+            kept += pieces.len();
+            let put = match &pieces[..] {
+                [(None, info)] => self.write(&c.file, info).and_then(|()| self.put_away(&c.file, info)).map(|_| ()),
+                _ => self.take_apart(c, &pieces),
             };
-            kept += 1;
-            if let Err(e) = self.write(&c.file, &info).and_then(|()| self.put_away(&c.file, &info)) {
-                log::warn!("clips: one keeps its old name ({e})");
+            if let Err(e) = put {
+                log::warn!("clips: one can’t be changed now ({e})");
+                left.push(c.clone());
             }
         }
         log::info!("clips: checked against Riot’s details: {kept} kept, {gone} deleted");
         self.keep_to_limit();
+        left
     }
 
     /// At the start: what an earlier run left behind is checked now, and what is too old goes.
@@ -527,7 +646,9 @@ impl Highlights {
                 }
                 let (old, new): (Vec<Clip>, Vec<Clip>) = left.into_iter().partition(|c| now - c.info.at > WAITS);
                 old.iter().for_each(|c| _ = std::fs::remove_file(&c.file));
-                new.into_iter().filter_map(|c| c.info.match_id).collect::<BTreeSet<String>>()
+                // And what was shown at once but never checked: the app ended before Riot's details were there.
+                let shown = read_folder(&(s.wishes)().folder).into_iter().filter(|c| !c.info.checked && now - c.info.at < WAITS);
+                new.into_iter().chain(shown).filter_map(|c| c.info.match_id).collect::<BTreeSet<String>>()
             })
             .await;
         let playing = self.now().scene.match_id.clone();
@@ -720,8 +841,11 @@ mod tests {
         }
     }
     impl Running for Reel {
-        fn round(&self, n: i64) {
+        fn round(&self, n: i64, _: i64) {
             self.0.lock().unwrap().push(n);
+        }
+        fn begins(&self, _: i64) {
+            self.0.lock().unwrap().push(-1);
         }
         fn save(&self) {
             *self.1.lock().unwrap() += 1;
@@ -792,7 +916,7 @@ mod tests {
                 News::Saved(s) | News::Trouble(s) => s,
             })
         });
-        let all = Highlights::new(session, time, Box::new(film.clone()), dir.path().join("waiting"), Box::new(move || w.lock().unwrap().clone()), say);
+        let all = Highlights::new(session, time, Box::new(film.clone()), (dir.path().join("waiting"), dir.path().join("game.log")), Box::new(move || w.lock().unwrap().clone()), say);
         Set { all, film, wishes, news, dir }
     }
 
@@ -937,7 +1061,7 @@ mod tests {
         assert!(s.names("waiting").is_empty());
         let mut names: Vec<String> = s.all.list().iter().map(|c| c.info.name()).collect();
         names.sort();
-        assert_eq!(names, ["2K Clutch", "Clip"]);
+        assert_eq!(names, ["2K Clutch", "Clip"], "a teammate's, so nothing of yours is in it");
         assert!(s.all.list().iter().all(|c| c.info.checked && c.info.state == State::Kept));
         assert!(s.names("Clips").iter().any(|n| n.starts_with("2K Clutch KAYO Ascent")), "{:?}", s.names("Clips"));
         // Details that say nothing about these clips: what waited has no reason to stay.
@@ -981,6 +1105,97 @@ mod tests {
         std::fs::write(waiting.join("half.part"), "x").unwrap();
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(s.all.catch_up());
         assert_eq!(s.names("waiting").len(), 1, "{:?}", s.names("waiting"));
+    }
+
+    #[test]
+    fn the_games_log_says_when_rounds_end() {
+        let s = set("clips-log");
+        let file = s.dir.path().join("game.log");
+        let line = |ago: i64, what: &str| {
+            let t = jiff::Timestamp::from_millisecond(s.all.time.wall_ms() - ago).unwrap().strftime("%Y.%m.%d-%H.%M.%S:%3f").to_string();
+            format!("[{t}][  1]LogShooterGameState: Warning: {what}\r\n")
+        };
+        s.all.follow(&game("m1", "SKRM", 0), Some("me"));
+        assert_eq!(s.film.started.lock().unwrap()[0].0.quiet, 10, "nobody says when its rounds end");
+        s.all.follow(&Live::Menus, Some("me"));
+        std::fs::write(&file, line(60_000, "AShooterGameState::OnRoundEnded for round '4'")).unwrap();
+        s.film.rounds.lock().unwrap().clear();
+        s.all.follow(&game("m2", "SKRM", 0), Some("me"));
+        assert_eq!(s.film.started.lock().unwrap()[1].0.quiet, 110);
+        let mut f = OpenOptions::new().append(true).open(&file).unwrap();
+        std::io::Write::write_all(&mut f, (line(20, "AShooterGameState::OnRoundEnded for round '0'") + &line(10, "Gameplay started at local time 0.000000 (server time 9.1)")).as_bytes()).unwrap();
+        for _ in 0..60 {
+            if s.film.rounds.lock().unwrap().len() == 3 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // The score follows seconds later and says nothing new.
+        s.all.follow(&game("m2", "SKRM", 1), Some("me"));
+        assert_eq!(*s.film.rounds.lock().unwrap(), [0, 1, -1]);
+    }
+
+    #[test]
+    fn a_clip_of_two_rounds_becomes_two() {
+        let s = set("clips-apart");
+        s.wishes.lock().unwrap().events = [Event::K2, Event::K3].into();
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        let at = 1_798_700_000_000;
+        assert!(s.take(1, at, &[(400, true), (900, true), (2500, true), (3000, true)], false) || s.take(2, at, &[(400, true), (900, true), (2500, true)], false));
+        let kill = |round: i64, t: i64, victim: &str| json!({ "round": round, "roundTime": 1000, "gameTime": t, "killer": "me", "victim": victim, "finishingDamage": { "damageType": "Weapon" } });
+        let mut raw = details(at);
+        raw["kills"] = json!([kill(1, 100_400, "e1"), kill(1, 100_900, "e2"), kill(2, 102_500, "e1"), kill(2, 103_000, "e3")]);
+        let all = s.all.list();
+        assert_eq!(all.len(), 1);
+        assert!(s.all.apply(&all, &raw, "me").is_empty());
+        let mut done = s.all.list();
+        done.reverse();
+        assert_eq!(done.iter().map(|c| (c.info.name(), c.info.round, c.info.kills.len())).collect::<Vec<_>>(), [("2K".into(), Some(1), 2), ("2K".into(), Some(2), 2)]);
+        assert!(done.iter().all(|c| c.info.checked && c.info.length < 3000) && s.names("waiting").is_empty(), "{done:?}");
+    }
+
+    #[test]
+    fn a_clip_that_is_being_watched_is_left_for_later() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let s = set("clips-watched");
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        let at = 1_798_700_000_000;
+        assert!(s.take(1, at, &[(1000, true), (2000, true), (3000, true)], false));
+        let all = s.all.list();
+        // As Windows' player opens it: others may only read.
+        let open = OpenOptions::new().read(true).share_mode(1).open(&all[0].file).unwrap();
+        let left = s.all.apply(&all, &details(at), "me");
+        assert!(left.len() == 1 && !s.all.list()[0].info.checked);
+        drop(open);
+        assert!(s.all.apply(&left, &details(at), "me").is_empty() && s.all.list()[0].info.checked);
+    }
+
+    /// By hand: goes over the clips of an earlier version again. AV_RECUT: a folder with copies of them (they are changed) and
+    /// a `<match id>.json` of Riot's details for each match. AV_RECUT_EVENTS: what is wanted, as in settings.json.
+    #[test]
+    fn cut_old_clips_again() {
+        let Some(folder) = std::env::var_os("AV_RECUT").map(PathBuf::from) else { return };
+        let s = set("clips-recut");
+        let wanted: Value = serde_json::from_str(&std::env::var("AV_RECUT_EVENTS").unwrap()).unwrap();
+        {
+            let mut w = s.wishes.lock().unwrap();
+            (w.folder, w.events) = (folder.clone(), sv_shared::highlights::wanted(Some(&wanted)));
+        }
+        let mut by_match: HashMap<String, Vec<Clip>> = HashMap::new();
+        for mut c in read_folder(&folder) {
+            // A copy: it goes for good when nothing in it is wanted.
+            c.info.state = State::Waiting;
+            by_match.entry(c.info.match_id.clone().unwrap()).or_default().push(c);
+        }
+        for (id, clips) in by_match {
+            let raw: Value = serde_json::from_slice(&std::fs::read(folder.join(format!("{id}.json"))).unwrap()).unwrap();
+            let me = clips[0].info.who.clone().unwrap();
+            let left = s.all.apply(&clips, &raw, &me);
+            assert!(left.is_empty(), "{left:?}");
+        }
+        for c in s.all.list() {
+            eprintln!("{} {} ms, round {:?}, kills {:?}", c.file.file_name().unwrap().display(), c.info.length, c.info.round, c.info.kills);
+        }
     }
 
     #[test]

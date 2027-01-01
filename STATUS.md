@@ -14,17 +14,18 @@ Built in the cloud, now run on the owner's PC: RTX 3050 Laptop, driver 566.07, W
 | Memory, processor and card while recording at 1080p60 | measured, see BASELINE.md: 172 MB, under 5 % of one core, 1 % of the card's 3D part |
 | The Clips screen: play, copy, show in folder, favourite, rename, trim, delete | pressed off-screen against the mock with clips recorded today. Copy and Show in folder only write down what they would do there |
 | Recording only during a match | the mock's match, with a pretend recorder |
-| Finding your kills | 157 real frames of somebody's recording, labelled by hand: 156 right, none false. 5,202 pictures of scenery: none false |
+| Finding your kills | **25 clips of the owner's own matches (5 Skirmish, 1 Deathmatch), compared with Riot's details and the game's log: all 61 kills found, none counted twice.** One more kill was from the warm-up of a Deathmatch. Before: 157 frames of somebody else's recording, 156 right |
 | Sound: in time with the picture | a click through Windows' encoder and decoder comes out where it went in |
 | MP4: parts, several sound tracks, trimming, notes inside | unit tests, and ffmpeg without a complaint |
 | Riot's details: clutch, knife, first blood, clocks that are off, a teammate's kills | made-up details only |
-| **The game's own sound** | **never heard.** The owner wanted the tests silent. `AV_RECORD_BEEP=1500` makes the pretend game beep, and the test then wants to find it in the clip |
-| **Valorant itself: its picture, kills, FPS with clips on and off** | **not run** |
+| The game's own sound | is in every one of the 25 clips, loud. Whether it is in step with the picture nobody has said yet |
+| **Valorant itself** | recorded on 2027-01-01 for 50 minutes: 60 FPS, 9 of 19,675 pictures late. The app took 261 MB instead of 88, and 12 % of one core instead of 4. **Valorant's FPS with clips on and off: not measured** |
+| Round borders from the game's log | worked out on that day's log, and tested with a made-up one. **Not yet tried during a match**: whether the game writes its lines at once is unknown |
 | Windows 10 (the monitor instead of the window) | not run |
 
 Found and mended on the way: NVIDIA's "spatial AQ" took 126 MB and most of the 3D part, so only the quality "Best" has it. After renaming or trimming, Escape reached nobody.
 
-Next: a Deathmatch with Clips and "Deathmatch modes too" on, then a normal match for clutches and aces. Settings › Clips shows the chip, the memory and what was left out. Compare Valorant's own FPS graph with Clips on and off.
+Next: a few more Skirmish rounds and a normal match, for the round borders, clutches and aces. Settings › Diagnostics says how late the log's lines came ("round 3 ended 400 ms ago"). Settings › Clips shows the chip, the memory and what was left out. Compare Valorant's own FPS graph with Clips on and off.
 
 When it is released: SexyVal's README still says "no screen reading", which is true for 4.0.0 and not for the version with clips.
 

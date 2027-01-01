@@ -12,6 +12,7 @@ pub mod diary;
 pub mod disk_cache;
 pub mod display_mode;
 pub mod files;
+mod game_log;
 pub mod henrik;
 pub mod highlights;
 mod hotkey;

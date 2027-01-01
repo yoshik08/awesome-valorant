@@ -108,7 +108,9 @@ pub struct Status {
 
 enum Command {
     Save,
-    Round(i64),
+    /// Rounds played, and since when.
+    Round(i64, i64),
+    Begins(i64),
     Stop,
 }
 
@@ -136,8 +138,14 @@ impl Recorder {
         _ = self.commands.send(Command::Save);
     }
 
-    pub fn round(&self, played: i64) {
-        _ = self.commands.send(Command::Round(played));
+    /// This many rounds are over, the last one since `ago` milliseconds.
+    pub fn round(&self, played: i64, ago: i64) {
+        _ = self.commands.send(Command::Round(played, now() - ago * 10_000));
+    }
+
+    /// A round began `ago` milliseconds ago.
+    pub fn begins(&self, ago: i64) {
+        _ = self.commands.send(Command::Begins(now() - ago * 10_000));
     }
 
     pub fn status(&self) -> Status {
@@ -260,8 +268,6 @@ struct Kept {
 }
 
 fn picture(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, keeper: &Arc<dyn Keeper>) {
-    // So that a busy game doesn't make it late. It works for well under a millisecond of every sixteen.
-    _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     let (work, todo) = channel();
     let files = Files { work, behind: Arc::default() };
     let (k, b, longest) = (keeper.clone(), files.behind.clone(), o.key.max(LONGEST as u32) + 10);
@@ -273,7 +279,6 @@ fn picture(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, keepe
     let listener = o.sound.clone().map(|s| {
         let (stop, k) = (silent.clone(), keeper.clone());
         std::thread::Builder::new().name("clips: sound".into()).stack_size(1 << 20).spawn(move || {
-            _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
             with_windows(|| {
                 let out = |n: usize, pts: i64, data: &[u8]| _ = heard.send(Packet { track: 1 + n, pts, key: true, data: data.into() });
                 if let Err(e) = sound::run(&s, &stop, out, |t| k.trouble(t)) {
@@ -309,9 +314,9 @@ fn picture(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, keepe
         let until = Instant::now() + wait;
         loop {
             match inbox.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Ok(Command::Round(n)) => kept.round = Some(n),
+                Ok(Command::Round(n, _)) => kept.round = Some(n),
                 // Nothing is being recorded that could be saved.
-                Ok(Command::Save) => {}
+                Ok(Command::Save | Command::Begins(_)) => {}
                 Err(RecvTimeoutError::Timeout) => break,
                 Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => break 'all,
             }
@@ -387,6 +392,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
     let (mut frame, mut looked_at, mut worked_at) = (0i64, 0i64, start);
     let mut newest = None;
     let (mut is_new, mut sent) = (false, 0i64);
+    let (mut hurry, mut checked) = (false, (0u64, 0u64));
     let (mut have_header, mut pictures, mut dropped, mut kills, mut looks) = (false, 0u64, 0u64, 0u32, (0u64, 0u64));
     let mut encoded: Vec<(i64, bool, Arc<[u8]>)> = Vec::new();
     let mut keep = |encoded: &mut Vec<(i64, bool, Arc<[u8]>)>, ring: &mut Ring| {
@@ -419,12 +425,16 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
         while let Ok(c) = inbox.try_recv() {
             match c {
                 Command::Save => wanted = Some(plan.save(now(), key)),
-                Command::Round(n) => {
+                Command::Begins(at) => {
+                    alive.back = Some(at);
+                    plan.begins(at);
+                }
+                Command::Round(n, at) => {
                     // Said again after a change of the picture's size: no new round.
                     if kept.round.replace(n) != Some(n) {
-                        alive.back = Some(now());
+                        alive.back = Some(at);
                     }
-                    plan.round(n, now());
+                    plan.round(n, at);
                 }
                 Command::Stop => stop = true,
             }
@@ -460,7 +470,12 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
                                 wanted = Some(plan.kill(at * 10_000, sure));
                                 kills += 1;
                             }
-                            Moment::Death(at) => alive.died = (!o.comes_back).then_some(at * 10_000),
+                            Moment::Death(at) => {
+                                let at = at * 10_000;
+                                // Your grenade may still get somebody.
+                                plan.over(at + 3 * SECOND / 2);
+                                alive.died = (!o.comes_back).then_some(at);
+                            }
                         }
                     }
                 } else if pts - looked_at >= SECOND / 4 {
@@ -489,6 +504,16 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
                 ring.push(p);
             }
             files.jobs(plan.work(&ring, now()));
+            // Before other programs only where it can't be helped: in Valorant that took Crust 3 % of the FPS, and 10 % of the
+            // slowest ones.
+            if pictures - checked.0 >= 5 * u64::from(fps) {
+                let lost = dropped - checked.1;
+                if !hurry && lost * 10 >= pictures - checked.0 {
+                    log::info!("clips: {lost} pictures were left out in five seconds, so it goes before other programs now");
+                    hurry = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) }.is_ok();
+                }
+                checked = (pictures, dropped);
+            }
             let mut s = status.lock().unwrap();
             (s.memory, s.pictures, s.dropped, s.kills, s.looks) = (ring.bytes(), pictures, dropped, kills, looks);
         }

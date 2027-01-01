@@ -10,10 +10,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A row of the kill list stays this long.
 const ROW_LIFE: i64 = 5600;
+/// And never less than this: 4.75 seconds was the shortest measured.
+const LEAVES: i64 = 4600;
 /// A row that can't be seen for this long is gone: something bright behind it hides it for a moment.
 const HIDDEN: i64 = 2500;
-/// From the kill until its row is there and was seen twice.
-const SEEN_AFTER: i64 = 350;
+/// A row's width is measured this much apart from one look to the next: what is behind it shines through. Two kills may be
+/// closer than that, but then they stand in different rows.
+const WOBBLE: u32 = 12;
+/// A row that stays where it was for this long is the same one, whatever its width seems to be.
+const STAYS: i64 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
@@ -40,29 +45,59 @@ impl Tracker {
     pub fn look(&mut self, seen: &Seen, now: i64) -> Vec<Moment> {
         let Some(rows) = seen else { return Vec::new() };
         self.entries.retain(|e| now - e.last <= HIDDEN && now - e.first <= ROW_LIFE + HIDDEN);
-        let mut taken = [usize::MAX; ROWS];
+        let alike = |a: Mine, b: Mine| match (a, b) {
+            (Mine::Kill(a), Mine::Kill(b)) => a.abs_diff(b) <= WOBBLE,
+            (Mine::Death, Mine::Death) => true,
+            _ => false,
+        };
+        // New rows come in below the others, and when the oldest leaves, all move up together. So first: by how many rows?
+        // What fits speaks for a number, what doesn't against it.
+        let at = |entries: &[Entry], row: usize| entries.iter().position(|e| e.row == row && now - e.last <= STAYS && now - e.first <= ROW_LIFE);
+        let moved = (0..ROWS)
+            .filter_map(|up| {
+                let (mut fit, mut not) = (0, 0i32);
+                for (row, mine) in rows.iter().enumerate() {
+                    if let (Some(mine), Some(i)) = (mine, at(&self.entries, row + up)) {
+                        *(if alike(self.entries[i].kind, *mine) { &mut fit } else { &mut not }) += 1;
+                    }
+                }
+                // One that should be there now, and isn't.
+                not += self.entries.iter().filter(|e| now - e.last <= STAYS && e.row >= up && rows[e.row - up].is_none()).count() as i32;
+                // Those above have to be old enough to leave.
+                let may = self.entries.iter().all(|e| e.row >= up || now - e.last > STAYS || now - e.first >= LEAVES);
+                (up == 0 || (fit > 0 && may)).then_some((2 * fit - not, std::cmp::Reverse(up)))
+            })
+            .max()
+            .map_or(0, |m| m.1.0);
+        let mut found: [Option<usize>; ROWS] = [None; ROWS];
+        // Who stands where they should is the same one, whatever the width seems to be. Then those not seen for a while.
+        for hidden in [false, true] {
+            for (row, mine) in rows.iter().enumerate() {
+                let Some(mine) = mine.filter(|_| found[row].is_none()) else { continue };
+                let free = |i: &usize| !found.contains(&Some(*i));
+                found[row] = if hidden {
+                    let same = |i: &usize| {
+                        let e = &self.entries[*i];
+                        alike(e.kind, mine) && row <= e.row && now - e.first <= ROW_LIFE
+                    };
+                    (0..self.entries.len()).filter(free).filter(same).min_by_key(|i| self.entries[*i].row)
+                } else {
+                    at(&self.entries, row + moved).filter(free).filter(|i| std::mem::discriminant(&self.entries[*i].kind) == std::mem::discriminant(&mine))
+                };
+            }
+        }
         let mut out = Vec::new();
         for (row, mine) in rows.iter().enumerate() {
             let Some(mine) = *mine else { continue };
-            // Rows only ever move up, and the names in them don't change: one with the same names further down is new.
-            let same = |e: &Entry| {
-                let alike = match (e.kind, mine) {
-                    (Mine::Kill(a), Mine::Kill(b)) => a.abs_diff(b) <= 4,
-                    (Mine::Death, Mine::Death) => true,
-                    _ => false,
-                };
-                alike && row <= e.row && now - e.first <= ROW_LIFE
-            };
-            let at = (0..self.entries.len()).filter(|i| !taken.contains(i) && same(&self.entries[*i])).min_by_key(|i| self.entries[*i].row);
-            let i = at.unwrap_or_else(|| {
+            let i = found[row].unwrap_or_else(|| {
                 self.entries.push(Entry { kind: mine, row, first: now, last: now, looks: 0 });
                 self.entries.len() - 1
             });
-            taken[row] = i;
             let e = &mut self.entries[i];
-            (e.row, e.last, e.looks) = (row, now, e.looks + 1);
+            (e.kind, e.row, e.last, e.looks) = (mine, row, now, e.looks + 1);
             if e.looks == 2 {
-                let at = e.first - SEEN_AFTER;
+                // The row is there at once: 61 kills lay a tenth of a second around what the game's log and Riot say.
+                let at = e.first;
                 out.push(if mine == Mine::Death { Moment::Death(at) } else { Moment::Kill(at) });
             }
         }
@@ -136,8 +171,14 @@ pub fn wanted(saved: Option<&Value>) -> BTreeSet<Event> {
 /// Modes where you come back after dying. Kills there never stop, and a "round" says nothing.
 pub fn has_rounds(queue: &str, mode: &str) -> bool {
     let (queue, mode) = (queue.to_lowercase(), mode.to_lowercase());
-    let endless = |s: &str| ["deathmatch", "hurm", "ggteam", "gungame", "shootingrange", "snowball"].iter().any(|m| s.contains(m));
+    let endless = |s: &str| ["deathmatch", "hurm", "ggteam", "gungame", "escalation", "shootingrange", "snowball"].iter().any(|m| s.contains(m));
     !endless(&queue) && !endless(&mode)
+}
+
+/// Skirmish: a round lasts some ten seconds, and the score is known only after the next one has begun. There is a warm-up
+/// too, whose kills are in the list like any others.
+pub fn is_quick(queue: &str, mode: &str) -> bool {
+    queue.eq_ignore_ascii_case("skrm") || [queue, mode].iter().any(|m| m.to_lowercase().contains("skirmish"))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,7 +270,27 @@ impl Info {
     }
 
     pub fn queue_name(&self) -> Option<String> {
-        self.queue.as_deref().map(queue_name)
+        // A live match only has the short form.
+        let long = |q: &str| {
+            match q {
+                "COMP" => "Competitive",
+                "UNR" => "Unrated",
+                "SWIFT" => "Swiftplay",
+                "SPIKE" => "Spike Rush",
+                "DM" => "Deathmatch",
+                "TDM" => "Team Deathmatch",
+                "ESC" => "Escalation",
+                "REPL" => "Replication",
+                "SNOW" => "Snowball Fight",
+                "PREM" => "Premier",
+                "NEW" => "New Map",
+                "SKRM" => "Skirmish",
+                "CUSTOM" | "—" => "Custom",
+                _ => return queue_name(q),
+            }
+            .to_owned()
+        };
+        self.queue.as_deref().map(long)
     }
 }
 
@@ -271,6 +332,12 @@ fn list(v: &Value) -> &[Value] {
 /// Your kills on enemies, and what was special about each round.
 struct Truth {
     shots: Vec<Shot>,
+    /// Which of them belong together: one round and one life. The number of each one's group.
+    streaks: Vec<usize>,
+    /// When the barriers fell, by the match's clock.
+    begins: BTreeMap<i64, i64>,
+    /// A Skirmish: the round before is only seconds away.
+    quick: bool,
     rounds: BTreeMap<i64, BTreeSet<Event>>,
 }
 
@@ -283,13 +350,17 @@ impl Truth {
         kills.sort_by_key(|k| (int(&k["round"]), int(&k["roundTime"])));
         // Without the match's own clock there is nothing to compare the clips with.
         let by_clock = kills.iter().any(|k| int(&k["round"]) > 0 && int(&k["gameTime"]) > int(&k["roundTime"]));
-        let mut shots = Vec::new();
+        let (mut shots, mut deaths, mut begins) = (Vec::new(), Vec::new(), BTreeMap::new());
         let mut begun = BTreeSet::new();
         for k in &kills {
             let round = int(&k["round"]);
             let (killer, victim) = (k["killer"].as_str().unwrap_or_default(), k["victim"].as_str().unwrap_or_default());
             let fair = !killer.is_empty() && team(killer) != team(victim);
             let first = fair && begun.insert(round);
+            begins.insert(round, int(&k["gameTime"]) - int(&k["roundTime"]));
+            if victim == me {
+                deaths.push(int(&k["gameTime"]));
+            }
             if killer == me && fair && by_clock {
                 shots.push(Shot { t: int(&k["gameTime"]), round, knife: k["finishingDamage"]["damageType"] == "Melee", first });
             }
@@ -314,7 +385,18 @@ impl Truth {
             }
             rounds.insert(n, events);
         }
-        Some(Self { shots, rounds })
+        let info = &raw["matchInfo"];
+        let (queue, mode) = (info["queueID"].as_str().unwrap_or_default(), info["gameMode"].as_str().unwrap_or_default());
+        let respawns = !has_rounds(queue, mode);
+        let mut streaks = vec![0; shots.len()];
+        for i in 1..shots.len() {
+            let (a, b): (&Shot, &Shot) = (&shots[i - 1], &shots[i]);
+            // A grenade may still get somebody just after you died.
+            let died = deaths.iter().any(|d| a.t < *d && b.t > d + POSTHUMOUS);
+            let new = a.round != b.round || died || (respawns && b.t - a.t > FIGHT);
+            streaks[i] = streaks[i - 1] + usize::from(new);
+        }
+        Some(Self { shots, streaks, begins, quick: is_quick(queue, mode), rounds })
     }
 }
 
@@ -366,35 +448,77 @@ fn offset(seen: &[i64], shots: &[Shot], began: i64) -> Option<i64> {
     each.get(each.len() / 2).copied()
 }
 
+/// Kills within this time after your own death still count as the same life's.
+const POSTHUMOUS: i64 = 1500;
+/// Where you come back after dying, kills further apart than this are no streak.
+const FIGHT: i64 = 10_000;
+/// A Skirmish begins this long before the barriers fall. Elsewhere it is longer, and then nothing was shot before.
+const BARRIERS: i64 = 4100;
+/// A clip can only begin with a whole picture, one a second, and takes the last one before. Asked for this much later, that
+/// one is no longer the round before's.
+const WHOLE: i64 = 1050;
+
+/// What Riot's details make of one clip.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settled {
+    /// The clip as it is, under an honest name.
+    pub whole: Info,
+    /// What of it is worth keeping: from where to where, or all of it. More than one when several rounds or lives got into
+    /// one clip. Nothing when there is nothing you wanted.
+    pub pieces: Vec<(Option<(i64, i64)>, Info)>,
+}
+
 /// What Riot's match details make of the clips of one match. `None`: they can't be lined up, and everything stays as it is.
-/// For each clip: its new info, or nothing when it isn't worth keeping.
-pub fn settle(clips: &[Info], raw: &Value, me: &str, wanted: &BTreeSet<Event>) -> Option<Vec<Option<Info>>> {
+/// `around`: milliseconds kept before the first kill of a piece and after its last.
+pub fn settle(clips: &[Info], raw: &Value, me: &str, wanted: &BTreeSet<Event>, around: (i64, i64)) -> Option<Vec<Settled>> {
     let truth = Truth::read(raw, me)?;
     let of = |sure: bool| -> Vec<i64> { clips.iter().flat_map(|c| c.kills.iter().filter(move |t| !sure || !c.doubt.contains(t)).filter_map(|t| c.clock(*t))).collect() };
     // What may be somebody else's has no say in this, unless there is nothing else.
     let seen = Some(of(true)).filter(|s| !s.is_empty()).unwrap_or_else(|| of(false));
     let add = offset(&seen, &truth.shots, int(&raw["matchInfo"]["gameStartMillis"]))?;
     let one = |c: &Info| {
-        let mut c = c.clone();
-        let inside: Vec<(&Shot, i64)> = truth.shots.iter().filter_map(|s| Some((s, c.place(s.t + add)?))).collect();
-        let mut events = BTreeSet::new();
-        for (s, _) in &inside {
-            let of_round = inside.iter().filter(|o| o.0.round == s.round).count();
-            events.extend(Event::of_kills(of_round));
-            events.extend(s.knife.then_some(Event::Knife));
-            events.extend(s.first.then_some(Event::FirstBlood));
-            events.extend(truth.rounds.get(&s.round).into_iter().flatten());
+        let inside: Vec<(usize, i64)> = (0..truth.shots.len()).filter_map(|i| Some((i, c.place(truth.shots[i].t + add)?))).collect();
+        // Each streak in it: its kills by number and place, and what they are worth.
+        let mut streaks: Vec<(Vec<(usize, i64)>, BTreeSet<Event>)> = Vec::new();
+        for k in &inside {
+            match streaks.last_mut().filter(|s| truth.streaks[s.0[0].0] == truth.streaks[k.0]) {
+                Some(s) => s.0.push(*k),
+                None => streaks.push((vec![*k], BTreeSet::new())),
+            }
         }
-        // "Kill" and "2K" say nothing next to a 3K.
-        let best = events.iter().filter(|e| matches!(e, Event::Kill | Event::K2 | Event::K3 | Event::K4 | Event::Ace)).max().copied();
-        events.retain(|e| !matches!(e, Event::Kill | Event::K2 | Event::K3 | Event::K4 | Event::Ace) || Some(*e) == best);
-        let keep = c.manual || c.favorite || events.iter().any(|e| wanted.contains(e));
-        c.events = events.into_iter().collect();
-        c.kills = inside.iter().map(|k| k.1).collect();
-        c.doubt = Vec::new();
-        c.round = inside.first().map(|k| k.0.round).or(c.round);
-        (c.checked, c.state) = (true, State::Kept);
-        keep.then_some(c)
+        for (kills, events) in &mut streaks {
+            events.extend(Event::of_kills(kills.len()));
+            let shots = || kills.iter().map(|k| &truth.shots[k.0]);
+            events.extend(shots().any(|s| s.knife).then_some(Event::Knife));
+            events.extend(shots().any(|s| s.first).then_some(Event::FirstBlood));
+            events.extend(truth.rounds.get(&truth.shots[kills[0].0].round).into_iter().flatten());
+        }
+        let info = |s: Option<&(Vec<(usize, i64)>, BTreeSet<Event>)>| Info {
+            events: s.map_or(Vec::new(), |s| s.1.iter().copied().collect()),
+            kills: inside.iter().map(|k| k.1).collect(),
+            doubt: Vec::new(),
+            round: s.map(|s| truth.shots[s.0[0].0].round).or(c.round),
+            checked: true,
+            state: State::Kept,
+            ..c.clone()
+        };
+        let whole = info(streaks.iter().max_by_key(|s| s.1.iter().max().copied()));
+        let good: Vec<usize> = (0..streaks.len()).filter(|i| streaks[*i].1.iter().any(|e| wanted.contains(e))).collect();
+        let window = |i: usize| {
+            let kills = &streaks[i].0;
+            let (first, last) = (kills[0].1, kills[kills.len() - 1].1);
+            // Not over a cut, not into the round before, and not into the streak before or after.
+            let part = c.parts.iter().rev().find(|p| p.0 <= first).map_or(0, |p| p.0);
+            let begins = truth.begins.get(&truth.shots[kills[0].0].round).and_then(|b| c.place(b - BARRIERS + add)).filter(|b| *b < first).map_or(0, |b| (b + WHOLE).min(first - 1500).max(b));
+            let before = i.checked_sub(1).map_or(0, |b| streaks[b].0.last().map_or(0, |k| k.1 + 500));
+            let after = streaks.get(i + 1).map_or(c.length, |n| n.0[0].1 - 300);
+            let from = (first - around.0).max(part).max(begins).max(before.min(first));
+            (from, (last + around.1).min(after.max(last + 300)).min(c.length))
+        };
+        // One streak, and nothing of the round before: it stays as it is.
+        let fine = streaks.len() == 1 && good.len() == 1 && !(truth.quick && window(0).0 > 1500);
+        let pieces = if c.manual || c.favorite || fine { vec![(None, whole.clone())] } else { good.iter().map(|i| (Some(window(*i)), info(Some(&streaks[*i])))).collect() };
+        Settled { whole, pieces }
     };
     Some(clips.iter().map(one).collect())
 }
@@ -437,7 +561,7 @@ mod tests {
         use Mine::Kill;
         let (a, b) = (Kill(455), Kill(410));
         let seen = watch(&[rows(&[]), rows(&[(1, a)]), rows(&[(0, a), (1, b)]), rows(&[]), rows(&[(0, a), (1, b)]), rows(&[(0, b)]), rows(&[])]);
-        assert_eq!(seen, [Moment::Kill(1000 - SEEN_AFTER), Moment::Kill(2000 - SEEN_AFTER)]);
+        assert_eq!(seen, [Moment::Kill(1000), Moment::Kill(2000)]);
     }
 
     #[test]
@@ -455,7 +579,7 @@ mod tests {
         assert!(t.look(&rows(&[]), 250).is_empty());
         assert!(t.look(&None, 500).is_empty());
         assert!(t.look(&rows(&[(0, Mine::Kill(350))]), 750).is_empty());
-        assert_eq!(watch(&[rows(&[(0, Mine::Death)]), rows(&[(0, Mine::Death)])]), [Moment::Death(-SEEN_AFTER)]);
+        assert_eq!(watch(&[rows(&[(0, Mine::Death)]), rows(&[(0, Mine::Death)])]), [Moment::Death(0)]);
     }
 
     #[test]
@@ -473,6 +597,14 @@ mod tests {
         for e in Event::ALL {
             assert_eq!(wanted(Some(&json!([e.key()]))), [e].into());
         }
+    }
+
+    const AROUND: (i64, i64) = (8000, 4000);
+
+    /// What is kept of each clip, when it stays in one piece.
+    fn kept(clips: &[Info], raw: &Value, me: &str, on: &BTreeSet<Event>) -> Option<Vec<Option<Info>>> {
+        let all = settle(clips, raw, me, on, AROUND)?;
+        Some(all.into_iter().map(|s| s.pieces.into_iter().next().inspect(|p| assert_eq!(p.0, None)).map(|p| p.1)).collect())
     }
 
     /// Two teams of two. Kills are (round, second of the round, killer, victim, how).
@@ -522,7 +654,7 @@ mod tests {
                 Info { manual: true, ..clip(300, 30, &[], late) },
             ];
             let on = [Event::Clutch, Event::Thrifty, Event::K3].into();
-            let done = settle(&clips, &raw, "me", &on).expect("lined up");
+            let done = kept(&clips, &raw, "me", &on).expect("lined up");
             assert!(done[0].is_none(), "a first blood wasn't asked for");
             let won = done[1].as_ref().expect("the clutch");
             assert_eq!(won.events, [Event::Knife, Event::K2, Event::Clutch]);
@@ -538,14 +670,14 @@ mod tests {
     fn details_that_dont_fit_change_nothing() {
         let raw = details(&[(0, 30, "me", "e1", "Weapon"), (1, 20, "me", "e2", "Weapon")], &["Blue", "Blue"]);
         let on = wanted(None);
-        assert!(settle(&[clip(0, 90, &[5, 41, 77], 0)], &raw, "me", &on).is_none());
-        assert!(settle(&[clip(20, 15, &[10], 0)], &raw, "someone else", &on).is_none());
+        assert!(kept(&[clip(0, 90, &[5, 41, 77], 0)], &raw, "me", &on).is_none());
+        assert!(kept(&[clip(20, 15, &[10], 0)], &raw, "someone else", &on).is_none());
         // The same kill, but an hour off: another match's.
-        assert!(settle(&[clip(20, 15, &[10], 3_600_000)], &raw, "me", &on).is_none());
+        assert!(kept(&[clip(20, 15, &[10], 3_600_000)], &raw, "me", &on).is_none());
         // Details without the match's own clock.
         let mut flat = raw.clone();
         flat["kills"].as_array_mut().unwrap().iter_mut().for_each(|k| k["gameTime"] = k["roundTime"].clone());
-        assert!(settle(&[clip(20, 15, &[10], 0)], &flat, "me", &on).is_none());
+        assert!(kept(&[clip(20, 15, &[10], 0)], &flat, "me", &on).is_none());
     }
 
     #[test]
@@ -554,11 +686,11 @@ mod tests {
         let raw = details(&[(1, 20, "me", "e1", "Weapon"), (1, 24, "me", "e2", "Weapon"), (2, 20, "mate", "e1", "Weapon"), (2, 24, "mate", "e2", "Weapon")], &["Red", "Blue", "Blue"]);
         let watched = Info { doubt: vec![10_000, 14_000], ..clip(210, 20, &[10, 14], 0) };
         let clips = [clip(110, 20, &[10, 14], 0), watched.clone(), watched];
-        let done = settle(&clips, &raw, "me", &[Event::K2].into()).unwrap();
+        let done = kept(&clips, &raw, "me", &[Event::K2].into()).unwrap();
         assert_eq!(done.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, false]);
         // Even if they were taken for yours, when the match began decides.
         let clips = [clip(110, 20, &[10, 14], 0), clip(210, 20, &[10, 14], 300)];
-        let done = settle(&clips, &raw, "me", &[Event::K2].into()).unwrap();
+        let done = kept(&clips, &raw, "me", &[Event::K2].into()).unwrap();
         assert_eq!(done.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false]);
     }
 
@@ -566,11 +698,98 @@ mod tests {
     fn a_clip_of_two_parts_finds_its_kills_in_both() {
         let raw = details(&[(0, 10, "me", "e1", "Weapon"), (0, 80, "me", "e2", "Weapon")], &["Blue"]);
         // Nothing but round 0: its clock can't be told from the round's.
-        assert!(settle(&[clip(0, 15, &[10], 0)], &raw, "me", &wanted(None)).is_none());
+        assert!(kept(&[clip(0, 15, &[10], 0)], &raw, "me", &wanted(None)).is_none());
         let raw = details(&[(1, 10, "me", "e1", "Weapon"), (1, 80, "me", "e2", "Weapon")], &["Red", "Blue"]);
         let c = Info { parts: vec![(0, 1_100_000), (15_000, 1_170_000)], length: 30_000, kills: vec![10_000, 25_000], ..Default::default() };
-        let done = settle(&[c], &raw, "me", &[Event::K2].into()).unwrap();
+        let done = kept(&[c], &raw, "me", &[Event::K2].into()).unwrap();
         assert_eq!(done[0].as_ref().unwrap().kills, [10_000, 25_000]);
+    }
+
+    #[test]
+    fn a_rows_width_wobbles() {
+        // As measured in front of a sandy wall: one row, and its width is another one each time.
+        let mut t = Tracker::default();
+        let looks = [468, 462, 464, 468, 466, 390, 372, 462, 462, 464];
+        let seen: Vec<Moment> = looks.iter().enumerate().flat_map(|(i, w)| t.look(&rows(&[(1, Mine::Kill(*w))]), i as i64 * 250)).collect();
+        assert_eq!(seen, [Moment::Kill(0)]);
+    }
+
+    #[test]
+    fn rows_move_up_together() {
+        use Mine::{Death, Kill};
+        // Measured: the first row's width jumps for a moment, and the third looks like the first.
+        let looks = [
+            rows(&[(0, Kill(402)), (1, Death), (2, Kill(416))]),
+            rows(&[(0, Kill(402)), (1, Death), (2, Kill(414))]),
+            rows(&[(0, Kill(458)), (1, Death), (2, Kill(414))]),
+            rows(&[(0, Kill(402)), (1, Death), (2, Kill(416))]),
+            rows(&[(1, Kill(404))]),
+            rows(&[(0, Kill(406))]),
+        ];
+        let mut t = Tracker::default();
+        let seen: Vec<Moment> = looks.iter().enumerate().flat_map(|(i, l)| t.look(l, i as i64 * 250)).collect();
+        assert_eq!(seen.iter().filter(|m| matches!(m, Moment::Kill(_))).count(), 2, "{seen:?}");
+        // Measured: both widths jump in the look in which a second one comes in.
+        let mut t = Tracker::default();
+        let looks = [(400, None), (402, None), (400, None), (421, Some(410)), (400, Some(408)), (442, Some(444)), (402, Some(408)), (400, Some(408))];
+        let all = looks.iter().map(|(a, b)| rows(&[Some((1, Kill(*a))), b.map(|b| (2, Kill(b)))].into_iter().flatten().collect::<Vec<_>>()));
+        assert_eq!(all.enumerate().flat_map(|(i, l)| t.look(&l, i as i64 * 250)).count(), 2);
+        // The oldest leaves in the same moment as a new one comes in.
+        let mut t = Tracker::default();
+        let (two, next) = (rows(&[(0, Kill(470)), (1, Kill(466))]), rows(&[(0, Kill(466)), (1, Kill(430))]));
+        assert_eq!((0..24).flat_map(|i| t.look(if i < 20 { &two } else { &next }, i * 250)).count(), 3);
+        // Measured: a new one slides in, and for a look the old one seems to be it.
+        let mut t = Tracker::default();
+        let mut count = (0..17).flat_map(|i| t.look(&rows(&[(0, Kill(432))]), i * 250)).count();
+        let slides = [
+            rows(&[(0, Kill(434)), (1, Kill(434))]),
+            rows(&[(0, Kill(444)), (1, Kill(476))]),
+            rows(&[(0, Kill(432)), (1, Kill(438))]),
+            rows(&[(1, Kill(434))]),
+            rows(&[(0, Kill(432))]),
+            rows(&[(0, Kill(432))]),
+        ];
+        count += slides.iter().enumerate().flat_map(|(i, l)| t.look(l, 4250 + i as i64 * 250)).count();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn one_clip_is_one_round_and_one_life() {
+        // Round 1: two kills. Round 2: one kill, you die, and a teammate revives you for another.
+        let raw = details(
+            &[(1, 10, "me", "e1", "Weapon"), (1, 14, "me", "e2", "Weapon"), (2, 3, "me", "e1", "Weapon"), (2, 5, "e2", "me", "Weapon"), (2, 20, "me", "e2", "Weapon")],
+            &["Red", "Blue", "Blue"],
+        );
+        // The walking between the rounds was left out.
+        let c = Info { parts: vec![(0, 1_102_000), (16_000, 1_199_000)], length: 41_000, kills: vec![8000, 12_000, 20_000, 37_000], ..Default::default() };
+        let done = settle(std::slice::from_ref(&c), &raw, "me", &[Event::K2].into(), AROUND).unwrap();
+        let p = &done[0].pieces;
+        assert_eq!(p.iter().map(|p| p.0).collect::<Vec<_>>(), [Some((0, 16_000))], "round 2 is no 2K");
+        assert_eq!((p[0].1.events.contains(&Event::K2), p[0].1.round), (true, Some(1)));
+        let done = settle(&[c], &raw, "me", &[Event::K2, Event::Kill].into(), AROUND).unwrap();
+        // The first of round 2 begins with its part, the last one after your death.
+        assert_eq!(done[0].pieces.iter().map(|p| p.0.unwrap()).collect::<Vec<_>>(), [(0, 16_000), (16_000, 24_000), (29_000, 41_000)]);
+        assert_eq!(done[0].whole.name(), "2K");
+    }
+
+    #[test]
+    fn a_skirmish_clip_loses_the_round_before() {
+        let mut raw = details(&[(1, 10, "me", "e1", "Weapon"), (1, 14, "me", "e2", "Weapon")], &["Red", "Blue"]);
+        raw["kills"].as_array_mut().unwrap().iter_mut().for_each(|k| k["roundTime"] = json!(k["roundTime"].as_i64().unwrap() - 9000));
+        // The barriers fell at 109 s, and the round began four seconds before that.
+        let window = |raw: &Value| settle(&[clip(102, 16, &[8, 12], 0)], raw, "me", &[Event::K2].into(), AROUND).unwrap()[0].pieces[0].0;
+        assert_eq!(window(&raw), None);
+        raw["matchInfo"]["queueID"] = json!("skirmish2v2");
+        assert_eq!(window(&raw), Some((3950, 16_000)));
+    }
+
+    #[test]
+    fn a_death_ends_a_streak_in_deathmatch() {
+        let mut raw = details(&[(1, 10, "me", "e1", "Weapon"), (1, 12, "e2", "me", "Weapon"), (1, 15, "me", "e2", "Weapon"), (1, 18, "me", "e1", "Weapon"), (1, 40, "me", "e1", "Weapon")], &[]);
+        raw["matchInfo"]["queueID"] = json!("deathmatch");
+        let c = clip(102, 20, &[8, 13, 16], 0);
+        let done = settle(&[c], &raw, "me", &[Event::K2, Event::K3].into(), AROUND).unwrap();
+        assert_eq!(done[0].pieces.iter().map(|p| (p.0, p.1.name())).collect::<Vec<_>>(), [(Some((8500, 20_000)), "2K".into())]);
     }
 
     #[test]
@@ -587,6 +806,10 @@ mod tests {
         assert_eq!(c.file_name("2026-12-30 21.14"), "Ace KAYO Ascent 2026-12-30 21.14");
         assert_eq!(Info { title: Some(" my <best>: one. ".into()), ..Default::default() }.file_name(""), "my best one");
         assert!(has_rounds("competitive", "") && has_rounds("", "/Game/GameModes/Bomb/BombGameMode.BombGameMode_C"));
+        // As a live match says it.
+        assert!(!has_rounds("DM", "Deathmatch") && !has_rounds("TDM", "Team Deathmatch") && !has_rounds("ESC", "Escalation") && has_rounds("SKRM", "Skirmish") && has_rounds("COMP", "Standard"));
+        assert!(is_quick("SKRM", "") && is_quick("skirmish2v2", "") && !is_quick("COMP", "Standard"));
+        assert_eq!(Info { queue: Some("SKRM".into()), ..Default::default() }.queue_name().as_deref(), Some("Skirmish"));
         assert!(!has_rounds("deathmatch", "") && !has_rounds("hurm", "") && !has_rounds("", "/Game/GameModes/ShootingRange/x"));
     }
 

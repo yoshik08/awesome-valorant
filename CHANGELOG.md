@@ -5,7 +5,7 @@ Each version’s part is shown once inside the app after an update. Short and pl
 ## 1.1.0
 
 ### Clips
-- **Your best plays save themselves:** 3Ks, 4Ks, aces and clutches, and whatever else you tick. After the match each clip is checked against Riot's match details and named.
+- **Your best plays save themselves:** 3Ks, 4Ks, aces and clutches, and whatever else you tick. Each clip is one round and one life. After the match each clip is checked against Riot's match details and named.
 - **F8 saves the last 30 seconds.** You can pick another key and another length.
 - Your graphics card's video chip does the recording. Only the last seconds are kept in memory, and the disk is used only around your kills.
 - Watch, rename, trim without losing quality, and copy a clip straight into Discord.

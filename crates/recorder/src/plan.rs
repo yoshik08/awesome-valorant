@@ -148,12 +148,14 @@ pub struct Plan {
     takes: Vec<Take>,
     next: u64,
     round: Option<i64>,
+    /// When the round that is played began.
+    began: Option<i64>,
 }
 
 impl Plan {
     /// `after`: the takes' numbers go on from here.
     pub fn new(rules: Rules, after: u64) -> Self {
-        Self { rules, takes: Vec::new(), next: after, round: None }
+        Self { rules, takes: Vec::new(), next: after, round: None, began: None }
     }
 
     /// The take kills go to right now.
@@ -170,7 +172,10 @@ impl Plan {
     /// A kill of yours, or, if it isn't `sure`, maybe of a teammate you watch. Gives the take it belongs to.
     pub fn kill(&mut self, at: i64, sure: bool) -> u64 {
         let r = self.rules;
-        let (from, to) = (at - r.before, at + r.after);
+        // Nothing of the round before.
+        // Nor its last moment: a part begins with the last whole picture before `from`, and there is one a second.
+        let began = self.began.filter(|b| *b < at).map_or(i64::MIN, |b| (b + SECOND * 105 / 100).min(at - SECOND * 3 / 2).max(b));
+        let (from, to) = ((at - r.before).max(began), at + r.after);
         if let Some(t) = self.open() {
             let more = to - from.max(t.end());
             if t.over.is_some_and(|o| at > o) || t.kills.last().is_some_and(|k| at - k.0 > r.quiet) || t.length() + more > r.longest {
@@ -191,10 +196,21 @@ impl Plan {
 
     /// Rounds played so far. Another number: every kill from `now` on is another round's.
     pub fn round(&mut self, n: i64, now: i64) {
-        if self.round.replace(n).is_some_and(|before| before != n)
-            && let Some(t) = self.open()
-        {
-            t.over.get_or_insert(now);
+        if self.round.replace(n).is_some_and(|before| before != n) {
+            self.over(now);
+        }
+    }
+
+    /// A round begins.
+    pub fn begins(&mut self, at: i64) {
+        self.over(at);
+        self.began = Some(at);
+    }
+
+    /// The round is over at `at`, or your part in it: you died. What comes later belongs to something new.
+    pub fn over(&mut self, at: i64) {
+        if let Some(t) = self.open() {
+            t.over = Some(t.over.map_or(at, |o| o.min(at)));
         }
     }
 
@@ -355,6 +371,14 @@ mod tests {
             ],
         );
         assert_eq!(closed.iter().map(|c| (c.kills.len(), c.round)).collect::<Vec<_>>(), [(2, Some(0)), (1, Some(1))]);
+    }
+
+    #[test]
+    fn a_death_ends_it_and_a_clip_shows_one_round() {
+        // You kill at 20 and die at 22; the kills at 24 and 26 are another life's. Then a round begins at 40.
+        let (parts, closed, _) = play(140, vec![(20, kill), (22, |p, now| p.over(now)), (24, kill), (26, kill), (40, |p, now| p.begins(now)), (43, kill)]);
+        assert_eq!(closed.iter().map(|c| c.kills.len()).collect::<Vec<_>>(), [1, 2, 1]);
+        assert_eq!(parts[2].1[0].0, 41, "eight seconds before the kill another round was played, and 40 may still show its end");
     }
 
     #[test]

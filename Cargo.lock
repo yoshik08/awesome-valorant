@@ -7448,6 +7448,7 @@ version = "1.1.0"
 dependencies = [
  "image",
  "log",
+ "serde_json",
  "sv-shared",
  "windows 0.62.2",
  "windows-core 0.62.2",
