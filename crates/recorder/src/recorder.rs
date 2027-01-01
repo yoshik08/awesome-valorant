@@ -11,10 +11,10 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use sv_shared::highlights::{Moment, Tracker};
 use sv_shared::killfeed::{Corner, corner};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT};
@@ -250,6 +250,13 @@ enum End {
     Again,
 }
 
+/// What outlives a change of the picture's size.
+#[derive(Default)]
+struct Kept {
+    takes: u64,
+    round: Option<i64>,
+}
+
 fn picture(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, keeper: &Arc<dyn Keeper>) {
     // So that a busy game doesn't make it late. It works for well under a millisecond of every sixteen.
     _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
@@ -257,7 +264,7 @@ fn picture(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, keepe
     let files = Files { work, behind: Arc::default() };
     let (k, b, longest) = (keeper.clone(), files.behind.clone(), o.key.max(LONGEST as u32) + 10);
     let writer = std::thread::Builder::new().name("clips: files".into()).stack_size(1 << 20).spawn(move || write(&todo, &k, &b, longest));
-    let mut takes = 0;
+    let mut kept = Kept::default();
 
     let (heard, sounds) = channel();
     let silent = Arc::new(AtomicBool::new(false));
@@ -277,8 +284,8 @@ fn picture(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, keepe
 
     let mut told = String::new();
     let mut failed = 0;
-    loop {
-        match session(o, inbox, status, &files, &sounds, &mut takes) {
+    'all: loop {
+        match session(o, inbox, status, &files, &sounds, &mut kept) {
             Ok(End::Stop) => break,
             Ok(End::Again) => failed = 0,
             Err(e) => {
@@ -297,8 +304,15 @@ fn picture(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, keepe
         status.lock().unwrap().recording = false;
         // A while before the next try, but the end is heard at once.
         let wait = if failed > 0 { Duration::from_millis(1000 * failed.min(10)) } else { Duration::from_millis(200) };
-        if matches!(inbox.recv_timeout(wait), Ok(Command::Stop)) {
-            break;
+        let until = Instant::now() + wait;
+        loop {
+            match inbox.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(Command::Round(n)) => kept.round = Some(n),
+                // Nothing is being recorded that could be saved.
+                Ok(Command::Save) => {}
+                Err(RecvTimeoutError::Timeout) => break,
+                Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => break 'all,
+            }
         }
     }
     silent.store(true, Relaxed);
@@ -325,7 +339,7 @@ impl Alive {
     }
 }
 
-fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files: &Files, sounds: &Receiver<Packet>, takes: &mut u64) -> Result<End> {
+fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files: &Files, sounds: &Receiver<Packet>, kept: &mut Kept) -> Result<End> {
     let window = HWND(o.window as _);
     let fps = o.fps.clamp(15, 240);
     let gpu: Gpu = step("graphics card", gpu::device(window, o.allow_processor))?;
@@ -352,7 +366,10 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
     let rules = Rules { before: second(o.before), after: second(o.after), join: 3 * SECOND, quiet: second(o.quiet), longest: LONGEST * SECOND };
     let tracks = o.sound.as_ref().map_or(Vec::new(), |s| sound::formats(s.microphone.is_some()));
     let mut ring = Ring::new(rules.memory(key), tracks.len());
-    let mut plan = Plan::new(rules, *takes);
+    let mut plan = Plan::new(rules, kept.takes);
+    if let Some(n) = kept.round {
+        plan.round(n);
+    }
     // Sound from before this picture belongs to another one.
     while sounds.try_recv().is_ok() {}
 
@@ -400,6 +417,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
                 Command::Save => wanted = Some(plan.save(now(), key)),
                 Command::Round(n) => {
                     plan.round(n);
+                    kept.round = Some(n);
                     alive.died = None;
                 }
                 Command::Stop => stop = true,
@@ -478,7 +496,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
         ring.push(p);
     }
     files.jobs(plan.work(&ring, now() + SECOND));
-    *takes = plan.last();
+    kept.takes = plan.last();
     Ok(end)
 }
 

@@ -9,6 +9,7 @@ use crate::nvidia::Live;
 use crate::{Error, Result};
 use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::ERROR_MOD_NOT_FOUND;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -76,8 +77,9 @@ impl Encoder {
         if !s.through_windows {
             match Live::new(&gpu.0, s.size.into(), s.fps, s.bitrate, s.effort) {
                 Ok(l) => return Ok(Self::Nvidia(l)),
-                // Usually this only says that there is no such card.
-                Err(e) => log::debug!("clips: not NVIDIA’s own way ({e})"),
+                // Without its driver there is nothing to say. With it, the reason belongs in the log.
+                Err(Error::Windows(e)) if e.code() == ERROR_MOD_NOT_FOUND.to_hresult() => {}
+                Err(e) => log::info!("clips: not NVIDIA’s own way ({e})"),
             }
         }
         let mut last = Error::Other("this PC has no video chip for clips");
