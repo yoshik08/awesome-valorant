@@ -82,10 +82,6 @@ pub fn nv12(device: &ID3D11Device, size: (u32, u32)) -> Result<ID3D11Texture2D> 
     texture(device, size, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET, false)
 }
 
-pub fn nv12_readable(device: &ID3D11Device, size: (u32, u32)) -> Result<ID3D11Texture2D> {
-    texture(device, size, DXGI_FORMAT_NV12, D3D11_BIND_FLAG(0), true)
-}
-
 // ---------- where pictures come from ----------
 
 pub enum Next {
@@ -427,28 +423,96 @@ impl Small {
     }
 }
 
+/// For checks on machines without a graphics card: the whole picture is fetched and scaled by the processor.
+pub struct Plain {
+    gpu: Gpu,
+    copy: ID3D11Texture2D,
+    inside: Inside,
+}
+
+impl Plain {
+    pub fn new(gpu: &Gpu, source: &Source) -> Result<Self> {
+        Ok(Self { gpu: gpu.clone(), copy: texture(&gpu.0, source.size, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_FLAG(0), true)?, inside: source.inside })
+    }
+
+    /// BGRA at this size.
+    pub fn scaled(&self, from: &ID3D11Texture2D, (w, h): (u32, u32)) -> Result<Vec<u8>> {
+        let (x0, y0, iw, ih) = self.inside;
+        let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        // SAFETY: as in `Small::read`; `inside` lies within the picture.
+        unsafe {
+            self.gpu.1.CopyResource(&self.copy, from);
+            self.gpu.1.Map(&self.copy, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            for y in 0..h {
+                let line = m.pData.cast::<u8>().add(((y0 + y * ih / h) * m.RowPitch) as usize);
+                for x in 0..w {
+                    out.extend_from_slice(std::slice::from_raw_parts(line.add((x0 + x * iw / w) as usize * 4), 4));
+                }
+            }
+            self.gpu.1.Unmap(&self.copy, 0);
+        }
+        Ok(out)
+    }
+
+    /// The colours encoders take (BT.709).
+    pub fn nv12(&self, from: &ID3D11Texture2D, size: (u32, u32)) -> Result<Vec<u8>> {
+        let bgra = self.scaled(from, size)?;
+        let (w, h) = (size.0 as usize, size.1 as usize);
+        let at = |x: usize, y: usize| {
+            let p = &bgra[(y * w + x) * 4..];
+            (f32::from(p[2]), f32::from(p[1]), f32::from(p[0]))
+        };
+        let mut out: Vec<u8> = (0..w * h).map(|i| at(i % w, i / w)).map(|(r, g, b)| (16.5 + 0.1826 * r + 0.6142 * g + 0.0620 * b) as u8).collect();
+        for y in (0..h).step_by(2) {
+            for x in (0..w).step_by(2) {
+                let (r, g, b) = at(x, y);
+                out.extend([(128.5 - 0.1006 * r - 0.3386 * g + 0.4392 * b) as u8, (128.5 + 0.4392 * r - 0.3989 * g - 0.0403 * b) as u8]);
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// A clip's little picture.
-pub struct Photo {
-    converter: Converter,
-    target: ID3D11Texture2D,
-    small: Small,
+pub enum Photo {
+    Card {
+        converter: Converter,
+        target: ID3D11Texture2D,
+        small: Small,
+    },
+    /// For checks.
+    Plain(Plain, (u32, u32), Option<Vec<u8>>),
 }
 
 impl Photo {
-    pub fn new(gpu: &Gpu, source: &Source, size: (u32, u32)) -> Result<Self> {
+    pub fn new(gpu: &Gpu, source: &Source, size: (u32, u32), plain: bool) -> Result<Self> {
+        if plain {
+            return Ok(Self::Plain(Plain::new(gpu, source)?, size, None));
+        }
         let target = texture(&gpu.0, size, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET, false)?;
-        Ok(Self { converter: Converter::new(gpu, source, size, true)?, target, small: Small::new(gpu, size)? })
+        Ok(Self::Card { converter: Converter::new(gpu, source, size, true)?, target, small: Small::new(gpu, size)? })
     }
 
     pub fn take(&mut self, gpu: &Gpu, from: &ID3D11Texture2D) -> Result<()> {
-        self.converter.draw(from, &self.target, 0)?;
-        self.small.ask(gpu, &self.target, (0, 0));
+        match self {
+            Self::Card { converter, target, small } => {
+                converter.draw(from, target, 0)?;
+                small.ask(gpu, target, (0, 0));
+            }
+            Self::Plain(p, size, done) => *done = Some(p.scaled(from, *size)?),
+        }
         Ok(())
     }
 
     /// BGRA without gaps between lines.
     pub fn read(&mut self, gpu: &Gpu) -> Result<Option<Vec<u8>>> {
-        let (w, h) = (self.small.size.0 as usize * 4, self.small.size.1 as usize);
-        self.small.read(gpu, |b, pitch| (0..h).flat_map(|y| &b[y * pitch..][..w]).copied().collect())
+        match self {
+            Self::Card { small, .. } => {
+                let (w, h) = (small.size.0 as usize * 4, small.size.1 as usize);
+                small.read(gpu, |b, pitch| (0..h).flat_map(|y| &b[y * pitch..][..w]).copied().collect())
+            }
+            Self::Plain(_, _, done) => Ok(done.take()),
+        }
     }
 }

@@ -3,7 +3,7 @@
 //!
 //! The way through Windows follows Crust's (github.com/kleo6647/Crust, MIT, see THIRD_PARTY.md).
 
-use crate::gpu::{self, Converter, Gpu};
+use crate::gpu::{Converter, Gpu, Plain, Source};
 use crate::mp4::SECOND;
 use crate::nvidia::Live;
 use crate::{Error, Result};
@@ -50,14 +50,8 @@ enum Kind {
         wanted: u32,
         last: Option<IMFSample>,
     },
-    Processor {
-        gpu: Gpu,
-        target: ID3D11Texture2D,
-        copy: ID3D11Texture2D,
-        size: (usize, usize),
-        out_size: u32,
-        done: Vec<(i64, bool, Vec<u8>)>,
-    },
+    /// For checks.
+    Processor { plain: Plain, size: (u32, u32), last: Vec<u8>, out_size: u32, done: Vec<(i64, bool, Vec<u8>)> },
 }
 
 fn available(chip: bool) -> Result<Vec<IMFActivate>> {
@@ -78,7 +72,7 @@ fn available(chip: bool) -> Result<Vec<IMFActivate>> {
 const KEPT: GUID = GUID::from_u128(0x6f0a2f0e_52f1_4a53_9d6f_7b8f3c1d9a24);
 
 impl Encoder {
-    pub fn new(gpu: &Gpu, s: Settings) -> Result<Self> {
+    pub fn new(gpu: &Gpu, source: &Source, s: Settings) -> Result<Self> {
         if !s.through_windows {
             match Live::new(&gpu.0, s.size.into(), s.fps, s.bitrate, s.effort) {
                 Ok(l) => return Ok(Self::Nvidia(l)),
@@ -93,7 +87,7 @@ impl Encoder {
             }
             // A PC with two graphics cards lists both, and only one fits our device.
             for activate in available(chip)? {
-                match Windows::open(&activate, chip, gpu, s) {
+                match Windows::open(&activate, chip, gpu, source, s) {
                     Ok(w) => return Ok(Self::Windows(w)),
                     Err(e) => {
                         log::info!("clips: {} can’t be used ({e})", name(&activate));
@@ -123,9 +117,10 @@ impl Encoder {
 
     /// `new`: without one the last picture is used again. Gives false when the encoder was too busy, and the picture is
     /// dropped: the game never waits for its clip.
-    pub fn encode(&mut self, converter: &mut Converter, new: Option<&ID3D11Texture2D>, pts: i64) -> Result<bool> {
+    pub fn encode(&mut self, converter: Option<&mut Converter>, new: Option<&ID3D11Texture2D>, pts: i64) -> Result<bool> {
         match self {
-            Self::Nvidia(n) => n.encode(pts, new.map(|from| move |to: &ID3D11Texture2D| converter.draw(from, to, 0))),
+            // Without a converter there is no card, and no such encoder.
+            Self::Nvidia(n) => n.encode(pts, new.zip(converter).map(|(from, c)| move |to: &ID3D11Texture2D| c.draw(from, to, 0))),
             Self::Windows(w) => w.encode(converter, new, pts),
         }
     }
@@ -173,7 +168,7 @@ fn video_type(format: &GUID, (width, height): (u32, u32), fps: u32) -> Result<IM
 }
 
 impl Windows {
-    fn open(activate: &IMFActivate, chip: bool, gpu: &Gpu, s: Settings) -> Result<Self> {
+    fn open(activate: &IMFActivate, chip: bool, gpu: &Gpu, source: &Source, s: Settings) -> Result<Self> {
         let Settings { size, fps, bitrate, effort, .. } = s;
         unsafe {
             let transform: IMFTransform = activate.ActivateObject()?;
@@ -224,7 +219,7 @@ impl Windows {
                 Kind::Chip { events: transform.cast()?, textures, wanted: 0, last: None }
             } else {
                 let out_size = transform.GetOutputStreamInfo(0)?.cbSize.max(size.0 * size.1 * 3 / 2);
-                Kind::Processor { gpu: gpu.clone(), target: gpu::nv12(&gpu.0, size)?, copy: gpu::nv12_readable(&gpu.0, size)?, size: (size.0 as usize, size.1 as usize), out_size, done: Vec::new() }
+                Kind::Processor { plain: Plain::new(gpu, source)?, size, last: Vec::new(), out_size, done: Vec::new() }
             };
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
@@ -258,7 +253,7 @@ impl Windows {
         }
     }
 
-    fn encode(&mut self, converter: &mut Converter, new: Option<&ID3D11Texture2D>, pts: i64) -> Result<bool> {
+    fn encode(&mut self, converter: Option<&mut Converter>, new: Option<&ID3D11Texture2D>, pts: i64) -> Result<bool> {
         let frame_time = self.frame_time;
         unsafe {
             match &mut self.kind {
@@ -284,7 +279,8 @@ impl Windows {
                             let buffer: IMFDXGIBuffer = sample.GetBufferByIndex(0)?.cast()?;
                             let mut raw = std::ptr::null_mut();
                             buffer.GetResource(&ID3D11Texture2D::IID, &mut raw)?;
-                            converter.draw(from, &ID3D11Texture2D::from_raw(raw), buffer.GetSubresourceIndex()?)?;
+                            let to = ID3D11Texture2D::from_raw(raw);
+                            converter.ok_or(Error::Other("nothing scales the picture"))?.draw(from, &to, buffer.GetSubresourceIndex()?)?;
                             last.insert(sample).clone()
                         }
                     };
@@ -293,13 +289,12 @@ impl Windows {
                     self.transform.ProcessInput(0, &sample, 0)?;
                     *wanted -= 1;
                 }
-                Kind::Processor { gpu, target, copy, size, out_size, done } => {
+                Kind::Processor { plain, size, last, out_size, done } => {
                     if let Some(from) = new {
-                        converter.draw(from, target, 0)?;
+                        *last = plain.nv12(from, *size)?;
                     }
-                    gpu.1.CopyResource(&*copy, &*target);
                     let sample = MFCreateSample()?;
-                    sample.AddBuffer(&read_nv12(&gpu.1, copy, *size)?)?;
+                    sample.AddBuffer(&buffer_of(last)?)?;
                     sample.SetSampleTime(pts)?;
                     sample.SetSampleDuration(frame_time)?;
                     self.transform.ProcessInput(0, &sample, 0)?;
@@ -354,23 +349,16 @@ impl Drop for Windows {
     }
 }
 
-/// Without the padding that the graphics card adds to each line.
-fn read_nv12(context: &ID3D11DeviceContext, copy: &ID3D11Texture2D, (width, height): (usize, usize)) -> Result<IMFMediaBuffer> {
-    // Full height for brightness, then half as many lines for colour.
-    let lines = height * 3 / 2;
-    // SAFETY: the buffer was made for width * lines bytes, and the mapping holds RowPitch * lines until Unmap.
+/// Bytes for one of Windows' own encoders.
+pub(crate) fn buffer_of(data: &[u8]) -> Result<IMFMediaBuffer> {
+    // SAFETY: the buffer was made for exactly these bytes.
     unsafe {
-        let buffer = MFCreateMemoryBuffer((width * lines) as u32)?;
+        let buffer = MFCreateMemoryBuffer(data.len() as u32)?;
         let mut to = std::ptr::null_mut();
         buffer.Lock(&mut to, None, None)?;
-        let mut from = D3D11_MAPPED_SUBRESOURCE::default();
-        context.Map(copy, 0, D3D11_MAP_READ, 0, Some(&mut from))?;
-        for y in 0..lines {
-            std::ptr::copy_nonoverlapping(from.pData.cast::<u8>().add(y * from.RowPitch as usize), to.add(y * width), width);
-        }
-        context.Unmap(copy, 0);
+        std::ptr::copy_nonoverlapping(data.as_ptr(), to, data.len());
         buffer.Unlock()?;
-        buffer.SetCurrentLength((width * lines) as u32)?;
+        buffer.SetCurrentLength(data.len() as u32)?;
         Ok(buffer)
     }
 }

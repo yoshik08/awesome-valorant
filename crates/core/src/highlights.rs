@@ -4,6 +4,7 @@
 //! A clip that is worth showing goes straight into your folder. One that only Riot's details can tell about (a clutch, a
 //! first blood) waits in a folder of the app's own, and either joins the others after the match or is deleted.
 
+use crate::hotkey::{HotKey, play_chirp};
 use crate::players::priority;
 use crate::riot::Session;
 use crate::time::{Time, local_date_time, random_hex};
@@ -28,8 +29,10 @@ const ROOM: u64 = 3 << 30;
 pub struct Wishes {
     pub on: bool,
     pub events: BTreeSet<Event>,
-    /// Seconds that the key saves; `None`: no key.
-    pub key: Option<u32>,
+    /// Windows' number of the key, and the seconds it saves. `None`: no key.
+    pub key: Option<(u32, u32)>,
+    /// Two quiet notes when the key was heard.
+    pub chirp: bool,
     pub before: u32,
     pub after: u32,
     pub lines: u32,
@@ -51,6 +54,10 @@ pub trait Camera: Send + Sync {
     /// The game's window and its program, when it is on screen.
     fn game(&self) -> Option<Target>;
     fn start(&self, o: Options, keeper: Arc<dyn Keeper>) -> Result<Box<dyn Running>, String>;
+    /// Whether Windows may be asked for a key.
+    fn has_keys(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +110,9 @@ impl Camera for Pretend {
     fn start(&self, _: Options, _: Arc<dyn Keeper>) -> Result<Box<dyn Running>, String> {
         Ok(Box::new(PretendRunning))
     }
+    fn has_keys(&self) -> bool {
+        false
+    }
 }
 
 impl Running for PretendRunning {
@@ -150,6 +160,7 @@ pub enum News {
 struct Now {
     scene: Scene,
     running: Option<Box<dyn Running>>,
+    key: Option<HotKey>,
     /// The wishes it was started with.
     with: Option<Wishes>,
     played: i64,
@@ -170,11 +181,13 @@ pub struct Highlights {
     now: Mutex<Now>,
     /// One at a time moves and changes files.
     shelf: Mutex<()>,
+    /// Looks at the game come one after the other, also when one waits for files.
+    turn: Mutex<()>,
 }
 
 impl Highlights {
     pub fn new(session: Arc<Session>, time: Arc<dyn Time>, camera: Box<dyn Camera>, waiting: PathBuf, wishes: Box<dyn Fn() -> Wishes + Send + Sync>, say: Say) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self { me: me.clone(), session, time, camera, waiting, wishes, say, now: Mutex::default(), shelf: Mutex::default() })
+        Arc::new_cyclic(|me| Self { me: me.clone(), session, time, camera, waiting, wishes, say, now: Mutex::default(), shelf: Mutex::default(), turn: Mutex::default() })
     }
 
     fn now(&self) -> MutexGuard<'_, Now> {
@@ -191,6 +204,7 @@ impl Highlights {
     /// Called at every look at the game: starts with a match, ends with it, and says which round it is. May wait for files,
     /// so never on a thread that draws.
     pub fn follow(&self, live: &Live, who: Option<&str>) {
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
         let w = (self.wishes)();
         let game = match live {
             Live::InGame(g) if w.on => Some(g),
@@ -199,7 +213,7 @@ impl Highlights {
         let stop = {
             let mut n = self.now();
             let goes_on = game.is_some_and(|g| g.id == n.scene.match_id) && n.with.as_ref() == Some(&w);
-            if goes_on { None } else { n.running.take() }
+            if goes_on { None } else { Some((n.key.take(), n.running.take())).filter(|o| o.1.is_some()) }
         };
         if stop.is_some() {
             log::info!("clips: the recording ends");
@@ -253,7 +267,7 @@ impl Highlights {
             fps: w.fps,
             quality: w.quality,
             sound: w.sound.then(|| Sound { process: t.process, microphone: w.microphone.clone(), volume: w.voice }),
-            key: w.key.unwrap_or(0),
+            key: w.key.map_or(0, |k| k.1),
             before: w.before,
             after: w.after,
             watch: !w.events.is_empty() && (rounds || w.endless),
@@ -265,9 +279,21 @@ impl Highlights {
         let Some(me) = self.me.upgrade() else { return };
         match self.camera.start(o, Arc::new(Shelf { id: random_hex(4), all: Arc::downgrade(&me) })) {
             Ok(r) => {
-                let mut n = self.now();
-                (n.running, n.with) = (Some(r), Some(w));
-                drop(n);
+                let key = w.key.filter(|_| self.camera.has_keys());
+                (self.now().running, self.now().with) = (Some(r), Some(w));
+                if let Some((code, _)) = key {
+                    let me = self.me.clone();
+                    let pressed = move || {
+                        if let Some(me) = me.upgrade() {
+                            me.save();
+                        }
+                    };
+                    let got = HotKey::new(code, Arc::new(pressed));
+                    if got.is_none() {
+                        self.trouble("Another program uses your clip key. Pick another one in Settings › Clips.");
+                    }
+                    self.now().key = got;
+                }
                 (self.say)(News::Changed);
             }
             Err(e) => {
@@ -280,7 +306,16 @@ impl Highlights {
     /// The key was pressed. Says whether anything is being recorded.
     pub fn save(&self) -> bool {
         let n = self.now();
-        n.running.as_ref().inspect(|r| r.save()).is_some()
+        let heard = n.running.as_ref().inspect(|r| r.save()).is_some();
+        if heard && n.with.as_ref().is_some_and(|w| w.chirp) && self.camera.has_keys() {
+            play_chirp();
+        }
+        heard
+    }
+
+    /// The match played now or last.
+    pub fn last_match(&self) -> Option<String> {
+        Some(self.now().scene.match_id.clone()).filter(|m| !m.is_empty())
     }
 
     pub fn status(&self) -> Option<Status> {
@@ -289,8 +324,13 @@ impl Highlights {
 
     /// The app ends.
     pub fn stop(&self) {
-        let r = self.now().running.take();
-        drop(r);
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        let all = {
+            let mut n = self.now();
+            n.with = None;
+            (n.key.take(), n.running.take())
+        };
+        drop(all);
     }
 
     // ---------- the folder ----------

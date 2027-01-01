@@ -21,6 +21,7 @@ use sv_core::clips::{ClipOptions, Clips};
 use sv_core::disk_cache::{CacheStats, DiskCache};
 use sv_core::files;
 use sv_core::henrik::{HENRIK, Henrik};
+use sv_core::highlights::{Camera, Highlights, News, Pretend, Quality, Wishes};
 use sv_core::http::{Http, Net, Request};
 use sv_core::images::{ImageStore, pick_real_art};
 use sv_core::jar::Jars;
@@ -74,6 +75,8 @@ pub struct Config {
     pub valorant: PathBuf,
     /// Snapshots of your data, outside the data folder.
     pub vault: PathBuf,
+    /// Where clips go unless you choose a folder.
+    pub clips: PathBuf,
     /// SexyVal's data folder: read once, on the first start, and never written.
     pub sexyval: Option<PathBuf>,
     /// The same folder as `valorant`, only where Stretch and Boost may write to it.
@@ -98,11 +101,13 @@ impl Config {
         }
         let game_files = (mock.is_some() || sv_core::pc::is_real()).then(|| game.join("Config"));
         let sexyval = var("AV_SEXYVAL").map(PathBuf::from).or_else(|| own_data.then(|| PathBuf::from(var("APPDATA").unwrap_or_default()).join("SexyVal")));
+        // Under your videos, where other programs look for them too.
+        let clips = if own_data { sv_core::highlights::videos().unwrap_or_else(|| data.clone()).join("Awesome Valorant") } else { data.join("Clips") };
         let val_base = if mock.is_some() { local("SEXYVAL_VAL_BASE") } else { Some(sv_core::val_web_sync::REAL_BASE.to_owned()) };
         // A copy started from some other folder can't replace itself.
         let installed = std::env::current_exe().is_ok_and(|e| e.with_file_name("Uninstall.exe").exists());
         let released = (own_data && installed).then(|| format!("{}/latest/download", crate::general::RELEASES));
-        Self { sexyval, data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED").or(released), val_base }
+        Self { clips, sexyval, data, demos, valorant: game.join("Config"), vault, game_files, mock, feed: local("AV_UPDATE_FEED").or(released), val_base }
     }
 }
 
@@ -154,6 +159,8 @@ pub enum Event {
     VaultTip,
     /// The Riot Client's event socket connected or dropped.
     Instant,
+    /// The list of clips, or what is being recorded, is another one.
+    Clips,
     /// A Windows notification.
     Tell(String, String),
     Toast(Level, SharedString),
@@ -284,6 +291,35 @@ impl SettingsFile {
         _ = self.write.send(None);
         if let Some(f) = self.changed.get() {
             f(key);
+        }
+    }
+
+    /// What Settings › Clips says, checked as well. `own`: the folder unless you chose one.
+    pub fn clip_wishes(&self, own: &std::path::Path) -> Wishes {
+        let within = |k: &str, default: f64, min: f64, max: f64| self.number(k).unwrap_or(default).clamp(min, max) as u32;
+        let key = self.text("clipKey").unwrap_or("F8".into());
+        // F1 is 0x70, and F12 belongs to Windows' debuggers.
+        let code = key.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=11).contains(n)).map(|n| 0x6f + n);
+        Wishes {
+            on: self.bool("clipsOn", false),
+            events: sv_shared::highlights::wanted(self.value("clipEvents").as_ref()),
+            key: code.map(|c| (c, within("clipKeySeconds", 30.0, 10.0, 120.0))),
+            chirp: self.bool("clipChirp", true),
+            before: within("clipBefore", 8.0, 3.0, 20.0),
+            after: within("clipAfter", 4.0, 2.0, 15.0),
+            lines: within("clipLines", 1080.0, 0.0, 2160.0),
+            fps: within("clipFps", 60.0, 30.0, 120.0),
+            quality: match self.text("clipQuality").as_deref() {
+                Some("light") => Quality::Light,
+                Some("best") => Quality::Best,
+                _ => Quality::High,
+            },
+            sound: self.bool("clipSound", true),
+            microphone: self.text("clipMicrophone"),
+            voice: within("clipVoice", 100.0, 0.0, 300.0) as i32,
+            endless: self.bool("clipDeathmatch", false),
+            folder: self.text("clipFolder").filter(|f| !f.trim().is_empty()).map_or_else(|| own.to_owned(), PathBuf::from),
+            limit: u64::from(within("clipLimitGb", 0.0, 0.0, 4000.0)) << 30,
         }
     }
 
@@ -430,6 +466,7 @@ pub struct Backend {
     pub mastery: Arc<MasteryService>,
     pub social: Arc<SocialService>,
     pub replays: Arc<ReplayService>,
+    pub highlights: Arc<Highlights>,
     pub lineups: Arc<LineupService>,
     images: Arc<ImageStore>,
     pub players: Arc<Players>,
@@ -582,6 +619,23 @@ impl Backend {
         let saved_accounts = accounts.clone();
         let own = Box::new(move || saved_accounts.list().into_iter().filter_map(|a| a.puuid).collect());
         let replays = Arc::new(ReplayService::new(session.clone(), players.clone(), catalogs.clone(), index.clone(), d.join("replays"), config.demos.clone(), own));
+        let (wishes, own_folder, news) = (settings.clone(), config.clips.clone(), events.clone());
+        // On the mock there is no game to record.
+        let camera: Box<dyn Camera> = if config.mock.is_some() { Box::new(Pretend) } else { Box::new(sv_core::highlights::ThisPc) };
+        let highlights = Highlights::new(
+            session.clone(),
+            time.clone(),
+            camera,
+            d.join("clips-waiting"),
+            Box::new(move || wishes.clip_wishes(&own_folder)),
+            Box::new(move |n| {
+                _ = news.unbounded_send(match n {
+                    News::Changed => Event::Clips,
+                    News::Saved(name) => Event::Toast(Level::Ok, format!("Clip saved: {name}").into()),
+                    News::Trouble(t) => Event::Toast(Level::Warn, t.into()),
+                });
+            }),
+        );
         let (jars, folder, to_spending, own) = (accounts.clone(), d.clone(), events.clone(), accounts.clone());
         let spending = SpendingService::new(
             session.clone(),
@@ -673,6 +727,7 @@ impl Backend {
             mastery,
             social,
             replays,
+            highlights,
             lineups,
             images: images.clone(),
             players,
@@ -693,6 +748,10 @@ impl Backend {
                 "perfMode" => b.apply_lite(),
                 "platformType" => b.check_now(),
                 "launchAtStartup" => sv_core::pc::startup::sync(b.settings.bool("launchAtStartup", false)),
+                k if k.starts_with("clip") => {
+                    b.moved.notify_one();
+                    b.say(Event::Clips);
+                }
                 "henrikKey" => b.another_key(),
                 _ => {}
             }
@@ -1072,6 +1131,9 @@ impl Backend {
                     }
                 };
                 let view = b.live.view();
+                // It may have to wait for files, and the next look doesn't wait for it.
+                let (clips, v, me) = (b.highlights.clone(), view.clone(), b.session.snapshot().puuid);
+                b.rt.spawn_blocking(move || clips.follow(&v, me.as_deref()));
                 let playing = view.phase() == Phase::InGame;
                 if in_game && !playing {
                     b.match_ended();
@@ -1132,18 +1194,36 @@ impl Backend {
         });
     }
 
+    /// Clips that an earlier run left waiting for Riot's details, once somebody is signed in.
+    fn check_old_clips(self: &Arc<Self>) {
+        let b = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                let Some(b) = b.upgrade() else { return };
+                if b.session.snapshot().puuid.is_some() {
+                    return b.highlights.catch_up().await;
+                }
+            }
+        });
+    }
+
     /// A game just ended. A minute and a half later its details are there, after two Riot has counted it.
     fn match_ended(self: &Arc<Self>) {
         // What was read before is from before this match.
         if let Some(me) = self.session.snapshot().puuid {
             self.players.forget(&me);
         }
-        let b = Arc::downgrade(self);
+        let (b, ended) = (Arc::downgrade(self), self.highlights.last_match());
         self.rt.spawn(async move {
             tokio::time::sleep(Duration::from_secs(90)).await;
             if let Some(b) = b.upgrade() {
                 b.new_match.store(true, Relaxed);
                 b.say(Event::MatchOver);
+                if let Some(id) = ended {
+                    let clips = b.highlights.clone();
+                    b.rt.spawn(async move { clips.check(&id).await });
+                }
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
             let Some(b) = b.upgrade() else { return };
@@ -1222,6 +1302,7 @@ impl Backend {
     pub fn close(&self) {
         // First: a native desktop matters more than anything saved below.
         self.pc.stop();
+        self.highlights.stop();
         self.settings.flush();
         self.clips.stop();
         self.players.save_known();
@@ -1619,6 +1700,8 @@ pub struct Model {
     pub mastery: u64,
     /// Goes up after every match.
     pub matches: u64,
+    /// Goes up when a clip came, went or changed, or the recorder did.
+    pub clips: u64,
     pub live: Arc<Live>,
     pub me: Option<Box<Row>>,
     /// Whose saved store and collection are shown while nobody is signed in.
@@ -1691,6 +1774,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
             spending: 0,
             mastery: 0,
             matches: 0,
+            clips: 0,
             live: Arc::default(),
             me: None,
             last: None,
@@ -1726,6 +1810,7 @@ pub fn init(config: Config, cx: &mut App) -> Entity<Model> {
     backend.keep_others();
     backend.keep_friends();
     backend.keep_history();
+    backend.check_old_clips();
     backend.keep_vault();
     backend.show_archive();
     model
@@ -1779,6 +1864,7 @@ impl Model {
             Event::Spending => self.spending += 1,
             Event::Mastery => self.mastery += 1,
             Event::MatchOver => self.matches += 1,
+            Event::Clips => self.clips += 1,
             Event::Pc | Event::Network | Event::Update | Event::Instant => {}
             Event::Lite(on) => {
                 self.lite = on;

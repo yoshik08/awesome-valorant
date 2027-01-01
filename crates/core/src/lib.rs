@@ -14,6 +14,7 @@ pub mod display_mode;
 pub mod files;
 pub mod henrik;
 pub mod highlights;
+mod hotkey;
 pub mod http;
 pub mod images;
 pub mod jar;

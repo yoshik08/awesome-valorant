@@ -1,7 +1,7 @@
 //! The game's own sound, and the microphone if it is wanted. Windows gives a program's sound apart from all others, so
 //! music and voice chat stay out of the clips; the game isn't touched for it.
 
-use crate::encoder::take_output;
+use crate::encoder::{buffer_of, take_output};
 use crate::mix::{CHANNELS, Mixer, RATE};
 use crate::mp4::{AAC_FRAME, SECOND, SoundFormat};
 use crate::{Error, Result, now};
@@ -171,17 +171,11 @@ impl Aac {
 
     /// Gives the finished frames.
     fn encode(&self, at: i64, samples: &[i16], mut out: impl FnMut(&[u8])) -> Result<()> {
-        // SAFETY: the buffer was made for exactly these bytes.
+        // SAFETY: the samples' own bytes, only read.
+        let bytes = unsafe { std::slice::from_raw_parts(samples.as_ptr().cast::<u8>(), size_of_val(samples)) };
         unsafe {
-            let bytes = size_of_val(samples);
-            let buffer = MFCreateMemoryBuffer(bytes as u32)?;
-            let mut to = std::ptr::null_mut();
-            buffer.Lock(&mut to, None, None)?;
-            std::ptr::copy_nonoverlapping(samples.as_ptr().cast::<u8>(), to, bytes);
-            buffer.Unlock()?;
-            buffer.SetCurrentLength(bytes as u32)?;
             let sample = MFCreateSample()?;
-            sample.AddBuffer(&buffer)?;
+            sample.AddBuffer(&buffer_of(bytes)?)?;
             sample.SetSampleTime(at)?;
             sample.SetSampleDuration((samples.len() / CHANNELS) as i64 * SECOND / RATE)?;
             self.transform.ProcessInput(0, &sample, 0)?;

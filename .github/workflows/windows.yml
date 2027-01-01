@@ -83,7 +83,8 @@ jobs:
       AV_RECORD_TO: ${{ github.workspace }}/recorded
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: built
         with:
           path: |
             ~/.cargo/registry
@@ -91,6 +92,13 @@ jobs:
           key: record-1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: record-1-
       - run: cargo test --locked --release -p sv-recorder --no-fail-fast -- --nocapture --test-threads=1
+      - uses: actions/cache/save@v4
+        if: always() && steps.built.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: record-1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

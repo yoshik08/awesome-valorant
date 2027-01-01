@@ -5,7 +5,7 @@ use crate::encoder::{Encoder, Settings};
 use crate::gpu::{self, Converter, Gpu, Next, Photo, Small, Source};
 use crate::mp4::{Part, SECOND, SoundFormat, VideoFormat, Writer, header_of};
 use crate::plan::{Closed, Job, Packet, Plan, Ring, Rules};
-use crate::{Error, Quality, Result, bitrate, now, sound, video_size};
+use crate::{Error, Quality, Result, bitrate, now, sound, step, video_size};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufWriter;
@@ -326,18 +326,22 @@ impl Alive {
 fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files: &Files, sounds: &Receiver<Packet>, takes: &mut u64) -> Result<End> {
     let window = HWND(o.window as _);
     let fps = o.fps.clamp(15, 240);
-    let gpu: Gpu = gpu::device(window, o.allow_processor)?;
-    let mut source = Source::new(&gpu, window, fps)?;
+    let gpu: Gpu = step("graphics card", gpu::device(window, o.allow_processor))?;
+    let mut source = step("the game’s picture", Source::new(&gpu, window, fps))?;
     let (x, y, w, h) = source.inside;
     let size = video_size((w, h), o.panel, o.lines);
-    let mut converter = Converter::new(&gpu, &source, size, false)?;
+    let mut converter = match Converter::new(&gpu, &source, size, false) {
+        Ok(c) => Some(c),
+        Err(_) if o.allow_processor => None,
+        e => step("scaling", e.map(Some))?,
+    };
     let bits = bitrate(size, fps, o.quality);
     let effort = match o.quality {
         Quality::Light => 0,
         Quality::High => 1,
         Quality::Best => 3,
     };
-    let mut encoder = Encoder::new(&gpu, Settings { size, fps, bitrate: bits, effort, allow_processor: o.allow_processor, through_windows: o.through_windows })?;
+    let mut encoder = step("video encoder", Encoder::new(&gpu, &source, Settings { size, fps, bitrate: bits, effort, allow_processor: o.allow_processor, through_windows: o.through_windows }))?;
     log::info!("clips: {}x{} at {fps} from the {}, {} Mbit/s with {}", size.0, size.1, source.name(), bits / 1_000_000, encoder.name());
     *status.lock().unwrap() = Status { recording: true, encoder: encoder.name(), source: source.name(), size, fps, ..Default::default() };
 
@@ -409,7 +413,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
         if let Some(t) = &newest {
             // A still picture isn't encoded again and again, only often enough for a clip to go on.
             if is_new || pts - sent >= SECOND / 2 {
-                if encoder.encode(&mut converter, is_new.then_some(t), pts - SECOND / i64::from(fps))? {
+                if encoder.encode(converter.as_mut(), is_new.then_some(t), pts - SECOND / i64::from(fps))? {
                     (is_new, sent, pictures) = (false, pts, pictures + 1);
                 } else {
                     dropped += 1;
@@ -443,7 +447,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
             } else if let Some(id) = wanted.take() {
                 let p = match &mut photo {
                     Some(p) => p,
-                    None => photo.insert(Photo::new(&gpu, &source, PHOTO)?),
+                    None => photo.insert(Photo::new(&gpu, &source, PHOTO, converter.is_none())?),
                 };
                 p.take(&gpu, t)?;
                 coming = Some(id);

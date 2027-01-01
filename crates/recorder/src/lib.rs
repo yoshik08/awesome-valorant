@@ -68,9 +68,16 @@ pub enum Error {
     Windows(windows::core::Error),
     File(std::io::Error),
     Other(&'static str),
+    /// What was being done when it happened: Windows only says why, and "Access is denied" alone can be anything.
+    Step(&'static str, Box<Error>),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(windows)]
+fn step<T>(what: &'static str, r: Result<T>) -> Result<T> {
+    r.map_err(|e| Error::Step(what, Box::new(e)))
+}
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -80,6 +87,7 @@ impl std::fmt::Display for Error {
             Self::Windows(e) => write!(f, "{} {:#010x}", e.message(), e.code().0),
             Self::File(e) => e.fmt(f),
             Self::Other(t) => f.write_str(t),
+            Self::Step(what, e) => write!(f, "{what}: {e}"),
         }
     }
 }
