@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const VERSION = '4.0.0'
+export const VERSION = '4.1.0'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const to = resolve(root, process.argv[2] ?? 'scratch/sexyval')
 if (existsSync(to) && !existsSync(join(to, '.edition'))) throw new Error(`${to} is something else`)

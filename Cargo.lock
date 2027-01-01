@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "awesome-valorant"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "embed-resource",
  "futures",
@@ -2019,7 +2019,7 @@ dependencies = [
 
 [[package]]
 name = "fake-val"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde_json",
  "sv-shared",
@@ -7396,7 +7396,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sv-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "fake-val",
@@ -7420,7 +7420,7 @@ dependencies = [
 
 [[package]]
 name = "sv-media"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "fast_image_resize",
  "image",
@@ -7433,7 +7433,7 @@ dependencies = [
 
 [[package]]
 name = "sv-overlay"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "image",
  "log",
@@ -7444,7 +7444,7 @@ dependencies = [
 
 [[package]]
 name = "sv-recorder"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "image",
  "log",
@@ -7455,7 +7455,7 @@ dependencies = [
 
 [[package]]
 name = "sv-shared"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
