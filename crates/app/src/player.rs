@@ -115,6 +115,8 @@ pub struct VideoPlayer {
     is_file: bool,
     /// Your kills in it, in seconds.
     marks: Vec<f64>,
+    /// How round the upper corners are: those of the dialog it fills the top of.
+    corner: f32,
     status: Status,
     frame: Option<Arc<Frame>>,
     /// The frame before. It goes once its successor is on screen, so their shared texture is never empty and stays.
@@ -139,8 +141,8 @@ impl VideoPlayer {
     }
 
     /// One of your own clips, with its kills marked.
-    pub fn of_file(file: String, marks: Vec<f64>, sound: bool, room: (u32, u32), cx: &mut Context<Self>) -> Self {
-        Self::make(file, true, marks, sound, room, cx)
+    pub fn of_file(file: String, marks: Vec<f64>, sound: bool, room: (u32, u32), corner: f32, cx: &mut Context<Self>) -> Self {
+        Self { corner, ..Self::make(file, true, marks, sound, room, cx) }
     }
 
     fn make(source: String, is_file: bool, marks: Vec<f64>, sound: bool, room: (u32, u32), cx: &mut Context<Self>) -> Self {
@@ -163,6 +165,7 @@ impl VideoPlayer {
             source,
             is_file,
             marks,
+            corner: 0.0,
             player: None,
             _wake: Task::ready(()),
             status,
@@ -414,6 +417,7 @@ impl VideoPlayer {
         let failed = s.state == VideoState::Failed;
         let waiting = !failed && (!s.started || s.buffering) && matches!(s.state, VideoState::Loading | VideoState::Playing);
         let me = cx.entity();
+        let corner = px(if is_full(cx.entity_id(), cx) { 0.0 } else { self.corner });
         div()
             .id("player")
             .track_focus(&self.focus)
@@ -441,7 +445,7 @@ impl VideoPlayer {
                     }
                 }),
             )
-            .child(div().absolute().size_full().bg(STAGE).opacity(shown))
+            .child(div().absolute().size_full().rounded_t(corner).bg(STAGE).opacity(shown))
             .children(picture.map(|image| {
                 div()
                     .id("picture")
@@ -449,7 +453,7 @@ impl VideoPlayer {
                     .size_full()
                     .opacity(shown)
                     .on_click(cx.listener(|s, _, _, cx| s.toggle(cx)))
-                    .child(canvas(|_, _, _| {}, move |b: Bounds<Pixels>, (), window, _| image.paint(b, window)).size_full())
+                    .child(canvas(|_, _, _| {}, move |b: Bounds<Pixels>, (), window, _| image.paint(b, corner, window)).size_full())
             }))
             .when(waiting, |d| {
                 d.child(
@@ -470,6 +474,7 @@ impl VideoPlayer {
                         .items_center()
                         .justify_center()
                         .gap(px(12.0))
+                        .rounded_t(corner)
                         .bg(alpha(BLACK, 0.6))
                         .child(icon("warning-circle-fill", 26.0, WARN))
                         .child(div().max_w(px(260.0)).text_center().t_sm().text_color(alpha(INK, 0.9)).child(if self.is_file {

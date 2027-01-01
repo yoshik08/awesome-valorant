@@ -3,7 +3,6 @@
 use crate::backend::{Level, Model};
 use crate::modal::Frame;
 use crate::motion::Scroller;
-use crate::pictures::Look;
 use crate::player::{PlayerEvent, VideoPlayer};
 use crate::shell::Shell;
 use crate::theme::white;
@@ -116,8 +115,12 @@ impl ClipsView {
     }
 
     fn open(&self, c: &Clip, window: &mut Window, cx: &mut Context<Self>) {
+        self.sheet(c, Doing::Watching, window, cx);
+    }
+
+    fn sheet(&self, c: &Clip, doing: Doing, window: &mut Window, cx: &mut Context<Self>) {
         let (model, shell, clip) = (self.model.clone(), self.shell.clone(), c.clone());
-        let view = cx.new(|cx| ClipSheet::new(model, shell, clip, window, cx));
+        let view = cx.new(|cx| ClipSheet { doing, ..ClipSheet::new(model, shell, clip, window, cx) });
         let focus = view.read(cx).focus.clone();
         _ = self.shell.update(cx, |s, cx| s.open_over(view.into(), &focus, window, cx));
     }
@@ -128,6 +131,12 @@ impl ClipsView {
         let n = arg.parse().unwrap_or(0);
         match verb {
             "filter" => self.filter = n,
+            "cut" => {
+                if let Some(c) = self.all.as_ref().and_then(|a| a.get(n).cloned()) {
+                    let long = c.info.length as f64 / 1000.0;
+                    self.sheet(&c, Doing::Cutting(long * 0.2, long * 0.8), window, cx);
+                }
+            }
             "open" => {
                 if let Some(c) = self.all.as_ref().and_then(|a| a.get(n).cloned()) {
                     self.open(&c, window, cx);
@@ -180,7 +189,7 @@ impl ClipsView {
     }
 
     fn card(&self, i: usize, c: &Clip, (w, h): (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let picture = art(&[picture_of(c)], w - 2.0, h, Look::Cover, 0.0, 1.0, 0.0, window, cx);
+        let picture = art_on_top(&picture_of(c), w - 2.0, h, 17.0, window, cx);
         let (show, star) = (c.clone(), c.clone());
         let fav = c.info.favorite;
         let open = cx.listener(move |s, _, w, cx| s.open(&show, w, cx));
@@ -202,6 +211,7 @@ impl ClipsView {
                     .w_full()
                     .h(px(h))
                     .overflow_hidden()
+                    .rounded_t(px(17.0))
                     .bg(STAGE)
                     .when(picture.is_none(), |d| d.child(div().absolute().size_full().flex().items_center().justify_center().child(icon("video-camera-fill", 24.0, FAINT))))
                     .children(picture)
@@ -388,13 +398,15 @@ pub struct ClipSheet {
 
 /// The shortest clip that can be cut.
 const SHORTEST: f64 = 1.0;
+/// The dialog's round corners, inside its line.
+const CORNER: f32 = 27.0;
 
 impl ClipSheet {
     fn new(model: Entity<Model>, shell: WeakEntity<Shell>, clip: Clip, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sound = model.read(cx).backend.settings.bool("soundOn", true);
         let kills = clip.info.kills.iter().map(|k| *k as f64 / 1000.0).collect();
         let file = clip.file.to_string_lossy().into_owned();
-        let player = cx.new(|cx| VideoPlayer::of_file(file, kills, sound, (1280, 720), cx));
+        let player = cx.new(|cx| VideoPlayer::of_file(file, kills, sound, (1280, 720), CORNER, cx));
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
         let subs = [
             cx.subscribe(&player, |s: &mut Self, _, e, cx| {
@@ -584,8 +596,8 @@ impl ClipSheet {
                     .items_center()
                     .justify_between()
                     .gap(px(16.0))
-                    .child(div().t_sm().text_color(MUTED).child(format!(
-                        "{} to {} · {:.0} s. Nothing is encoded again, so the quality stays. The start moves to the nearest whole picture, up to a second earlier.",
+                    .child(div().flex_1().min_w_0().t_sm().text_color(MUTED).child(format!(
+                        "{} to {} · {:.0} s. Saved as a new clip in the same quality. It can start up to a second earlier.",
                         clock(a),
                         clock(b),
                         b - a
@@ -618,7 +630,7 @@ impl Render for ClipSheet {
         let v = window.viewport_size();
         let w = (f32::from(v.width) - 64.0).min(1040.0).min((f32::from(v.height) - 300.0) * 16.0 / 9.0).max(480.0).floor();
         let h = (w * 9.0 / 16.0).floor();
-        let still = art(&[picture_of(&self.clip)], w, h, Look::Cover, 0.0, 1.0, 0.0, window, cx);
+        let still = art_on_top(&picture_of(&self.clip), w, h, CORNER, window, cx);
         let c = &self.clip;
         let act = |f: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             let me = cx.entity();
@@ -687,18 +699,21 @@ impl Render for ClipSheet {
             ),
             _ => buttons,
         };
-        let body = div().child(div().relative().w(px(w)).h(px(h)).overflow_hidden().bg(BLACK).children(still).child(self.player.clone())).child(
+        let body = div().child(div().relative().w(px(w)).h(px(h)).overflow_hidden().rounded_t(px(CORNER)).bg(BLACK).children(still).child(self.player.clone())).child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(18.0))
                 .p(px(24.0))
-                .child(
-                    div()
-                        .child(title)
-                        .child(div().mt(px(6.0)).t_sm().text_color(MUTED).child(facts))
-                        .when(!c.info.events.is_empty(), |d| d.child(div().mt(px(12.0)).flex().gap(px(6.0)).children(events))),
-                )
+                // The cut's bar needs the room in a small window.
+                .when(!matches!(self.doing, Doing::Cutting(..)), |d| {
+                    d.child(
+                        div()
+                            .child(title)
+                            .child(div().mt(px(6.0)).t_sm().text_color(MUTED).child(facts))
+                            .when(!c.info.events.is_empty(), |d| d.child(div().mt(px(12.0)).flex().gap(px(6.0)).children(events))),
+                    )
+                })
                 .child(below),
         );
         // While the ends are dragged the pointer may leave the bar.

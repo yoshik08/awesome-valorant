@@ -129,7 +129,8 @@ impl Frame {
     }
 
     /// Centred in the box and as large as fits, on whole pixels so the pieces meet without a seam.
-    pub fn paint(&self, room: Bounds<Pixels>, window: &mut Window) {
+    /// `corner`: how round the two upper ones are.
+    pub fn paint(&self, room: Bounds<Pixels>, corner: Pixels, window: &mut Window) {
         let scale = window.scale_factor();
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let (rw, rh) = (f32::from(room.size.width) * scale, f32::from(room.size.height) * scale);
@@ -142,7 +143,9 @@ impl Frame {
             let s = image.size(0);
             let (x2, y2) = (x + s.width.0 as u32, y + s.height.0 as u32);
             let at = Bounds::from_corners(point(px(edge(left, *x)), px(edge(top, *y))), point(px(edge(left, x2)), px(edge(top, y2))));
-            _ = window.paint_image(at, at, Corners::default(), image.clone(), 0, false);
+            let round = |here: bool| if here && *y == 0 { corner } else { px(0.0) };
+            let corners = Corners { top_left: round(*x == 0), top_right: round(x2 == self.size.0), ..Default::default() };
+            _ = window.paint_image(at, at, corners, image.clone(), 0, false);
         }
     }
 
@@ -424,6 +427,11 @@ impl Drawable {
 
     /// Fills the parent (the box it was asked for). `grow` scales it around the middle, `lift` moves it up.
     pub fn element(self, radius: Pixels, grow: f32, lift: f32) -> impl IntoElement {
+        self.element_in(Corners::all(radius), grow, lift)
+    }
+
+    /// The same with corners of its own: a card cuts its content off straight, not along its round corners.
+    pub fn element_in(self, corners: Corners<Pixels>, grow: f32, lift: f32) -> impl IntoElement {
         let Self(r, gray) = self;
         canvas(
             |_, _, _| {},
@@ -433,7 +441,7 @@ impl Drawable {
                 let own = Bounds { origin: b.origin + point(at(r.x), at(r.y)), size: size(at(r.width as i32), at(r.height as i32)) };
                 let c = b.center() - point(px(0.0), px(lift));
                 let grown = Bounds { origin: point(c.x + (own.origin.x - b.center().x) * grow, c.y + (own.origin.y - b.center().y) * grow), size: size(own.size.width * grow, own.size.height * grow) };
-                if let Err(e) = window.paint_image(grown, grown, Corners::all(radius), r.image, 0, gray) {
+                if let Err(e) = window.paint_image(grown, grown, corners, r.image, 0, gray) {
                     log::warn!("picture: {e}");
                 }
             },

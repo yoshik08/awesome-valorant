@@ -390,6 +390,14 @@ pub fn art(sources: &[String], width: f32, height: f32, look: Look, radius: f32,
     None
 }
 
+/// A picture that fills the top of a card or dialog with round corners.
+pub fn art_on_top(source: &str, width: f32, height: f32, radius: f32, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    let Picture::Ready(d) = picture(source, px(width), px(height), Look::Cover, window, cx) else { return None };
+    let o = d.opacity(window, cx);
+    let corners = Corners { top_left: px(radius), top_right: px(radius), ..Default::default() };
+    Some(div().absolute().size_full().opacity(o).child(d.element_in(corners, 1.0, 0.0)).into_any_element())
+}
+
 /// The same without its colours.
 pub fn art_gray(source: &str, width: f32, height: f32, look: Look, radius: f32, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let Picture::Ready(d) = picture(source, px(width), px(height), look, window, cx) else { return None };
