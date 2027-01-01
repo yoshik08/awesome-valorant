@@ -13,7 +13,8 @@ apt-get install -y -qq --no-install-recommends mingw-w64 wine wine64 xvfb rsync 
 [ -d "$REF" ] || git clone -q --depth 1 --branch v3.0.1 https://github.com/yoshik08/sexyval "$REF"
 [ -f "$REF/dist-electron/mock/standalone.js" ] || (cd "$REF" && npm ci --ignore-scripts --no-audit --no-fund && npm run build:main)
 
-[ -d "$PREFIX" ] || EXTRA=() win wineboot -i || true
+EXTRA=()
+[ -d "$PREFIX" ] || win wineboot -i || true
 SYS="$PREFIX/drive_c/windows/system32"
 
 # Node, for the tests that start the mock server themselves.
@@ -44,11 +45,11 @@ if [ ! -f "$L/shaders/underline_ps.cso" ]; then
   rm "$L/tools/$F"
   (cd "$ROOT" && cargo fetch -q --locked --target $TARGET)
   x86_64-w64-mingw32-gcc -o "$L/tools/fxc.exe" fxc.c
-  cp "$(ls -d ~/.cargo/registry/src/*/gpui_renderer_d3d11-0.3.0)/src/shaders.hlsl" "$L/tools/"
+  cp "$ROOT/vendor/gpui_renderer_d3d11/src/shaders.hlsl" "$L/tools/"
   mkdir -p "$L/shaders"
   for m in quad opaque_quad shadow path_tile underline monochrome_sprite subpixel_sprite polychrome_sprite; do
     for s in vertex:vs fragment:ps; do
-      (cd "$L/tools" && EXTRA=() win fxc.exe ms47.dll shaders.hlsl "${m}_${s%%:*}" "${s##*:}_4_1" "../shaders/${m}_${s##*:}.cso" >/dev/null 2>&1)
+      (cd "$L/tools" && win fxc.exe ms47.dll shaders.hlsl "${m}_${s%%:*}" "${s##*:}_4_1" "../shaders/${m}_${s##*:}.cso" >/dev/null 2>&1)
     done
   done
 fi

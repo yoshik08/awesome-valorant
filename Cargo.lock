@@ -7442,6 +7442,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sv-recorder"
+version = "1.0.0"
+dependencies = [
+ "image",
+ "log",
+ "sv-shared",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "sv-shared"
 version = "1.0.0"
 dependencies = [
