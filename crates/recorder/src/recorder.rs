@@ -99,6 +99,8 @@ pub struct Status {
     pub pictures: u64,
     pub dropped: u64,
     pub kills: u32,
+    /// How often the kill list was looked at, and how often something yellow covered it.
+    pub looks: (u64, u64),
     pub trouble: Option<String>,
 }
 
@@ -364,7 +366,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
     let (mut frame, mut looked_at, mut worked_at) = (0i64, 0i64, start);
     let mut newest = None;
     let (mut is_new, mut sent) = (false, 0i64);
-    let (mut have_header, mut pictures, mut dropped, mut kills) = (false, 0u64, 0u64, 0u32);
+    let (mut have_header, mut pictures, mut dropped, mut kills, mut looks) = (false, 0u64, 0u64, 0u32, (0u64, 0u64));
     let mut encoded: Vec<(i64, bool, Arc<[u8]>)> = Vec::new();
     let mut keep = |encoded: &mut Vec<(i64, bool, Arc<[u8]>)>, ring: &mut Ring| {
         for (pts, key, data) in encoded.drain(..) {
@@ -423,6 +425,9 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
             if let Some(l) = &mut list {
                 if l.is_asked() {
                     let seen = l.read(&gpu, |bgra, pitch| Corner { bgra, pitch, width: cw as usize, lines: ch as usize, height: h }.look())?;
+                    if let Some(s) = &seen {
+                        looks = (looks.0 + 1, looks.1 + u64::from(s.is_none()));
+                    }
                     for m in seen.map(|s| tracker.look(&s, looked_at / 10_000)).unwrap_or_default() {
                         match m {
                             Moment::Kill(at) => {
@@ -461,7 +466,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
             }
             files.jobs(plan.work(&ring, now()));
             let mut s = status.lock().unwrap();
-            (s.memory, s.pictures, s.dropped, s.kills) = (ring.bytes(), pictures, dropped, kills);
+            (s.memory, s.pictures, s.dropped, s.kills, s.looks) = (ring.bytes(), pictures, dropped, kills, looks);
         }
     };
     // What the encoder still holds belongs to the last half second, and so does the sound that is on its way.

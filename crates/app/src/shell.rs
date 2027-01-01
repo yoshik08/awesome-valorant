@@ -2,6 +2,7 @@
 
 use crate::backend::{Level, Model};
 use crate::career::Career;
+use crate::clips::ClipsView;
 use crate::collection::Collection;
 use crate::hub::Hub;
 use crate::lineups::Lineups;
@@ -41,6 +42,7 @@ pub enum View {
     Hub,
     Lineups,
     Replays,
+    Clips,
     Settings,
 }
 
@@ -61,6 +63,7 @@ const GROUPS: [&[Item]; 3] = [
         Item(View::Hub, "Hub", "compass-regular", "compass-fill"),
         Item(View::Lineups, "Lineups", "map-pin-regular", "map-pin-fill"),
         Item(View::Replays, "Replays", "film-strip-regular", "film-strip-fill"),
+        Item(View::Clips, "Clips", "video-camera-regular", "video-camera-fill"),
     ],
 ];
 const SETTINGS: Item = Item(View::Settings, "Settings", "gear-six-regular", "gear-six-fill");
@@ -105,7 +108,7 @@ pub struct Place {
 
 impl Place {
     /// The names SexyVal uses in `resume.json`.
-    const NAMES: [(View, &'static str, &'static [&'static str]); 13] = [
+    const NAMES: [(View, &'static str, &'static [&'static str]); 14] = [
         (View::Live, "live", &[]),
         (View::Store, "shop", &["daily", "bundles", "night", "past", "history", "spending"]),
         (View::Collection, "collection", &["skins", "buddies", "sprays", "cards", "titles"]),
@@ -118,7 +121,8 @@ impl Place {
         (View::Hub, "hub", &["friends", "leaderboard", "agents", "maps", "weapons"]),
         (View::Lineups, "lineups", &["library", "mine"]),
         (View::Replays, "replays", &[]),
-        (View::Settings, "settings", &["general", "overlays", "accounts", "data", "network", "performance", "stretch", "boost", "debug"]),
+        (View::Clips, "clips", &[]),
+        (View::Settings, "settings", &["general", "overlays", "clips", "accounts", "data", "network", "performance", "stretch", "boost", "debug"]),
     ];
 
     pub fn write(&self) -> serde_json::Value {
@@ -169,6 +173,7 @@ pub struct Shell {
     pub hub: Entity<Hub>,
     pub lineups: Entity<Lineups>,
     pub replays: Entity<Replays>,
+    pub clips: Entity<ClipsView>,
     pub match_sheet: Option<Entity<MatchSheet>>,
     /// A box over the screen; the skin sheet opens above it.
     pub over: Option<AnyView>,
@@ -220,6 +225,7 @@ impl Shell {
         let party = cx.new(|cx| PartyScreen::new(model.clone(), window, cx));
         let hub = cx.new(|cx| Hub::new(model.clone(), me.clone(), window, cx));
         let lineups = cx.new(|cx| Lineups::new(model.clone(), me.clone(), window, cx));
+        let clips = cx.new(|cx| ClipsView::new(model.clone(), me.clone(), cx));
         let pill = cx.new(|cx| Pill::new(model.clone(), me, cx));
         let warp = cx.new(|cx| crate::warp_row::WarpRow::new(model.clone(), window, cx));
         let replays = cx.new(|cx| Replays::new(model.clone(), cx));
@@ -273,6 +279,7 @@ impl Shell {
             hub,
             lineups,
             replays,
+            clips,
             match_sheet: None,
             over: None,
             over_back: None,
@@ -338,6 +345,7 @@ impl Shell {
             View::Hub => self.hub.update(cx, |s, _| f(s)),
             View::Lineups => self.lineups.update(cx, |s, _| f(s)),
             View::Replays => self.replays.update(cx, |s, _| f(s)),
+            View::Clips => self.clips.update(cx, |s, _| f(s)),
             View::Settings => self.settings.update(cx, |s, _| f(s)),
         }
     }
@@ -392,6 +400,11 @@ impl Shell {
     pub fn close_match(&mut self, cx: &mut Context<Self>) {
         self.match_sheet = None;
         self.give_focus_back(cx);
+    }
+
+    pub fn open_settings(&mut self, tab: usize, cx: &mut Context<Self>) {
+        self.go(View::Settings, cx);
+        self.settings.update(cx, |s, cx| s.show(tab, cx));
     }
 
     pub fn open_over(&mut self, view: AnyView, focus: &FocusHandle, window: &mut Window, cx: &mut Context<Self>) {
@@ -490,6 +503,7 @@ impl Shell {
         self.hub.update(cx, |h, cx| h.hide(cx));
         self.lineups.update(cx, |h, _| h.hide());
         self.replays.update(cx, |h, _| h.hide());
+        self.clips.update(cx, |h, _| h.hide());
         if v != View::Settings {
             self.settings.update(cx, |s, cx| s.hide(cx));
         }
@@ -501,6 +515,7 @@ impl Shell {
             View::Hub => self.hub.update(cx, |l, cx| l.show(cx)),
             View::Lineups => self.lineups.update(cx, |l, cx| l.show(cx)),
             View::Replays => self.replays.update(cx, |l, cx| l.show(cx)),
+            View::Clips => self.clips.update(cx, |l, cx| l.show(cx)),
             View::Settings => self.settings.update(cx, |s, cx| s.show(s.tab, cx)),
             _ => {}
         }
@@ -793,6 +808,7 @@ impl Render for Shell {
             View::Party => self.party.clone().cached(full).into_any_element(),
             View::Lineups => self.lineups.clone().cached(full).into_any_element(),
             View::Replays => self.replays.clone().cached(full).into_any_element(),
+            View::Clips => self.clips.clone().cached(full).into_any_element(),
             View::Hub => self.hub.clone().cached(full).into_any_element(),
             View::Mastery => self.mastery.clone().cached(full).into_any_element(),
             View::Loadout => self.loadout.clone().cached(full).into_any_element(),

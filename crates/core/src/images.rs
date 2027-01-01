@@ -96,6 +96,10 @@ impl ImageStore {
 
     /// The picture's bytes: from disk, else downloaded and kept. The same picture asked for twice is loaded once.
     pub fn bytes(&self, url: &str) -> Loading {
+        if let Some(file) = url.strip_prefix("clip:") {
+            let file = PathBuf::from(file);
+            return async move { tokio::task::spawn_blocking(move || crate::highlights::picture(&file)).await.ok().flatten().map(Arc::new).ok_or(NoPicture::Refused) }.boxed().shared();
+        }
         if let Some(name) = crate::lineups::picture_name(url) {
             let file = self.own.as_ref().map(|d| d.join(name));
             return async move { tokio::task::spawn_blocking(move || std::fs::read(file?).ok()).await.ok().flatten().map(Arc::new).ok_or(NoPicture::Refused) }.boxed().shared();

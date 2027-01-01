@@ -207,6 +207,11 @@ fn a_pretend_match_becomes_clips() {
     for (f, d) in &saved {
         eprintln!("{} {} bytes {d:?} decoded {:?}", f.display(), std::fs::metadata(f).unwrap().len(), decoded(f));
     }
+    // What the recorder saw, for whoever reads the log of a machine far away.
+    if let Some((f, _)) = saved.first() {
+        let photo = sv_recorder::mp4::read_note(&mut std::fs::File::open(f).unwrap()).unwrap().1;
+        eprintln!("PHOTO {}", photo.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    }
     assert!(status.recording && status.trouble.is_none(), "{status:?}");
     assert_eq!(saved.len(), 2, "the round and the key");
     let (fight, key) = (saved.iter().find(|s| !s.1.manual).unwrap(), saved.iter().find(|s| s.1.manual).unwrap());

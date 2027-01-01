@@ -110,7 +110,11 @@ fn key(name: &str, full: bool) -> Option<Key> {
 pub struct VideoPlayer {
     source: String,
     /// With what it plays from: the saved file, or the address the clip arrives at. None yet with Data saver on.
-    player: Option<(Player, ClipSource)>,
+    player: Option<(Player, Option<ClipSource>)>,
+    /// `source` is a file on this PC, one of your own clips.
+    is_file: bool,
+    /// Your kills in it, in seconds.
+    marks: Vec<f64>,
     status: Status,
     frame: Option<Arc<Frame>>,
     /// The frame before. It goes once its successor is on screen, so their shared texture is never empty and stays.
@@ -131,6 +135,15 @@ impl EventEmitter<PlayerEvent> for VideoPlayer {}
 
 impl VideoPlayer {
     pub fn new(source: String, sound: bool, room: (u32, u32), cx: &mut Context<Self>) -> Self {
+        Self::make(source, false, Vec::new(), sound, room, cx)
+    }
+
+    /// One of your own clips, with its kills marked.
+    pub fn of_file(file: String, marks: Vec<f64>, sound: bool, room: (u32, u32), cx: &mut Context<Self>) -> Self {
+        Self::make(file, true, marks, sound, room, cx)
+    }
+
+    fn make(source: String, is_file: bool, marks: Vec<f64>, sound: bool, room: (u32, u32), cx: &mut Context<Self>) -> Self {
         let id = cx.entity_id();
         cx.on_release(move |s, cx| {
             if is_full(id, cx) {
@@ -144,10 +157,12 @@ impl VideoPlayer {
         })
         .detach();
         // Data saver: a video starts only when you press play.
-        let waits = AppModel::global(cx).0.read(cx).backend.settings.bool("dataSaver", false);
+        let waits = !is_file && AppModel::global(cx).0.read(cx).backend.settings.bool("dataSaver", false);
         let status = Status { state: if waits { VideoState::Paused } else { VideoState::Loading }, ..Status::default() };
         let mut s = Self {
             source,
+            is_file,
+            marks,
             player: None,
             _wake: Task::ready(()),
             status,
@@ -172,16 +187,22 @@ impl VideoPlayer {
     fn open(&mut self, fresh: bool, cx: &mut Context<Self>) {
         self.player = None;
         crate::pictures::make_room(cx);
-        let clips = AppModel::global(cx).0.read(cx).backend.clips.clone();
-        let Some(source) = clips.open(&self.source, false, fresh) else {
-            self.status.state = VideoState::Failed;
-            return;
+        let source = if self.is_file {
+            None
+        } else {
+            let clips = AppModel::global(cx).0.read(cx).backend.clips.clone();
+            let Some(source) = clips.open(&self.source, false, fresh) else {
+                self.status.state = VideoState::Failed;
+                return;
+            };
+            Some(source)
         };
+        let address = source.as_ref().map_or_else(|| self.source.clone(), |s| s.address.clone());
         self.status = Status::default();
         let (tx, mut rx) = unbounded();
         // Checks and screenshots never make a sound.
         let muted = !self.sound || std::env::var_os("AV_MUTE").is_some();
-        let player = Player::open(PlayerOptions { source: source.address.clone(), width: self.room.0, height: self.room.1, muted, looped: false, autoplay: true }, move || _ = tx.unbounded_send(()));
+        let player = Player::open(PlayerOptions { source: address, width: self.room.0, height: self.room.1, muted, looped: false, autoplay: true }, move || _ = tx.unbounded_send(()));
         self.player = Some((player, source));
         self._wake = cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
@@ -254,6 +275,27 @@ impl VideoPlayer {
         self.poke(cx);
     }
 
+    /// Closes the file: it is about to get another name, or to go.
+    pub fn let_go(&mut self, cx: &mut Context<Self>) {
+        self.player = None;
+        self.status.state = VideoState::Paused;
+        cx.notify();
+    }
+
+    pub fn change_file(&mut self, file: String, marks: Vec<f64>, cx: &mut Context<Self>) {
+        (self.source, self.marks) = (file, marks);
+        self.open(false, cx);
+        cx.notify();
+    }
+
+    /// Stands still at this place.
+    pub fn look_at(&mut self, to: f64, cx: &mut Context<Self>) {
+        if let Some((p, _)) = &self.player {
+            p.pause();
+        }
+        self.seek(to, cx);
+    }
+
     fn retry(&mut self, cx: &mut Context<Self>) {
         self.open(true, cx);
         cx.notify();
@@ -305,6 +347,13 @@ impl VideoPlayer {
         let part = self.drag.unwrap_or(if s.duration > 0.0 { (s.time / s.duration) as f32 } else { 0.0 }).clamp(0.0, 1.0);
         let shown = if self.drag.is_some() { f64::from(part) * s.duration } else { s.time };
         let track = self.track.clone();
+        // Each kill, so the eye finds it.
+        let long = s.duration.max(0.1);
+        let marks = self
+            .marks
+            .iter()
+            .filter(|m| s.duration > 0.0 && **m <= long)
+            .map(|m| div().absolute().top(px(6.0)).left(relative((m / long) as f32)).ml(px(-4.0)).size(px(8.0)).rounded_full().bg(LOSS).border_1().border_color(alpha(BLACK, 0.6)));
         div()
             .absolute()
             .left_0()
@@ -328,6 +377,7 @@ impl VideoPlayer {
                     .items_center()
                     .child(canvas(move |b, _, _| track.set(b), |_, (), _, _| {}).absolute().size_full())
                     .child(div().relative().w_full().h(px(if self.drag.is_some() { 6.0 } else { 4.0 })).rounded_full().bg(white(0.28)).child(div().h_full().w(relative(part)).rounded_full().bg(WHITE)))
+                    .children(marks)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|s, e: &MouseDownEvent, _, cx| {
@@ -422,7 +472,11 @@ impl VideoPlayer {
                         .gap(px(12.0))
                         .bg(alpha(BLACK, 0.6))
                         .child(icon("warning-circle-fill", 26.0, WARN))
-                        .child(div().max_w(px(260.0)).text_center().t_sm().text_color(alpha(INK, 0.9)).child("This video could not be loaded. Check your connection and try again."))
+                        .child(div().max_w(px(260.0)).text_center().t_sm().text_color(alpha(INK, 0.9)).child(if self.is_file {
+                            "This clip can’t be played. Its file may have been moved or deleted."
+                        } else {
+                            "This video could not be loaded. Check your connection and try again."
+                        }))
                         .child(btn("retry", "Retry").tone(Tone::Primary).icon("arrow-clockwise-bold", 15.0).on_click(move |_, cx| me.update(cx, |s, cx| s.retry(cx)))),
                 )
             })

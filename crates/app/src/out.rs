@@ -33,6 +33,42 @@ pub fn copy(text: String, cx: &App) {
     }
 }
 
+/// Puts a file on the clipboard, as Explorer does: Ctrl+V gives it to Discord or a folder.
+pub fn copy_file(file: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Foundation::{GlobalFree, HANDLE};
+    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows::Win32::UI::Shell::DROPFILES;
+    const CF_HDROP: u32 = 15;
+    if instead("copies", file.display()) {
+        return true;
+    }
+    // Every name ends with a zero, and the list with one more.
+    let name: Vec<u16> = file.as_os_str().encode_wide().chain([0, 0]).collect();
+    let head = DROPFILES { pFiles: size_of::<DROPFILES>() as u32, fWide: true.into(), ..Default::default() };
+    // SAFETY: the block is as large as both pieces. Windows owns it once SetClipboardData took it, else it is freed here.
+    unsafe {
+        let Ok(block) = GlobalAlloc(GMEM_MOVEABLE, size_of::<DROPFILES>() + size_of_val(&name[..])) else { return false };
+        let to = GlobalLock(block).cast::<u8>();
+        if to.is_null() {
+            return false;
+        }
+        std::ptr::copy_nonoverlapping((&raw const head).cast::<u8>(), to, size_of::<DROPFILES>());
+        std::ptr::copy_nonoverlapping(name.as_ptr().cast::<u8>(), to.add(size_of::<DROPFILES>()), size_of_val(&name[..]));
+        _ = GlobalUnlock(block);
+        let given = OpenClipboard(None).is_ok() && {
+            let ok = EmptyClipboard().is_ok() && SetClipboardData(CF_HDROP, Some(HANDLE(block.0))).is_ok();
+            _ = CloseClipboard();
+            ok
+        };
+        if !given {
+            _ = GlobalFree(Some(block));
+        }
+        given
+    }
+}
+
 /// What the dialog answers in a check: the paths in `AV_CHOOSE`, or nothing, as after "Cancel".
 fn chosen() -> Option<Vec<PathBuf>> {
     std::env::var_os("AV_CHOOSE").map(|l| std::env::split_paths(&l).collect())

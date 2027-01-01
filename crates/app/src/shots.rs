@@ -316,6 +316,7 @@ pub fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, wind
                                 "general" => crate::settings::GENERAL,
                                 "network" => crate::settings::NETWORK,
                                 "overlays" => crate::settings::OVERLAYS,
+                                "clips" => crate::settings::CLIPS,
                                 "data" => crate::settings::DATA,
                                 "performance" => crate::settings::PERFORMANCE,
                                 "stretch" => crate::settings::STRETCH,
@@ -339,6 +340,7 @@ pub fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, wind
                 "hub" => s.go(View::Hub, cx),
                 "lineups" => s.go(View::Lineups, cx),
                 "replays" => s.go(View::Replays, cx),
+                "clips" => s.go(View::Clips, cx),
                 "career" => {
                     s.go(View::Career, cx);
                     s.career.update(cx, |c, cx| c.tab(sub.parse().unwrap_or(0), cx));
@@ -435,6 +437,10 @@ pub fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, wind
         "lineups" => {
             let l = shell.read(cx).lineups.clone();
             say(format!("lineups {arg}: {}", l.update(cx, |l, cx| l.try_out(arg, window, cx))));
+        }
+        "clips" => {
+            let l = shell.read(cx).clips.clone();
+            say(format!("clips {arg}: {}", l.update(cx, |l, cx| l.try_out(arg, window, cx))));
         }
         "replays" => {
             let l = shell.read(cx).replays.clone();

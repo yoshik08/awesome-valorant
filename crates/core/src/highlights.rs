@@ -14,7 +14,7 @@ use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
-pub use sv_recorder::{Done, Keeper, Options, Quality, Sound, Status};
+pub use sv_recorder::{Done, Keeper, Options, Quality, Sound, Status, bitrate, microphones};
 use sv_recorder::{Recorder, mp4};
 use sv_shared::highlights::{Event, Info, State, has_rounds, live_events, over_limit, settle, verdict};
 use sv_shared::live::Live;

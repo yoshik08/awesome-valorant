@@ -5,6 +5,8 @@ mod assets;
 mod backend;
 mod career;
 mod charts;
+mod clips;
+mod clips_settings;
 mod collection;
 mod date_field;
 mod diagnostics;

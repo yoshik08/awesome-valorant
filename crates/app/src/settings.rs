@@ -20,16 +20,17 @@ use sv_shared::connection::TokenSource;
 use sv_shared::format::fmt_bytes;
 use sv_shared::types::{AccountInfo, AccountStatus};
 
-const TABS: [&str; 9] = ["General", "Overlays", "Accounts", "Data & Recovery", "Network", "Performance", "Stretch", "Boost", "Diagnostics"];
+const TABS: [&str; 10] = ["General", "Overlays", "Clips", "Accounts", "Data & Recovery", "Network", "Performance", "Stretch", "Boost", "Diagnostics"];
 pub const GENERAL: usize = 0;
 pub const OVERLAYS: usize = 1;
-pub const ACCOUNTS: usize = 2;
-pub const DATA: usize = 3;
-pub const NETWORK: usize = 4;
-pub const PERFORMANCE: usize = 5;
-pub const STRETCH: usize = 6;
-pub const BOOST: usize = 7;
-pub const DIAGNOSTICS: usize = 8;
+pub const CLIPS: usize = 2;
+pub const ACCOUNTS: usize = 3;
+pub const DATA: usize = 4;
+pub const NETWORK: usize = 5;
+pub const PERFORMANCE: usize = 6;
+pub const STRETCH: usize = 7;
+pub const BOOST: usize = 8;
+pub const DIAGNOSTICS: usize = 9;
 
 const CONSENT: [&str; 5] = [
     "Awesome Valorant sends your Riot sign-in cookies (the ones that keep you signed in, never your password) to a server I run on Cloudflare.",
@@ -71,6 +72,7 @@ pub struct Settings {
     /// The list of choices that is open, and since when.
     pub(crate) menu: Option<(&'static str, Instant)>,
     diagnostics: Entity<crate::diagnostics::Diagnostics>,
+    pub(crate) clips: crate::clips_settings::Found,
     limits: Option<Instant>,
     pub recovery: Entity<crate::recovery::Recovery>,
     pub pc: Entity<crate::pc_settings::PcSettings>,
@@ -143,6 +145,7 @@ impl Settings {
             refreshing: false,
             menu: None,
             diagnostics,
+            clips: Default::default(),
             limits: None,
             overlay: None,
             _subs: subs,
@@ -164,6 +167,11 @@ impl Settings {
         self.menu = None;
         self.perf.update(cx, |p, cx| if tab == PERFORMANCE { p.show(cx) } else { p.hide() });
         self.diagnostics.update(cx, |p, cx| if tab == DIAGNOSTICS { p.show(cx) } else { p.hide() });
+        if tab == CLIPS {
+            self.show_clips(cx);
+        } else {
+            self.hide_clips();
+        }
         if tab == NETWORK {
             self.net.update(cx, |n, cx| n.show(cx));
         }
@@ -180,6 +188,7 @@ impl Settings {
     pub fn hide(&mut self, cx: &mut Context<Self>) {
         self.perf.update(cx, |p, _| p.hide());
         self.diagnostics.update(cx, |p, _| p.hide());
+        self.hide_clips();
     }
 
     /// Escape: whatever is open over the page.
@@ -1118,6 +1127,7 @@ impl Render for Settings {
         let body = match self.tab {
             GENERAL => self.general(window, cx).into_any_element(),
             OVERLAYS => self.overlays(window, cx).into_any_element(),
+            CLIPS => self.clips_tab(window, cx).into_any_element(),
             DATA => self.recovery.clone().into_any_element(),
             STRETCH | BOOST => self.pc.clone().into_any_element(),
             ACCOUNTS => self.accounts(cx).into_any_element(),
