@@ -42,6 +42,23 @@ The owner's installed SexyVal with the real account, looked at once (read only, 
 - About 25 MB of the memory after a clip are the graphics driver's. It keeps them until the program ends, whatever the program lets go of.
 - 52 clips opened and closed: levels off at 128 to 131 MB between clips, 205 to 219 while switching once a second. Six walks through every screen: level at 131 MB.
 
+## Recording clips (2027-01-01)
+
+Same PC, on mains power, Valorant closed. A pretend game of 1920x1080 in a process of its own, with moving noise that is as hard to encode as a game. Recorded at 1080p and 60 FPS, quality High (20 Mbit/s), looking for kills four times a second, silence as its sound. Measured for 16 to 20 seconds after the last 30 seconds lay in memory. Only the recorder counts here: in the app it comes on top. Median of 3 runs, with lowest and highest.
+
+| | NVIDIA's driver directly (the default here) | Through Windows (AMD's and Intel's way, on this NVIDIA card) |
+| --- | --- | --- |
+| Memory, private | 172 MB (171 to 177), about 76 of it the clip | 172 MB (172 to 172), about 76 of it the clip |
+| Processor, % of one core | 4.7 % (3.3 to 4.9) | 4.4 % (3.3 to 4.9) |
+| Card, 3D part, this process | 1.0 % (0.9 to 1.0) | 0.9 % (0.9 to 1.0) |
+| Card, video encoder, this process | 17.8 % (17.4 to 18.1) | 17.4 % (17.2 to 18.2) |
+| Pictures a second / left out | 60.0 / 0 | 60.0 / 0 |
+
+- With "spatial AQ", as it was at first (1 run): 296 MB, 5.9 % of one core, 4.5 % of the 3D part. Now only the quality "Best" has it.
+- The card ran at 600 to 1,200 MHz, as it does when nothing is played. With a game it runs faster, so the parts in % are smaller then.
+- **Not measured: anything while Valorant runs**, its FPS above all. AMD's and Intel's own chips neither.
+- Again: `AV_RECORD=1 AV_RECORD_COST=16 cargo test --release -p sv-recorder --test record -- what_recording_takes --exact --nocapture` (`AV_RECORD=windows` for the other way). The card's parts come from Windows' counter `\GPU Engine(pid_*)\Utilization Percentage`.
+
 ## What the numbers don't say (first runs, 2026-12-29)
 
 - **Awesome Valorant does far less so far.** No live loop, no history, no other screens. Its memory will grow in phases 2 and 3; these numbers show how much room there is, not where it ends.

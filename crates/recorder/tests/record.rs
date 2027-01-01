@@ -1,8 +1,12 @@
-//! Records a window on a real Windows: a pretend game that draws Valorant's kill list and plays a tone. Needs a desktop, so
-//! it only runs when AV_RECORD is set ("processor" allows a machine without a video chip, as GitHub's are).
+//! Records a window on a real Windows: a pretend game that draws Valorant's kill list, and flashes and beeps together once a
+//! second. Needs a desktop, so it only runs when AV_RECORD is set: "processor" allows a machine without a video chip, as
+//! GitHub's are, and "windows" leaves NVIDIA's own way out, as on AMD and Intel. The beeps are silent unless AV_RECORD_BEEP
+//! says how loud (1500 is quiet): somebody may be sitting here.
+//!
+//! AV_RECORD_COST=<seconds> records 1920x1080 at 60 instead and says what that takes. The game is a process of its own then.
 #![cfg(windows)]
 
-use std::io::{Read, Seek};
+use std::io::{BufRead, BufReader, Read, Seek};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -10,8 +14,12 @@ use std::time::{Duration, Instant};
 use sv_recorder::{Done, Keeper, Options, Quality, Recorder, Sound};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::ProcessStatus::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, w};
 
@@ -26,14 +34,23 @@ fn rows(second: f32) -> Vec<Row> {
     kills.iter().filter(|k| (k.0..k.0 + 5.0).contains(&second)).enumerate().map(|(i, k)| (i, k.1)).collect()
 }
 
-fn paint(px: &mut [u32], rows: &[Row], frame: u32) {
-    let (w, h) = (SIZE.0 as usize, SIZE.1 as usize);
+/// The flash and the beep last this long, at the start of each second.
+const BEEP: f32 = 0.1;
+/// Where it flashes, as parts of the picture: a corner that holds nothing else.
+const FLASH: f32 = 0.125;
+
+fn paint(px: &mut [u32], size: (i32, i32), rows: &[Row], second: f32, frame: u32) {
+    let (w, h) = (size.0 as usize, size.1 as usize);
     let s = h as f32 / 1080.0;
     px.fill(0x6e5c46);
     // Something that moves, and a bar that tells the time.
     let x = frame as usize * 7 % (w - 60);
-    for y in 300..420 {
+    for y in h * 5 / 9..h * 7 / 9 {
         px[y * w + x..][..60].fill(0x3060c0);
+    }
+    let light = if second.fract() < BEEP { 0xffffff } else { 0 };
+    for y in 0..(h as f32 * FLASH) as usize {
+        px[y * w..][..(w as f32 * FLASH) as usize].fill(light);
     }
     let mut fill = |from: f32, to: f32, top: f32, bottom: f32, c: u32| {
         let x = |v: f32| w - (v * s).round() as usize;
@@ -57,19 +74,80 @@ unsafe extern "system" fn proc(w: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT
     unsafe { DefWindowProcW(w, m, a, b) }
 }
 
-/// The pretend game. `began`: when it drew its first picture.
-fn game(window: &AtomicI64, stop: &AtomicBool) {
+/// How loud the beeps are. At 0 a sound is played all the same, but it is silence.
+fn loudness() -> f32 {
+    std::env::var("AV_RECORD_BEEP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0)
+}
+
+/// Beeps at the start of every second. Gives nothing on a machine without a sound device.
+struct Beeps(HWAVEOUT, Box<WAVEHDR>, Vec<i16>);
+
+impl Beeps {
+    fn start() -> Option<Self> {
+        let format = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: 48_000, nAvgBytesPerSec: 96_000, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+        let (mut pcm, loud) = (vec![0i16; 48_000], loudness());
+        for (i, s) in pcm.iter_mut().take((48_000.0 * BEEP) as usize).enumerate() {
+            *s = ((i as f32 * 1000.0 * std::f32::consts::TAU / 48_000.0).sin() * loud) as i16;
+        }
+        unsafe {
+            let mut out = HWAVEOUT::default();
+            if waveOutOpen(Some(&mut out), WAVE_MAPPER, &format, None, None, CALLBACK_NULL) != 0 {
+                return None;
+            }
+            let mut head =
+                Box::new(WAVEHDR { lpData: windows::core::PSTR(pcm.as_mut_ptr().cast()), dwBufferLength: 96_000, dwFlags: WHDR_BEGINLOOP | WHDR_ENDLOOP, dwLoops: u32::MAX, ..Default::default() });
+            assert_eq!(waveOutPrepareHeader(out, &mut *head, size_of::<WAVEHDR>() as u32), 0);
+            assert_eq!(waveOutWrite(out, &mut *head, size_of::<WAVEHDR>() as u32), 0);
+            Some(Self(out, head, pcm))
+        }
+    }
+}
+
+impl Drop for Beeps {
+    fn drop(&mut self) {
+        unsafe {
+            _ = waveOutReset(self.0);
+            _ = waveOutUnprepareHeader(self.0, &mut *self.1, size_of::<WAVEHDR>() as u32);
+            _ = waveOutClose(self.0);
+        }
+        self.2.clear();
+    }
+}
+
+/// The pretend game. It lies behind every other window and never takes the keyboard: somebody may be working here.
+/// `busy`: a picture as hard to encode as a game's. `ready` gets the window, and whether it can be heard.
+fn game(size: (i32, i32), busy: bool, ready: impl FnOnce(isize, bool), stop: &AtomicBool) {
     unsafe {
+        // Else the window gets smaller on a monitor with enlarged text.
+        _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let class = WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: w!("PretendGame"), ..Default::default() };
         RegisterClassW(&class);
-        let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("PretendGame"), w!("Pretend game"), WS_POPUP | WS_VISIBLE, 0, 0, SIZE.0, SIZE.1, None, None, None, None).unwrap();
+        let hwnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("PretendGame"), w!("Pretend game"), WS_POPUP, 0, 0, size.0, size.1, None, None, None, None).unwrap();
+        SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW).unwrap();
         let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: SIZE.0, biHeight: -SIZE.1, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: size.0, biHeight: -size.1, biPlanes: 1, biBitCount: 32, ..Default::default() },
             ..Default::default()
         };
-        let mut px = vec![0u32; (SIZE.0 * SIZE.1) as usize];
+        let (w, h) = (size.0 as usize, size.1 as usize);
+        let mut px = vec![0u32; w * h];
+        // Coarse noise, twice as wide as the picture, so that it can pass by.
+        let mut seed = 1u32;
+        let mut noise = vec![0u32; if busy { 2 * w * h } else { 0 }];
+        for y in 0..if busy { h } else { 0 } {
+            for x in 0..2 * w {
+                noise[y * 2 * w + x] = if y % 4 > 0 {
+                    noise[(y - 1) * 2 * w + x]
+                } else if x % 4 > 0 {
+                    noise[y * 2 * w + x - 1]
+                } else {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 8) & 0x7f7f7f
+                };
+            }
+        }
+        let beeps = Beeps::start();
         let began = Instant::now();
-        window.store(hwnd.0 as i64, SeqCst);
+        ready(hwnd.0 as isize, beeps.is_some() && loudness() > 0.0);
         for frame in 0.. {
             if stop.load(SeqCst) {
                 break;
@@ -78,12 +156,21 @@ fn game(window: &AtomicI64, stop: &AtomicBool) {
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
                 DispatchMessageW(&m);
             }
-            paint(&mut px, &rows(began.elapsed().as_secs_f32()), frame);
+            let second = began.elapsed().as_secs_f32();
+            if busy {
+                let x = frame as usize * 5 % w;
+                for y in 0..h {
+                    px[y * w..][..w].copy_from_slice(&noise[y * 2 * w + x..][..w]);
+                }
+            } else {
+                paint(&mut px, size, &rows(second), second, frame);
+            }
             let dc = GetDC(Some(hwnd));
-            StretchDIBits(dc, 0, 0, SIZE.0, SIZE.1, 0, 0, SIZE.0, SIZE.1, Some(px.as_ptr().cast()), &info, DIB_RGB_COLORS, SRCCOPY);
+            StretchDIBits(dc, 0, 0, size.0, size.1, 0, 0, size.0, size.1, Some(px.as_ptr().cast()), &info, DIB_RGB_COLORS, SRCCOPY);
             ReleaseDC(Some(hwnd), dc);
-            std::thread::sleep(Duration::from_millis(12));
+            std::thread::sleep(Duration::from_millis(if busy { 4 } else { 12 }));
         }
+        drop(beeps);
         _ = DestroyWindow(hwnd);
     }
 }
@@ -110,11 +197,39 @@ impl Keeper for Shelf {
     }
 }
 
-/// Plays a file through Windows' own decoder: pictures, their last time in ms, sound frames.
-fn decoded(file: &std::path::Path) -> (usize, i64, usize) {
+/// What Windows' own decoder makes of a clip.
+#[derive(Debug, Default)]
+struct Seen {
+    /// When each picture is shown, in ms.
+    pictures: Vec<i64>,
+    /// When the flashes and the beeps begin, in ms.
+    flashes: Vec<i64>,
+    beeps: Vec<i64>,
+    /// The background's colour in the video: brightness, and the two others.
+    colour: [u8; 3],
+}
+
+impl Seen {
+    /// The longest time that one picture stays.
+    fn longest(&self) -> i64 {
+        self.pictures.windows(2).map(|p| p[1] - p[0]).max().unwrap_or(0)
+    }
+    /// How much later than its flash each beep is heard.
+    fn late(&self) -> Vec<i64> {
+        self.flashes.iter().filter_map(|f| self.beeps.iter().map(|b| b - f).min_by_key(|d| d.abs())).filter(|d| d.abs() < 500).collect()
+    }
+}
+
+/// The moments where something begins that wasn't there before.
+fn begins(all: impl Iterator<Item = (i64, bool)>) -> Vec<i64> {
+    let mut before = true;
+    all.filter_map(|(t, on)| (!std::mem::replace(&mut before, on) && on).then_some(t)).collect()
+}
+
+fn decoded(file: &std::path::Path) -> Seen {
     unsafe {
         let reader = MFCreateSourceReaderFromURL(&HSTRING::from(file), None).unwrap();
-        let (mut out, mut last) = ((0, 0), -1);
+        let (mut light, mut loud, mut colour) = (Vec::new(), Vec::new(), [0; 3]);
         for (stream, format) in [(MF_SOURCE_READER_FIRST_VIDEO_STREAM, MFVideoFormat_NV12), (MF_SOURCE_READER_FIRST_AUDIO_STREAM, MFAudioFormat_PCM)] {
             let video = stream == MF_SOURCE_READER_FIRST_VIDEO_STREAM;
             let t = MFCreateMediaType().unwrap();
@@ -126,24 +241,41 @@ fn decoded(file: &std::path::Path) -> (usize, i64, usize) {
             loop {
                 let (mut flags, mut time, mut sample) = (0, 0, None);
                 reader.ReadSample(stream.0 as u32, 0, None, Some(&mut flags), Some(&mut time), Some(&mut sample)).unwrap();
-                if sample.is_some() && video {
-                    assert!(time > last, "pictures go forward");
-                    (out.0, last) = (out.0 + 1, time);
-                } else if let Some(s) = sample {
-                    out.1 += s.GetTotalLength().unwrap() as usize / 4;
+                if let Some(s) = sample {
+                    let b = s.ConvertToContiguousBuffer().unwrap();
+                    let (mut at, mut n) = (std::ptr::null_mut(), 0);
+                    b.Lock(&mut at, None, Some(&mut n)).unwrap();
+                    let data = std::slice::from_raw_parts(at, n as usize);
+                    if video {
+                        assert!(light.last().is_none_or(|l: &(i64, bool)| time / 10_000 > l.0), "pictures go forward");
+                        // A place in the middle, above the moving bar, where nothing else is.
+                        let (w, h) = (SIZE.0 as usize, SIZE.1 as usize);
+                        let (x, y) = (w / 2, (h / 4) & !1);
+                        // The decoder adds lines below until the height divides by 16.
+                        let lines = data.len() * 2 / 3 / w;
+                        colour = [data[y * w + x], data[lines * w + y / 2 * w + x], data[lines * w + y / 2 * w + x + 1]];
+                        // The flash is in the upper left corner, and this pixel well inside it.
+                        light.push((time / 10_000, data[20 * SIZE.0 as usize + 20] > 128));
+                    } else {
+                        // Of every 5 ms, whether anything is heard. Two channels of 16 bits.
+                        for (i, piece) in data.chunks(240 * 4).enumerate() {
+                            let peak = piece.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s).unsigned_abs()).max().unwrap_or(0);
+                            loud.push((time / 10_000 + i as i64 * 5, peak > 200));
+                        }
+                    }
+                    b.Unlock().unwrap();
                 }
                 if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                     break;
                 }
             }
         }
-        (out.0, last / 10_000, out.1)
+        Seen { pictures: light.iter().map(|l| l.0).collect(), flashes: begins(light.into_iter()), beeps: begins(loud.into_iter()), colour }
     }
 }
 
-#[test]
-fn a_pretend_match_becomes_clips() {
-    let Some(mode) = std::env::var_os("AV_RECORD") else { return eprintln!("AV_RECORD isn’t set") };
+/// The recorder's own words, for whoever reads them.
+fn listen() {
     struct Print;
     impl log::Log for Print {
         fn enabled(&self, _: &log::Metadata) -> bool {
@@ -156,6 +288,12 @@ fn a_pretend_match_becomes_clips() {
     }
     _ = log::set_logger(&Print);
     log::set_max_level(log::LevelFilter::Debug);
+}
+
+#[test]
+fn a_pretend_match_becomes_clips() {
+    let Some(mode) = std::env::var_os("AV_RECORD") else { return eprintln!("AV_RECORD isn’t set") };
+    listen();
     unsafe {
         _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
@@ -163,8 +301,13 @@ fn a_pretend_match_becomes_clips() {
     let dir = std::env::var_os("AV_RECORD_TO").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("av-record-{}", std::process::id())));
     std::fs::create_dir_all(&dir).unwrap();
     let (window, stop) = (Arc::new(AtomicI64::new(0)), Arc::new(AtomicBool::new(false)));
-    let (w, s) = (window.clone(), stop.clone());
-    let game = std::thread::spawn(move || game(&w, &s));
+    let heard = Arc::new(AtomicBool::new(false));
+    let (w, s, h) = (window.clone(), stop.clone(), heard.clone());
+    let ready = move |hwnd: isize, sound: bool| {
+        h.store(sound, SeqCst);
+        w.store(hwnd as i64, SeqCst);
+    };
+    let game = std::thread::spawn(move || game(SIZE, false, ready, &s));
     while window.load(SeqCst) == 0 {
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -183,7 +326,7 @@ fn a_pretend_match_becomes_clips() {
         watch: true,
         quiet: 110,
         allow_processor: mode == "processor",
-        through_windows: false,
+        through_windows: mode == "windows",
     };
     let r = Recorder::start(o, shelf.clone()).unwrap();
     r.round(0);
@@ -206,10 +349,12 @@ fn a_pretend_match_becomes_clips() {
 
     let saved = shelf.saved.lock().unwrap().clone();
     for (f, d) in &saved {
-        eprintln!("{} {} bytes {d:?} decoded {:?}", f.display(), std::fs::metadata(f).unwrap().len(), decoded(f));
+        let seen = decoded(f);
+        eprintln!("{} {} bytes {d:?}", f.display(), std::fs::metadata(f).unwrap().len());
+        eprintln!("  {} pictures, the longest stays {} ms; beeps come {:?} ms after their flashes; the background is {:?}", seen.pictures.len(), seen.longest(), seen.late(), seen.colour);
     }
     // What the recorder saw, for whoever reads the log of a machine far away.
-    if let Some((f, _)) = saved.first() {
+    if let Some((f, _)) = saved.first().filter(|_| mode == "processor") {
         let photo = sv_recorder::mp4::read_note(&mut std::fs::File::open(f).unwrap()).unwrap().1;
         eprintln!("PHOTO {}", photo.iter().map(|b| format!("{b:02x}")).collect::<String>());
     }
@@ -223,9 +368,20 @@ fn a_pretend_match_becomes_clips() {
     assert!((9500..12_500).contains(&fight.1.length), "{}", fight.1.length);
     assert!((4500..7000).contains(&key.1.length), "{}", key.1.length);
     for (f, d) in &saved {
-        let (pictures, last, _) = decoded(f);
-        // GitHub's machines are slow, so not every picture makes it.
-        assert!(pictures as i64 > d.length * 30 / 1000 / 2 && (last - d.length).abs() < 1000, "{pictures} pictures, {last} ms");
+        let seen = decoded(f);
+        // 0x6e5c46 in the video's colours. A player's driver may still change them on the way to the screen.
+        assert!(seen.colour.iter().zip([97i32, 117, 137]).all(|(c, should)| (i32::from(*c) - should).abs() <= 3), "the background is {:?}", seen.colour);
+        let (pictures, last) = (seen.pictures.len() as i64, *seen.pictures.last().unwrap());
+        // GitHub's machines are slow, so not every picture makes it. With a video chip there is no such excuse.
+        let (least, longest) = if mode == "processor" { (50, 1000) } else { (97, 70) };
+        assert!(pictures > d.length * 30 / 1000 * least / 100 && (last - d.length).abs() < 1000, "{pictures} pictures, {last} ms");
+        assert!(seen.longest() <= longest, "one picture stays {} ms", seen.longest());
+        if heard.load(SeqCst) {
+            let late = seen.late();
+            assert!(late.len() + 1 >= seen.flashes.len() && late.iter().all(|l| l.abs() < 120), "heard {late:?} ms after {:?}", seen.flashes);
+        } else {
+            eprintln!("silent, or no sound device: whether the game can be heard wasn't tried");
+        }
         let mut file = std::fs::File::open(f).unwrap();
         let (note, photo) = sv_recorder::mp4::read_note(&mut file).unwrap();
         assert_eq!(note, format!("{{\"id\":{}}}", d.id).into_bytes());
@@ -237,4 +393,92 @@ fn a_pretend_match_becomes_clips() {
     if std::env::var_os("AV_RECORD_TO").is_none() {
         _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// The game of the test below. That starts it.
+#[test]
+fn only_the_game() {
+    if std::env::var_os("AV_RECORD_GAME").is_none() {
+        return;
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let s = stop.clone();
+    // It ends with whoever started it.
+    std::thread::spawn(move || {
+        _ = std::io::stdin().read(&mut [0]);
+        s.store(true, SeqCst);
+    });
+    game((1920, 1080), true, |hwnd, _| eprintln!("WINDOW {hwnd}"), &stop);
+}
+
+/// This process so far: processor time in 100 ns, and its private memory.
+fn used() -> (i64, usize) {
+    unsafe {
+        let me = GetCurrentProcess();
+        let (mut a, mut b, mut kernel, mut user) = Default::default();
+        GetProcessTimes(me, &mut a, &mut b, &mut kernel, &mut user).unwrap();
+        let time = |t: FILETIME| i64::from(t.dwHighDateTime) << 32 | i64::from(t.dwLowDateTime);
+        let mut m = PROCESS_MEMORY_COUNTERS_EX { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+        K32GetProcessMemoryInfo(me, (&raw mut m).cast(), m.cb).unwrap();
+        (time(kernel) + time(user), m.PrivateUsage)
+    }
+}
+
+/// What the app's defaults take: 1080p at 60, the last 30 seconds in memory, looking for kills.
+#[test]
+fn what_recording_takes() {
+    let Some(seconds) = std::env::var("AV_RECORD_COST").ok().and_then(|s| s.parse::<u64>().ok()) else { return };
+    listen();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["only_the_game", "--exact", "--nocapture"])
+        .env("AV_RECORD_GAME", "1")
+        .env_remove("AV_RECORD_COST")
+        .stdin(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let window = BufReader::new(child.stderr.take().unwrap()).lines().map_while(Result::ok).find_map(|l| l.strip_prefix("WINDOW ")?.parse::<isize>().ok()).unwrap();
+    let dir = std::env::temp_dir().join(format!("av-cost-{}", std::process::id()));
+    let shelf = Arc::new(Shelf { dir: dir.clone(), saved: Mutex::default(), trouble: Mutex::default() });
+    let before = used().1;
+    let o = Options {
+        window,
+        panel: None,
+        lines: 1080,
+        fps: 60,
+        quality: Quality::High,
+        sound: Some(Sound { process: child.id(), microphone: None, volume: 100 }),
+        key: 30,
+        before: 8,
+        after: 4,
+        watch: true,
+        quiet: 110,
+        allow_processor: false,
+        through_windows: std::env::var_os("AV_RECORD").is_some_and(|m| m == "windows"),
+    };
+    let r = Recorder::start(o, shelf).unwrap();
+    // The memory is full by then.
+    let full = std::env::var("AV_RECORD_WARM").ok().and_then(|s| s.parse().ok()).unwrap_or(35);
+    std::thread::sleep(Duration::from_secs(full));
+    eprintln!("MEASURE {}", std::process::id());
+    let (began, from, first) = (Instant::now(), used(), r.status());
+    std::thread::sleep(Duration::from_secs(seconds));
+    let (to, last, took) = (used(), r.status(), began.elapsed().as_secs_f64());
+    eprintln!("DONE");
+    r.stop();
+    drop(child.stdin.take());
+    _ = child.wait();
+    _ = std::fs::remove_dir_all(dir);
+    eprintln!("{last:?}");
+    eprintln!(
+        "{}: {:.1} % of one core, {:.0} MB private ({:.0} before, {:.0} of it pictures and sound), {:.1} pictures a second, {} left out",
+        last.encoder,
+        (to.0 - from.0) as f64 / 1e5 / took,
+        to.1 as f64 / 1048576.0,
+        before as f64 / 1048576.0,
+        last.memory as f64 / 1048576.0,
+        (last.pictures - first.pictures) as f64 / took,
+        last.dropped - first.dropped
+    );
+    assert!(last.recording && last.trouble.is_none(), "{last:?}");
 }

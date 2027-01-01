@@ -437,7 +437,8 @@ impl Live {
         (config.profile, config.gop, config.interval) = (H264_HIGH, fps, 1);
         // With a higher limit than the mean, a match after a calm menu uses it all the time.
         (config.rate.mode, config.rate.average, config.rate.max) = (VARIABLE_BITRATE, bitrate, bitrate);
-        config.rate.switches |= if effort > 0 { SPATIAL_AQ } else { 0 };
+        // More bits for calm areas. It takes 126 MB of memory (RTX 3050, driver 566.07), so only who asks for the best gets it.
+        config.rate.switches |= if effort > 1 { SPATIAL_AQ } else { 0 };
         // One older picture looks the same as the driver's own number and takes 70 MB less of the card's memory at 1440p.
         config.h264.planes_to_slices[KEPT] = 1;
         config.h264.keyframe_period = fps;

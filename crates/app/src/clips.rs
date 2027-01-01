@@ -386,6 +386,8 @@ pub struct ClipSheet {
     clip: Clip,
     player: Entity<VideoPlayer>,
     doing: Doing,
+    /// What was drawn last.
+    shown: Doing,
     busy: bool,
     name: Entity<InputState>,
     /// The end of the cut that is being dragged.
@@ -420,7 +422,21 @@ impl ClipSheet {
                 }
             }),
         ];
-        Self { model, shell, clip, player, doing: Doing::Watching, busy: false, name, drag: None, track: Rc::default(), focus: cx.focus_handle(), since: Instant::now(), _subs: subs }
+        Self {
+            model,
+            shell,
+            clip,
+            player,
+            doing: Doing::Watching,
+            shown: Doing::Watching,
+            busy: false,
+            name,
+            drag: None,
+            track: Rc::default(),
+            focus: cx.focus_handle(),
+            since: Instant::now(),
+            _subs: subs,
+        }
     }
 
     fn close(&self, cx: &mut Context<Self>) {
@@ -627,6 +643,12 @@ impl ClipSheet {
 
 impl Render for ClipSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The name's field and the buttons of before are gone, and with them whoever had the keyboard: Escape and the
+        // player's keys would reach nobody.
+        let before = std::mem::replace(&mut self.shown, self.doing);
+        if std::mem::discriminant(&before) != std::mem::discriminant(&self.doing) && self.doing != Doing::Naming {
+            self.focus.focus(window, cx);
+        }
         let v = window.viewport_size();
         let w = (f32::from(v.width) - 64.0).min(1040.0).min((f32::from(v.height) - 300.0) * 16.0 / 9.0).max(480.0).floor();
         let h = (w * 9.0 / 16.0).floor();
