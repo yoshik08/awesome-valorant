@@ -10,7 +10,7 @@ Built on Linux, tried on GitHub's Windows machine. **Never run on a PC with a gr
 | --- | --- |
 | Finding your kills | 157 real frames of somebody's recording, labelled by hand: 156 right, none false. 5,202 pictures of scenery: none false |
 | Recording a window, kills to clip, the key, little pictures | on a real Windows with a pretend game: three kills became one clip of 10.3 s, the key's clip 5.4 s, both played by Windows' own decoder |
-| Sound: in time with the picture | a click through Windows' encoder and decoder comes out where it went in. **The game's own sound (process loopback) was never heard:** GitHub's machine has no sound device |
+| Sound: in time with the picture | a click through Windows' encoder and decoder comes out where it went in. **The game's own sound (process loopback) was never heard:** it opened without an error on GitHub's machine, but nothing played there |
 | MP4: parts, several sound tracks, trimming, notes inside | unit tests, and ffmpeg without a complaint |
 | Riot's details: clutch, knife, first blood, clocks that are off, a teammate's kills | made-up details only. The mock has no match clock, so there clips stay as they were |
 | The screen, its settings, the folder | looked at in Wine, which plays no video; the service by tests |
