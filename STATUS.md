@@ -27,6 +27,8 @@ Found and mended on the way: NVIDIA's "spatial AQ" took 126 MB and most of the 3
 
 Next: a few more Skirmish rounds and a normal match, for the round borders, clutches and aces. Settings › Diagnostics says how late the log's lines came ("round 3 ended 400 ms ago"). Settings › Clips shows the chip, the memory and what was left out. Compare Valorant's own FPS graph with Clips on and off.
 
+**Less memory in the background** (same evening, mock and a pretend game only): numbers in BASELINE.md. On the way a crash turned up: a second after a recording the whole program could end, because Windows unloads its capture library while one of its threads still runs in it. In the recorder's test 3 of 3 times, 0 of 5 since the library is kept loaded; in the app it was never seen. Not tried yet: all of this during a real match.
+
 When it is released: SexyVal's README still says "no screen reading", which is true for 4.0.0 and not for the version with clips.
 
 ## 2026-12-30, evening: 1.0.0, and SexyVal 4.0.0

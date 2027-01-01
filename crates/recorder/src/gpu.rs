@@ -18,10 +18,11 @@ use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAtt
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow, IsWindow};
-use windows::core::{Interface, factory};
+use windows::core::{Interface, factory, w};
 
 pub type Gpu = (ID3D11Device, ID3D11DeviceContext);
 
@@ -136,6 +137,9 @@ impl FromWindow {
             // Unasked, Windows waits for a whole refresh longer than it has to, and frames go missing at 144 Hz.
             _ = session.SetMinUpdateInterval(TimeSpan { Duration: crate::mp4::SECOND / i64::from(fps) / 2 });
             session.StartCapture()?;
+            // One of its threads goes on for a second after the last recording. If Windows unloads the library meanwhile, as
+            // it does once nobody uses COM any more, that thread takes the whole program down.
+            _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, w!("GraphicsCapture.dll"), &mut HMODULE::default());
             Ok(Self { window, pool, session, size, held: None })
         }
     }

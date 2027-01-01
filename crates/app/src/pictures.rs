@@ -286,6 +286,10 @@ pub fn touched(cx: &mut App) {
     cx.default_global::<Touched>().0 = Some(Instant::now());
 }
 
+pub fn last_touch(cx: &mut App) -> Option<Instant> {
+    cx.default_global::<Touched>().0
+}
+
 /// A moment after the last upload the graphics driver may give back what it only needed for uploading: tens of megabytes.
 /// That takes it up to 50 ms, in which nothing is drawn. So it waits until nothing moves: no hand on the app, no video.
 pub fn settled(cx: &mut App) {

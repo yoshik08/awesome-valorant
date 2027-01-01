@@ -475,6 +475,9 @@ fn what_recording_takes() {
     drop(child.stdin.take());
     _ = child.wait();
     _ = std::fs::remove_dir_all(dir);
+    // The app goes on after a match. Once this crashed a second later, in a library that Windows had unloaded.
+    eprintln!("GONE");
+    std::thread::sleep(Duration::from_secs(std::env::var("AV_RECORD_REST").ok().and_then(|s| s.parse().ok()).unwrap_or(3)));
     eprintln!("{last:?}");
     eprintln!(
         "{}: {:.1} % of one core, {:.0} MB private ({:.0} before, {:.0} of it pictures and sound), {:.1} pictures a second, {} left out",

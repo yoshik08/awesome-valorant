@@ -349,8 +349,8 @@ impl Overlays {
     }
 
     #[cfg(feature = "shots")]
-    pub fn states(&self) -> [Option<sv_overlay::State>; 2] {
-        [self.map.as_ref().map(Overlay::state), self.ranks.as_ref().map(Overlay::state)]
+    pub fn both(&self) -> [Option<&Overlay>; 2] {
+        [self.map.as_ref(), self.ranks.as_ref()]
     }
 }
 

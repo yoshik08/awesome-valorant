@@ -29,12 +29,13 @@ fn place(size: Size) -> Place {
     Place { size, position: Position::At(AT.0, AT.1), monitor: None }
 }
 
-fn save(s: &State, name: &str) {
-    let b = s.picture.as_ref().unwrap();
+fn save(o: &Overlay, name: &str) -> Bitmap {
+    let b = o.picture().unwrap();
     let rgba = b.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scratch/shots");
     std::fs::create_dir_all(&dir).unwrap();
     image::RgbaImage::from_raw(b.width, b.height, rgba).unwrap().save(dir.join(name)).unwrap();
+    b
 }
 
 #[test]
@@ -75,13 +76,13 @@ fn sizes_to_its_content_and_updates_in_place() {
     let o = Overlay::new().unwrap();
     o.show(Panel { found: true, ..Default::default() }, place(Size::Medium));
     let found = wait(&o, |s| s.visible);
-    save(&found, "overlay-found.png");
+    save(&o, "overlay-found.png");
     o.show(split(Some(Side::Attack), false), place(Size::Medium));
     let medium = wait(&o, |s| s.bounds.2 != found.bounds.2);
-    save(&medium, "overlay-attack.png");
+    save(&o, "overlay-attack.png");
     o.show(split(Some(Side::Defense), true), place(Size::Small));
     let small = wait(&o, |s| s.bounds.3 != medium.bounds.3);
-    save(&small, "overlay-small.png");
+    save(&o, "overlay-small.png");
     assert_eq!((medium.bounds.3, small.bounds.3), ((62.0 * scale).ceil() as i32, (50.0 * scale).ceil() as i32));
     // SexyVal's own panels: 288 px (Split, Attack first, medium) and 237 px (small, Attack first), give or take rounding.
     let dip = medium.bounds.2 as f32 / scale;
@@ -117,12 +118,11 @@ fn ranks_go_beside_valorants_own_rows() {
     let o = Overlay::new().unwrap();
     o.show_ranks(Ranks { place: (150.0, 310.0, 410.0), row_height: 34.0, groups: vec![group("Your team", Some(340.0)), group("Enemy team", Some(570.0))] }, place(Size::Medium));
     let s = wait(&o, |s| s.visible);
-    save(&s, "overlay-ranks.png");
+    let p = save(&o, "overlay-ranks.png");
     let near = |a: i32, b: f32| (a as f32 - b).abs() <= 1.5;
     assert!(near(s.bounds.0 - AT.0, 150.0 * fit) && near(s.bounds.1 - AT.1, 314.0 * fit), "{:?}", s.bounds);
     assert!(near(s.bounds.2, 410.0 * fit) && near(s.bounds.3, (743.0 - 314.0) * fit), "{:?}", s.bounds);
     // Between the two teams there is nothing: the strip with the round's sides stays readable.
-    let p = s.picture.unwrap();
     let alpha = |y: f32| p.bgra[((((y - 314.0) * fit) as u32 * p.width + p.width / 2) * 4 + 3) as usize];
     assert!(alpha(400.0) > 200 && alpha(530.0) == 0 && alpha(600.0) > 200);
 }
@@ -137,4 +137,23 @@ fn a_forced_end_leaves_no_window_behind() {
     assert!(unsafe { IsWindow(Some(hwnd)) }.as_bool());
     assert!(o.kill());
     assert!(!unsafe { IsWindow(Some(hwnd)) }.as_bool());
+}
+
+/// Tab held, let go and held again shows the same picture; and after the drawing library went, a new one is drawn.
+#[test]
+fn comes_up_again_as_it_was_and_still_draws_after_a_rest() {
+    let o = Overlay::new().unwrap();
+    o.show(split(Some(Side::Attack), false), place(Size::Medium));
+    let first = (wait(&o, |s| s.visible).bounds, o.picture().unwrap());
+    o.hide();
+    wait(&o, |s| !s.visible);
+    assert!(o.picture().is_none());
+    o.show(split(Some(Side::Attack), false), place(Size::Medium));
+    assert!((wait(&o, |s| s.visible).bounds, o.picture().unwrap()) == first);
+    std::thread::sleep(Duration::from_millis(3500));
+    o.show(split(Some(Side::Defense), false), place(Size::Medium));
+    wait(&o, |s| s.bounds.2 != first.0.2);
+    assert!(o.picture().unwrap() != first.1);
+    o.hide();
+    wait(&o, |s| !s.visible);
 }

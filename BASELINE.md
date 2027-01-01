@@ -59,6 +59,24 @@ Same PC, on mains power, Valorant closed. A pretend game of 1920x1080 in a proce
 - **Not measured: anything while Valorant runs**, its FPS above all. AMD's and Intel's own chips neither.
 - Again: `AV_RECORD=1 AV_RECORD_COST=16 cargo test --release -p sv-recorder --test record -- what_recording_takes --exact --nocapture` (`AV_RECORD=windows` for the other way). The card's parts come from Windows' counter `\GPU Engine(pid_*)\Utilization Percentage`.
 
+## In the background (2027-01-01, evening)
+
+The same PC, the mock, Valorant closed, the window at 1280x800. "In RAM" is what Task Manager shows (the private part of the working set); "private" is everything the program has reserved, and the number the targets are about.
+
+| | Private, before | Private, now | In RAM, before | In RAM, now |
+| --- | --- | --- | --- | --- |
+| In the tray during a match, both overlays used | 43 MB (1 run) | **28 MB** (3 runs, 28 each) | 20 MB | **11 MB** (11 to 12) |
+| In the tray after every screen was open, 70 s later (before: 17 s later) | 48 MB | 44 MB | 37 MB | **16 to 19 MB** |
+| In the tray after two skin videos, 25 s later | not measured again | 30 MB | not measured again | **6 MB** |
+| Window open behind another program for over a minute | 113 to 116 MB (2 runs) | 114 MB (5 runs) | 47 to 48 MB | **6 to 11 MB** |
+| Only the recorder, a pretend game, its 30 seconds full | 172 MB | 175 MB (1 run) | 112 MB | **89 MB**, 78 of it the clip |
+
+- Only the first row is memory that is really gone: the overlays' drawing library. The others hand unused pages back to Windows, which the target doesn't count.
+- Nothing is slower for it. The window comes from the tray in 190 to 260 ms (180 to 230 before). Back in front, its pages are there after 42 to 47 ms, and the slowest frame of a screen change stays within 1 ms: 26 rounds each, without and with, on four screens (collection, career, store and MMR; medians of the slowest frames 7 to 11 ms, MMR 18 to 19). One single frame took 365 ms, while another check ran at the same time in the same folder; it didn't come back in the 18 rounds after that.
+- The recorder left out no picture, and wrote 60.0 a second.
+- A program started anew in the tray takes 20 MB private and 15 in RAM, but its window then needs 310 to 380 ms.
+- **Not measured: any of this during a real match.**
+
 ## What the numbers don't say (first runs, 2026-12-29)
 
 - **Awesome Valorant does far less so far.** No live loop, no history, no other screens. Its memory will grow in phases 2 and 3; these numbers show how much room there is, not where it ends.

@@ -200,13 +200,25 @@ pub fn run(shell: Entity<Shell>, window: &mut Window, cx: &mut App) {
                             cx.background_executor().spawn(async { crate::pictures::give_back() }).await;
                             cx.background_executor().timer(Duration::from_secs(3)).await;
                             say(format!("in the tray: {:.0} MB private; {}", memory().0, map()));
+                            say(format!("heap in the tray{}", crate::heap::report()));
+                            crate::heap::forget();
                             let (c, t) = (cpu(), Instant::now());
                             cx.background_executor().timer(Duration::from_secs(seconds)).await;
                             say(format!("in the tray: {:.2} % of one core", (cpu() - c) / t.elapsed().as_secs_f64() * 100.0));
-                            // And back: the same way a click on the tray icon would.
-                            let t = Instant::now();
-                            let back = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(GraphicalEnvironment::detect()))).await;
-                            say(format!("graphics back: {back:?} after {} ms, {:.0} MB private", t.elapsed().as_millis(), memory().0));
+                            say(format!("heap made in the tray{}", crate::heap::made()));
+                            say(format!("heap later in the tray{}", crate::heap::report()));
+                            // And back, twice, the way a click on the tray icon does it.
+                            for _ in 0..2 {
+                                cx.update(crate::show);
+                                cx.background_executor().timer(Duration::from_secs(3)).await;
+                                say(format!("open again: {:.0} MB private", memory().0));
+                                cx.update(|cx| {
+                                    if let Some(w) = cx.default_global::<crate::Main>().window {
+                                        _ = w.update(cx, |_, w, _| w.remove_window());
+                                    }
+                                });
+                                cx.background_executor().timer(Duration::from_secs(4)).await;
+                            }
                             cx.update(|cx| cx.quit());
                         })
                         .detach();
@@ -446,6 +458,18 @@ pub fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, wind
             let l = shell.read(cx).replays.clone();
             say(format!("replays {arg}: {}", l.update(cx, |l, cx| l.try_out(arg, window, cx))));
         }
+        // A test window is never in front, and the app doesn't hear of it. `behind` tells it.
+        "behind" => cx.default_global::<crate::Main>().left = Some(Instant::now()),
+        "let-go" => {
+            if arg == "heap" {
+                crate::pictures::give_back();
+            }
+            crate::usage::let_go(true);
+        }
+        "front" => {
+            cx.default_global::<crate::Main>().left = None;
+            crate::usage::come_back();
+        }
         "mark" => say(format!("mark {arg}")),
         "map" => say(format!("{arg}: {}", map())),
         "heap" => say(format!("heap {arg}{}", crate::heap::report())),
@@ -535,14 +559,15 @@ pub fn step(shell: &Entity<Shell>, verb: &str, arg: &str, started: Instant, wind
         "tab" => cx.global::<crate::overlays::TheOverlays>().0.clone().update(cx, |o, cx| o.set_tab(arg == "on", cx)),
         // What is over the game right now, saved as pictures.
         "over" => {
-            let states = cx.global::<crate::overlays::TheOverlays>().0.read(cx).states();
-            for (s, name) in states.into_iter().zip(["map", "ranks"]) {
-                let Some(s) = s else {
+            let both = cx.global::<crate::overlays::TheOverlays>().0.read(cx).both();
+            for (o, name) in both.into_iter().zip(["map", "ranks"]) {
+                let Some(o) = o else {
                     say(format!("over {arg}: {name} not made"));
                     continue;
                 };
+                let s = o.state();
                 say(format!("over {arg}: {name} visible {} at {:?}", s.visible, s.bounds));
-                if let Some(b) = s.picture {
+                if let Some(b) = o.picture() {
                     let rgba = b.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
                     let file = std::path::Path::new(&std::env::var("AV_SHOTS").unwrap_or("scratch/shots".into())).join(format!("{arg}-{name}.png"));
                     _ = image::RgbaImage::from_raw(b.width, b.height, rgba).map(|i| i.save(file));

@@ -12,6 +12,10 @@ Each version’s part is shown once inside the app after an update. Short and pl
 - Only Valorant's window and sound are recorded, only during a match, and nothing leaves your PC. To find your kills the app looks at the kill list in its own recording.
 - It is off until you turn it on, under Clips.
 
+### Lighter in the background
+- **Less memory while you play:** the overlays stay loaded only while they draw, and what the app doesn’t need while you are in another program goes back to Windows.
+- Holding Tab again shows the ranks at once, without drawing them again.
+
 ## 1.0.0
 
 The first release: a companion for Valorant on Windows, written in Rust.

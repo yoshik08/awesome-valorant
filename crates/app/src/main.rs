@@ -137,6 +137,8 @@ struct Main {
     /// Being opened, or getting ready for the tray. Dropping it stops that.
     job: Option<Task<()>>,
     headless: bool,
+    /// When someone wanted to see the window, until it is there.
+    asked: Option<std::time::Instant>,
 }
 impl Global for Main {}
 
@@ -150,6 +152,7 @@ fn show(cx: &mut App) {
         return;
     }
     let headless = std::mem::take(&mut m.headless);
+    m.asked = Some(std::time::Instant::now());
     let job = cx.spawn(async move |cx| {
         if headless && let Err(e) = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(GraphicalEnvironment::detect()))).await {
             log::error!("graphics didn’t come back: {e}");
@@ -262,8 +265,7 @@ fn saved_bounds(cx: &App) -> WindowBounds {
 /// The window is gone. With "Close to tray" the app stays, without its pictures and graphics session.
 fn closed(cx: &mut App) {
     let m = cx.default_global::<Main>();
-    m.window = None;
-    m.shell = None;
+    (m.window, m.shell, m.left) = (None, None, None);
     if !backend::AppModel::global(cx).0.read(cx).backend.settings.bool("closeToTray", true) {
         return cx.quit();
     }
@@ -283,6 +285,40 @@ fn closed(cx: &mut App) {
         cx.background_executor().spawn(async { pictures::give_back() }).await;
     });
     cx.default_global::<Main>().job = Some(job);
+}
+
+/// Hands memory back to Windows while nobody looks (`usage::Rest` says when).
+fn keep_small(cx: &mut App) {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+    cx.spawn(async move |cx| {
+        let (start, mut rest) = (std::time::Instant::now(), usage::Rest::default());
+        loop {
+            cx.background_executor().timer(EVERY).await;
+            let doing = cx.update(|cx| usage::Doing {
+                window: match cx.default_global::<Main>() {
+                    Main { window: None, .. } => usage::Window::None,
+                    Main { left: Some(_), .. } => usage::Window::Behind,
+                    _ => usage::Window::Front,
+                },
+                touched: pictures::last_touch(cx),
+                video: sv_media::live_players() > 0,
+                recording: backend::AppModel::global(cx).0.read(cx).backend.highlights.status().is_some_and(|s| s.recording),
+            });
+            if rest.is_due(start.elapsed().as_secs(), doing) {
+                let tidy = cx.background_executor().spawn(async move {
+                    let before = usage::memory().1;
+                    // Tidying up the heaps makes whoever needs them wait: not in the middle of a match.
+                    if !doing.recording {
+                        pictures::give_back();
+                    }
+                    usage::let_go(doing.window == usage::Window::Behind);
+                    log::info!("a quiet moment: of {before:.0} MB in RAM, what isn’t needed went back to Windows");
+                });
+                tidy.await;
+            }
+        }
+    })
+    .detach();
 }
 
 /// Ends without saving anything and starts a new copy, which waits until this one is gone.
@@ -358,6 +394,7 @@ fn main() {
         let model = backend::init(config, cx);
         overlays::start(model.clone(), cx);
         updates::start(&model, cx);
+        keep_small(cx);
         cx.observe(&model, |_, cx| tray::refresh(cx)).detach();
         cx.on_app_quit(move |_| {
             tray.remove();
@@ -449,6 +486,9 @@ fn open(cx: &mut App) {
         });
         let main = cx.default_global::<Main>();
         main.shell = Some(shell.downgrade());
+        if let Some(asked) = main.asked.take() {
+            window.on_next_frame(move |_, _| log::info!("the window came from the tray in {} ms", asked.elapsed().as_millis()));
+        }
         if let Some(from) = main.news.take()
             && let Some(n) = news::News::new(from, shell.downgrade(), cx)
         {

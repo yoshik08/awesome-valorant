@@ -26,10 +26,11 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **The installer is NSIS, for this user only**, and takes the switches electron-builder's take (`/S`, `--updated`, `--force-run`), so the updater can start it. It never ends the app by force: it waits, then asks. A new program is put beside the old one first, so a full disk leaves the old one working.
 - **Uninstalling puts the PC back first** (`--av-uninstall`): the native display, Valorant's own files, every Boost switch and the start with Windows. Your data stays unless you say otherwise.
 - **A clip that is already saved waits for the last one to let go of its memory, one that is downloaded doesn't.** One byte asked from Riot's video server when the store or collection opens makes the connection ahead of the first clip; not with Data saver on.
-- **The memory NVIDIA's driver keeps after a clip stays until the app ends** (some 25 MB; nothing of ours holds the device any more). Starting the app anew behind the owner's back in the tray would free it, and isn't worth the risk.
+- **The memory NVIDIA's driver keeps after a clip stays until the app ends** (some 25 MB; nothing of ours holds the device any more). Starting the app anew behind the owner's back in the tray would free it, and isn't worth the risk. Measured on 2027-01-01: the window then also takes 310 to 380 ms to come from the tray instead of 180 to 230, and a few seconds after the window is gone the driver has let go of most of it anyway.
 
 - **Settings are written by a thread of their own**, several changes in a row as one write, and waited for when the app ends. A crash in the first 50 ms after a switch loses that one change.
 - **Memory is given back only when nothing moves**: no hand on the app for 1.5 seconds and no video.
+- **While nobody looks, Windows gets every page that isn't needed** (`usage::Rest`): 20 seconds after the window went to the tray, a minute after another program came in front of it, 10 seconds into a recording. Never while the window is in front. When it comes to the front again, a thread of its own fetches the pages before a screen wants them. This only moves what lies unused: the targets count private memory, where it changes nothing.
 
 - **"200 OK" with a body that can't be read is an error**, tried again and then said. It used to look like an account without matches, missions or a party.
 - **A damaged file the vault knows is kept as `*.corrupt-<time>.json` and comes back from the vault.** A settings file that is only locked is never written over: what was changed meanwhile goes on top of it once it can be read.
@@ -101,6 +102,7 @@ Newest first. Each one says why, so it isn't argued again next session.
 - **Replay files are read without their network stream**: the reader steps over it on disk instead of loading 40 to 70 MB.
 - **Replays play at 60 frames a second** also on faster monitors; only the map and the time line are drawn for each.
 - **The ranks overlay is a window as big as its panel**, not one over the whole display: less to compose while the game runs. Its software drawing never wakes the GPU.
+- **The overlay's drawing library goes three seconds after the last drawing.** Direct2D's software renderer takes some 15 MB and used to stay for the whole match. The finished picture is kept, so holding Tab again shows it without drawing it again.
 - **`overlayDisplay` is the display's Windows name** (`\\.\DISPLAY1`). SexyVal's number is Electron's own and means nothing here; it falls back to the primary display.
 - **The vault is a folder of its own**, `%LOCALAPPDATA%\Awesome Valorant\Vault`. The file format is SexyVal's, so its `.sxyval` exports import here.
 - **The vault is only read at the start when one of its files is missing** (SexyVal reads it every time), and saved matches come back only when their folder is empty: the cache limit removes matches on purpose.

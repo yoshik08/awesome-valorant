@@ -211,8 +211,15 @@ mod tests {
         let s = ImageStore::new(d.path().join("assets").join("img"), cdn.clone(), index(&d));
         assert_eq!(s.fill(all.clone(), || false).await, 0);
         assert_eq!((s.fill(all.clone(), || true).await, cdn.0.load(Ordering::SeqCst)), (30, 32));
-        // Saved behind the answer.
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        // Saved behind the answer, and on a busy disk that takes a while.
+        let saved = || std::fs::read_dir(d.path().join("assets").join("img")).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().ends_with(".png")).count();
+        for _ in 0..200 {
+            if saved() == 30 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(saved(), 30);
         assert_eq!((s.fill(all.clone(), || true).await, cdn.0.load(Ordering::SeqCst)), (0, 32));
         let small = ImageStore::new(d.path().join("small").join("img"), cdn.clone(), DiskCache::load(d.path().join("small"), crate::time::SystemTimes::new(), || 1));
         assert_eq!((small.fill(all, || true).await, cdn.0.load(Ordering::SeqCst)), (0, 32));

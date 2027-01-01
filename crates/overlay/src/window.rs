@@ -16,6 +16,9 @@ const MARGIN: f32 = 16.0;
 const FADE: Duration = Duration::from_millis(200);
 /// How far the panel drops in, in DIPs.
 const DROP: f32 = 4.0;
+/// Windows' drawing library and its software renderer take some 20 MB. A while after the last drawing they go: the panels
+/// change a few times in a match.
+const REST: u32 = 3000;
 /// Something is waiting in the channel.
 const WAKE: u32 = WM_APP + 1;
 
@@ -23,6 +26,8 @@ enum Command {
     Show(Scene, Place),
     Hide,
     Quit,
+    /// For checks: what is on screen.
+    Picture(Sender<Option<Bitmap>>),
 }
 
 /// What the window looks like right now.
@@ -33,7 +38,6 @@ pub struct State {
     pub hwnd: isize,
     /// x, y, width, height in screen pixels.
     pub bounds: (i32, i32, i32, i32),
-    pub picture: Option<Bitmap>,
 }
 
 pub struct Overlay {
@@ -100,6 +104,13 @@ impl Overlay {
         done.is_finished()
     }
 
+    /// A copy of what is on screen, for checks.
+    pub fn picture(&self) -> Option<Bitmap> {
+        let (to, from) = channel();
+        self.send(Command::Picture(to));
+        from.recv_timeout(Duration::from_secs(5)).ok().flatten()
+    }
+
     pub fn state(&self) -> State {
         self.state.lock().unwrap().clone()
     }
@@ -154,7 +165,10 @@ fn ease_out(t: f32) -> f32 {
 
 struct Window {
     hwnd: HWND,
-    artist: Artist,
+    /// Only while something is being drawn, and a little longer.
+    artist: Option<Artist>,
+    /// The timer that ends that.
+    rest: usize,
     state: Arc<Mutex<State>>,
 }
 
@@ -191,51 +205,85 @@ impl Window {
             let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
             let hwnd = CreateWindowExW(ex, class, w!("Agent select"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)?;
             state.lock().unwrap().hwnd = hwnd.0 as isize;
-            Ok(Self { hwnd, artist: Artist::new()?, state })
+            Ok(Self { hwnd, artist: None, rest: 0, state })
         }
     }
 
-    fn run(self, inbox: &Receiver<Command>) {
-        let mut shown: Option<Shown> = None;
+    fn run(mut self, inbox: &Receiver<Command>) {
+        // What is on screen, or was last: the same panel comes up again without being drawn again.
+        let (mut drawn, mut visible) = (None::<Shown>, false);
         let mut msg = MSG::default();
         // Blocks, using no CPU, until there is something to do.
         while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
             if msg.hwnd.is_invalid() && msg.message == WAKE {
                 let mut last = None;
                 while let Ok(c) = inbox.try_recv() {
-                    last = Some(c);
+                    match c {
+                        Command::Picture(to) => _ = to.send(drawn.as_ref().filter(|_| visible).map(|s| s.drawn.pixels())),
+                        c => last = Some(c),
+                    }
                 }
+                // The monitors changed: what was drawn may be for another size.
+                let moved = msg.wParam.0 == 1;
                 match last {
+                    Some(Command::Picture(_)) => {}
                     Some(Command::Quit) => break,
-                    Some(Command::Hide) => self.hide(&mut shown),
-                    Some(Command::Show(scene, place)) => {
-                        if !shown.as_ref().is_some_and(|s| s.scene == scene && s.place == place) {
-                            self.show(&mut shown, scene, place);
+                    Some(Command::Hide) => {
+                        if let Some(s) = drawn.as_ref().filter(|_| std::mem::take(&mut visible)) {
+                            self.hide(s);
+                        }
+                        if moved {
+                            drawn = None;
                         }
                     }
-                    None if msg.wParam.0 == 1 => {
-                        if let Some(s) = shown.take() {
-                            self.show_now(&mut shown, s.scene, s.place);
+                    Some(Command::Show(scene, place)) => {
+                        let same = !moved && drawn.as_ref().is_some_and(|s| s.scene == scene && s.place == place);
+                        let fits = same || {
+                            let new = self.compose(scene, place).inspect_err(|e| log::warn!("overlay: {}", e.message())).ok();
+                            new.map(|s| drawn = Some(s)).is_some()
+                        };
+                        if let Some(s) = drawn.as_ref().filter(|_| fits && !(same && visible)) {
+                            self.show(s, !std::mem::replace(&mut visible, true));
+                        }
+                    }
+                    None if moved => {
+                        if let Some(s) = drawn.take().filter(|_| visible) {
+                            drawn = self.compose(s.scene, s.place).inspect_err(|e| log::warn!("overlay: {}", e.message())).ok();
+                            drawn.iter().for_each(|s| self.show(s, false));
                         }
                     }
                     None => {}
                 }
                 continue;
             }
+            if msg.hwnd.is_invalid() && msg.message == WM_TIMER && msg.wParam.0 == self.rest {
+                _ = unsafe { KillTimer(None, self.rest) };
+                (self.rest, self.artist) = (0, None);
+                continue;
+            }
             unsafe { DispatchMessageW(&msg) };
         }
-        drop(shown);
+        drop(drawn);
         _ = unsafe { DestroyWindow(self.hwnd) };
     }
 
-    fn compose(&self, scene: Scene, place: Place) -> Result<Shown> {
+    fn artist(&mut self) -> Result<&Artist> {
+        // The same timer, started anew.
+        self.rest = unsafe { SetTimer(None, self.rest, REST, None) };
+        if self.artist.is_none() {
+            self.artist = Some(Artist::new()?);
+        }
+        Ok(self.artist.as_ref().unwrap())
+    }
+
+    fn compose(&mut self, scene: Scene, place: Place) -> Result<Shown> {
         let all = monitors();
         let m = all.iter().find(|m| Some(&m.device) == place.monitor.as_ref()).or_else(|| all.iter().find(|m| m.primary)).or(all.first());
         let (bounds, scale) = m.map_or(((0, 0, 1920, 1080), 1.0), |m| (m.bounds, m.scale));
         let (left, top, right, bottom) = bounds;
         let (drawn, at, scale) = match &scene {
             Scene::Map(panel) => {
-                let drawn = self.artist.draw(panel, place.size, scale)?;
+                let drawn = self.artist()?.draw(panel, place.size, scale)?;
                 let margin = (MARGIN * scale).round() as i32;
                 let at = match place.position {
                     Position::TopCenter => (left + (right - left - drawn.width) / 2, top + margin),
@@ -253,43 +301,28 @@ impl Window {
                     Position::At(x, y) => (x, y),
                     _ => (left + ((w - 1920.0 * fit) / 2.0).round() as i32, top + ((h - 1080.0 * fit) / 2.0).round() as i32),
                 };
-                let (drawn, from) = self.artist.draw_ranks(r, fit)?;
+                let (drawn, from) = self.artist()?.draw_ranks(r, fit)?;
                 (drawn, (x + (r.place.0 * fit).round() as i32, y + (from * fit).round() as i32), fit)
             }
         };
         Ok(Shown { scene, place, drawn, at, scale })
     }
 
-    /// Shows a new panel; one that is already up changes in place, a first one fades and drops in.
-    fn show(&self, shown: &mut Option<Shown>, scene: Scene, place: Place) {
-        let appearing = shown.is_none();
-        self.show_now(shown, scene, place);
-        if let Some(s) = shown.as_ref().filter(|_| appearing) {
+    /// A panel that is already up changes in place, a first one fades and drops in.
+    fn show(&self, s: &Shown, appearing: bool) {
+        self.put(s, if appearing { 0.0 } else { 1.0 });
+        // Topmost again on every show: a borderless game can take the top back after alt-tab.
+        _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+        *self.state.lock().unwrap() = State { visible: true, hwnd: self.hwnd.0 as isize, bounds: (s.at.0, s.at.1, s.drawn.width, s.drawn.height) };
+        if appearing {
             self.fade(s, true);
         }
     }
 
-    fn show_now(&self, shown: &mut Option<Shown>, scene: Scene, place: Place) {
-        let appearing = shown.is_none() && !self.state.lock().unwrap().visible;
-        match self.compose(scene, place) {
-            Ok(s) => {
-                self.put(&s, if appearing { 0.0 } else { 1.0 });
-                // Topmost again on every show: a borderless game can take the top back after alt-tab.
-                _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) };
-                *self.state.lock().unwrap() = State { visible: true, hwnd: self.hwnd.0 as isize, bounds: (s.at.0, s.at.1, s.drawn.width, s.drawn.height), picture: Some(s.drawn.pixels()) };
-                *shown = Some(s);
-            }
-            Err(e) => log::warn!("overlay: {}", e.message()),
-        }
-    }
-
-    fn hide(&self, shown: &mut Option<Shown>) {
-        let Some(s) = shown.take() else { return };
-        self.fade(&s, false);
+    fn hide(&self, s: &Shown) {
+        self.fade(s, false);
         _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
-        let mut state = self.state.lock().unwrap();
-        state.visible = false;
-        state.picture = None;
+        self.state.lock().unwrap().visible = false;
     }
 
     fn fade(&self, s: &Shown, showing: bool) {

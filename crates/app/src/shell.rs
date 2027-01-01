@@ -254,6 +254,9 @@ impl Shell {
                 let front = window.is_window_active();
                 cx.default_global::<crate::Main>().left = (!front).then(Instant::now);
                 crate::preview::window_active(front, cx);
+                if front {
+                    crate::usage::come_back();
+                }
                 if !front {
                     crate::minimized(window, cx);
                 }
