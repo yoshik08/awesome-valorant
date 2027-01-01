@@ -194,6 +194,14 @@ impl Info {
         })
     }
 
+    /// What a part of this clip knows: it starts at `from` and lasts `length`.
+    pub fn cut(&self, from: i64, length: i64) -> Self {
+        let inside = |t: &i64| (0..=length).contains(&(t - from));
+        let mut parts = vec![(0, self.clock(from).unwrap_or(self.at))];
+        parts.extend(self.parts.iter().filter(|p| p.0 > from && p.0 < from + length).map(|p| (p.0 - from, p.1)));
+        Self { at: parts[0].1, parts, length, kills: self.kills.iter().filter(|k| inside(k)).map(|k| k - from).collect(), ..self.clone() }
+    }
+
     /// What is on the card: your own name for it, or the best thing in it.
     pub fn name(&self) -> String {
         if let Some(t) = self.title.as_ref().filter(|t| !t.trim().is_empty()) {
@@ -227,12 +235,16 @@ pub fn live_events(kills: usize) -> Vec<Event> {
     Event::of_kills(kills).into_iter().collect()
 }
 
-/// Worth showing now, worth keeping until the match details are there, or neither.
-pub fn verdict(kills: usize, wanted: &BTreeSet<Event>) -> Option<State> {
-    if live_events(kills).iter().any(|e| wanted.contains(e)) {
+/// Worth showing now, worth keeping until the match details are there, or neither. `sure` of the kills were yours without
+/// doubt; the others may be a teammate's you watched.
+pub fn verdict(kills: usize, sure: usize, wanted: &BTreeSet<Event>) -> Option<State> {
+    let worth = |n: usize| live_events(n).iter().any(|e| wanted.contains(e));
+    if worth(sure) {
         return Some(State::Kept);
     }
-    (kills > 0 && wanted.iter().any(|e| e.is_after())).then_some(State::Waiting)
+    // Revived or not, between the two numbers every one is possible.
+    let maybe = (sure + 1..=kills).any(worth) || (kills > 0 && wanted.iter().any(|e| e.is_after()));
+    maybe.then_some(State::Waiting)
 }
 
 // ---------- after the match ----------
@@ -437,14 +449,14 @@ mod tests {
     #[test]
     fn ticked_events_decide_what_is_kept() {
         let on = wanted(None);
-        assert_eq!(verdict(3, &on), Some(State::Kept));
-        assert_eq!(verdict(7, &on), Some(State::Kept));
+        assert_eq!(verdict(3, 3, &on), Some(State::Kept));
+        assert_eq!(verdict(7, 7, &on), Some(State::Kept));
         // One or two kills may turn out to be a clutch.
-        assert_eq!(verdict(1, &on), Some(State::Waiting));
-        assert_eq!(verdict(0, &on), None);
+        assert_eq!(verdict(1, 1, &on), Some(State::Waiting));
+        assert_eq!(verdict(0, 0, &on), None);
         let only = wanted(Some(&json!(["ace", "nonsense", 3])));
         assert_eq!(only, [Event::Ace].into());
-        assert_eq!(verdict(4, &only), None);
+        assert_eq!((verdict(4, 4, &only), verdict(5, 4, &only), verdict(5, 5, &only)), (None, Some(State::Waiting), Some(State::Kept)));
         assert!(wanted(Some(&json!([]))).is_empty());
         for e in Event::ALL {
             assert_eq!(wanted(Some(&json!([e.key()]))), [e].into());
@@ -533,6 +545,14 @@ mod tests {
         let c = Info { parts: vec![(0, 1_100_000), (15_000, 1_170_000)], length: 30_000, kills: vec![10_000, 25_000], ..Default::default() };
         let done = settle(&[c], &raw, "me", &[Event::K2].into()).unwrap();
         assert_eq!(done[0].as_ref().unwrap().kills, [10_000, 25_000]);
+    }
+
+    #[test]
+    fn a_cut_clip_keeps_what_is_still_in_it() {
+        let c = Info { at: 1_000_000, parts: vec![(0, 1_000_000), (15_000, 1_070_000)], length: 30_000, kills: vec![10_000, 25_000], events: vec![Event::K2], ..Default::default() };
+        let cut = c.cut(12_000, 15_000);
+        assert_eq!((cut.at, cut.parts, cut.length, cut.kills, cut.events), (1_012_000, vec![(0, 1_012_000), (3000, 1_070_000)], 15_000, vec![13_000], vec![Event::K2]));
+        assert_eq!(c.cut(0, 30_000), c);
     }
 
     #[test]

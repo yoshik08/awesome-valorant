@@ -454,6 +454,16 @@ fn note_box(f: &mut (impl Read + Seek)) -> io::Result<(u64, u64)> {
     Ok((at + 24, at + size))
 }
 
+/// What the app knows about a clip, without its picture: for going through a whole folder.
+pub fn read_words(f: &mut (impl Read + Seek)) -> io::Result<Vec<u8>> {
+    let (at, _) = note_box(f)?;
+    let mut all = vec![0; NOTE_ROOM];
+    f.seek(SeekFrom::Start(at))?;
+    f.read_exact(&mut all)?;
+    all.truncate(all.iter().rposition(|b| *b != b' ').map_or(0, |p| p + 1));
+    Ok(all)
+}
+
 /// What the app knows about a clip, and its picture.
 pub fn read_note(f: &mut (impl Read + Seek)) -> io::Result<(Vec<u8>, Vec<u8>)> {
     let (at, end) = note_box(f)?;

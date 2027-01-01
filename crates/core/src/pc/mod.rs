@@ -6,7 +6,7 @@
 mod admin;
 mod boost;
 mod pretend;
-mod programs;
+pub(crate) mod programs;
 pub mod startup;
 mod stretch;
 mod windows;

@@ -28,8 +28,18 @@ pub fn name_of(pid: u32) -> Option<String> {
 }
 
 pub fn is_running(name: &str) -> bool {
-    let want = name.to_lowercase();
-    find(|_, n| n.len() == want.len() && String::from_utf16_lossy(n).to_lowercase() == want).is_some()
+    id_of(name).is_some()
+}
+
+/// The number of a program that runs under this name.
+pub fn id_of(name: &str) -> Option<u32> {
+    let (want, mut found) = (name.to_lowercase(), None);
+    find(|id, n| {
+        let is_it = n.len() == want.len() && String::from_utf16_lossy(n).to_lowercase() == want;
+        found = found.or(is_it.then_some(id));
+        is_it
+    });
+    found
 }
 
 /// How many of them.
@@ -57,7 +67,7 @@ mod tests {
     fn a_program_is_known_by_its_name() {
         let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
         assert_eq!(name_of(std::process::id()).unwrap().to_lowercase(), me.to_lowercase());
-        assert!(is_running(&me.to_uppercase()));
+        assert!(is_running(&me.to_uppercase()) && id_of(&me).is_some() && id_of("no-such-program.exe").is_none());
         assert!(name_of(u32::MAX).is_none() && !is_running("awesome-valorant-no-such-program.exe"));
     }
 }

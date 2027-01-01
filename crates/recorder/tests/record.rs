@@ -180,6 +180,7 @@ fn a_pretend_match_becomes_clips() {
         before: 2,
         after: 2,
         watch: true,
+        quiet: 110,
         allow_processor: mode == "processor",
         through_windows: false,
     };

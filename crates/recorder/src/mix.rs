@@ -141,7 +141,7 @@ mod tests {
         m.game.sound(Some(0), 10 * MS, &tone(10, 1));
         m.game.sound(Some(12 * MS), 25 * MS, &tone(10, 2)); // small jitter
         m.game.sound(Some(500 * MS), 510 * MS, &tone(10, 3));
-        m.game.sound(Some(450 * MS), 511 * MS, &tone(100, 4)); // half of it was there already
+        m.game.sound(Some(450 * MS), 560 * MS, &tone(100, 4)); // half of it was there already
         m.game.quiet(1000 * MS);
         let t = &all(&mut m)[0];
         assert_eq!(t.len(), 900);

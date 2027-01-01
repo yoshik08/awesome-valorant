@@ -17,10 +17,13 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use sv_shared::highlights::{Moment, Tracker};
 use sv_shared::killfeed::{Corner, corner};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_DISPLAY_SETTINGS_MODE, EnumDisplaySettingsW, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFOEXW, MonitorFromWindow};
 use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFShutdown, MFStartup};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible};
+use windows::core::{BOOL, PCWSTR};
 
 pub use crate::sound::Options as Sound;
 
@@ -49,6 +52,8 @@ pub struct Options {
     pub after: u32,
     /// Look for kills.
     pub watch: bool,
+    /// Without a kill for this many seconds a fight is over, when nobody says that a round ended.
+    pub quiet: u32,
     /// For checks: without a graphics card, and as if it weren't NVIDIA's.
     pub allow_processor: bool,
     pub through_windows: bool,
@@ -200,6 +205,41 @@ impl Drop for Timer {
     }
 }
 
+/// The largest window on screen that belongs to this program, and the largest size its monitor can show.
+pub fn window_of(process: u32) -> Option<(isize, Option<(u32, u32)>)> {
+    struct Found(u32, HWND, i64);
+    unsafe extern "system" fn look(w: HWND, p: LPARAM) -> BOOL {
+        // SAFETY: `p` is the structure below, which outlives the enumeration.
+        unsafe {
+            let (f, mut owner, mut r) = (&mut *(p.0 as *mut Found), 0, RECT::default());
+            GetWindowThreadProcessId(w, Some(&mut owner));
+            if owner == f.0 && IsWindowVisible(w).as_bool() && GetWindowRect(w, &mut r).is_ok() {
+                let size = i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
+                if size > f.2 {
+                    (f.1, f.2) = (w, size);
+                }
+            }
+            true.into()
+        }
+    }
+    let mut f = Found(process, HWND::default(), 64 * 64);
+    unsafe { _ = EnumWindows(Some(look), LPARAM((&raw mut f) as isize)) };
+    (!f.1.is_invalid()).then(|| (f.1.0 as isize, panel_of(f.1)))
+}
+
+fn panel_of(window: HWND) -> Option<(u32, u32)> {
+    unsafe {
+        let mut m = MONITORINFOEXW::default();
+        m.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), (&raw mut m).cast()).ok().ok()?;
+        let mode = |n| {
+            let mut d = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+            EnumDisplaySettingsW(PCWSTR(m.szDevice.as_ptr()), ENUM_DISPLAY_SETTINGS_MODE(n), &mut d).as_bool().then_some((d.dmPelsWidth, d.dmPelsHeight))
+        };
+        (0..).map_while(mode).max_by_key(|s| u64::from(s.0) * u64::from(s.1))
+    }
+}
+
 // ---------- the picture ----------
 
 enum End {
@@ -303,7 +343,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
 
     let second = |s: u32| i64::from(s) * SECOND;
     let key = second(o.key.max(5));
-    let rules = Rules { before: second(o.before), after: second(o.after), join: 3 * SECOND, quiet: 110 * SECOND, longest: LONGEST * SECOND };
+    let rules = Rules { before: second(o.before), after: second(o.after), join: 3 * SECOND, quiet: second(o.quiet), longest: LONGEST * SECOND };
     let tracks = o.sound.as_ref().map_or(Vec::new(), |s| sound::formats(s.microphone.is_some()));
     let mut ring = Ring::new(rules.memory(key), tracks.len());
     let mut plan = Plan::new(rules, *takes);

@@ -77,6 +77,7 @@ fn a_clip_is_whole_and_knows_what_it_is() {
         assert_eq!(read_note(&mut f).unwrap(), (br#"{"a":1}"#.to_vec(), b"photo".to_vec()));
         write_note(&mut f, br#"{"a":1,"b":"longer"}"#).unwrap();
         assert_eq!(read_note(&mut f).unwrap(), (br#"{"a":1,"b":"longer"}"#.to_vec(), b"photo".to_vec()));
+        assert_eq!(read_words(&mut f).unwrap(), br#"{"a":1,"b":"longer"}"#);
         assert!(write_note(&mut f, &[b'x'; 9000]).is_err());
     }
 }
