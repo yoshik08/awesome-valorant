@@ -279,3 +279,41 @@ pub fn microphones() -> Vec<(String, String)> {
     }
     found
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+
+    /// A click at half a second, through Windows' encoder. Prints the frames, so another decoder can say where it is.
+    #[test]
+    fn the_encoders_delay_is_known() {
+        let wine = unsafe { GetModuleHandleW(windows::core::w!("ntdll.dll")) }
+            .ok()
+            .and_then(|m| unsafe { windows::Win32::System::LibraryLoader::GetProcAddress(m, windows::core::s!("wine_get_version")) })
+            .is_some();
+        if wine {
+            return; // It has no such encoder.
+        }
+        unsafe {
+            _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
+        }
+        let aac = Aac::new().unwrap();
+        let mut pcm = vec![0i16; 48 * 1024 * CHANNELS];
+        for i in 24_000..24_016 {
+            (pcm[i * 2], pcm[i * 2 + 1]) = (30_000, 30_000);
+        }
+        let mut frames = Vec::new();
+        for (n, piece) in pcm.chunks(1024 * CHANNELS).enumerate() {
+            aac.encode(n as i64 * 1024 * SECOND / RATE, piece, |d| frames.push(d.to_vec())).unwrap();
+        }
+        assert!((40..=48).contains(&frames.len()), "{} frames", frames.len());
+        // Silence is small, and the click is where the large frames are.
+        let largest = frames.iter().enumerate().max_by_key(|f| f.1.len()).unwrap().0;
+        eprintln!("largest frame {largest}, sizes {:?}", frames.iter().map(Vec::len).collect::<Vec<_>>());
+        for f in &frames {
+            eprintln!("AAC {}", f.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        }
+    }
+}
