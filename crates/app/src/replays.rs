@@ -444,7 +444,7 @@ impl Replays {
                     .child(div().flex().items_center().gap(px(8.0)).t_sm().semibold().text_color(INK).child(map.map_or("Match".into(), |m| m.name)).children(
                         m.file.map(|b| div().rounded_full().bg(white(0.1)).px(px(8.0)).py(px(2.0)).t_2xs().semibold().text_color(alpha(INK, 0.8)).child(format!("Replay file · {}", fmt_bytes(b)))),
                     ))
-                    .child(div().mt(px(2.0)).truncate().t_xs().tabular().text_color(MUTED).child(if words.is_empty() { m.match_id[..8].to_owned() } else { words })),
+                    .child(div().mt(px(2.0)).truncate().t_xs().tabular().text_color(MUTED).child(if words.is_empty() { m.match_id.get(..8).unwrap_or(&m.match_id).to_owned() } else { words })),
             )
             .children(m.score.clone().map(|s| div().t_num(15.0).text_color(color).child(s)))
             .child(div().flex().size(px(36.0)).items_center().justify_center().rounded_full().bg(white(0.08)).group_hover("replay", |s| s.bg(white(0.2))).child(icon("play-fill", 14.0, INK)))

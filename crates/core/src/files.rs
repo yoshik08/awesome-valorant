@@ -64,6 +64,10 @@ pub(crate) fn freeze() {
     FROZEN.store(true, Ordering::SeqCst);
 }
 
+pub fn is_frozen() -> bool {
+    FROZEN.load(Ordering::SeqCst)
+}
+
 /// Temp file, flushed, then renamed over the old one. A failed write (a full disk) leaves the old file and no temp file.
 pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
     if FROZEN.load(Ordering::SeqCst) {

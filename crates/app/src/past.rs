@@ -178,7 +178,7 @@ impl Past {
         let mut cells = Vec::new();
         let wide = self.width.floor() - 2.0 - (columns - 1) as f32 * (w + 1.0);
         // GPUI cuts off at a straight edge, not at the panel's round corners.
-        let bottom = (b.items.len() - 1) / columns * columns;
+        let bottom = b.items.len().saturating_sub(1) / columns * columns;
         for (nth, i) in b.items.iter().enumerate() {
             let skin = (i.kind == "skin").then(|| i.skin_id.as_ref().and_then(|s| at.get(s)).or_else(|| at.get(&i.item_id)).map(|n| &c.skins[*n])).flatten();
             let extra = self.extras.get(&i.item_id).filter(|_| skin.is_none()).and_then(|(l, n)| lists(&c)[usize::from(*l)].get(*n as usize));

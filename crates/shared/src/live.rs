@@ -418,7 +418,8 @@ impl Names {
         let mut out: Vec<String> = Vec::new();
         for w in raw.split_whitespace() {
             let roman = out.last().is_some_and(|b| b == "Act") && w.chars().all(|c| "ivx".contains(c));
-            out.push(if roman { w.to_uppercase() } else { w[..1].to_uppercase() + &w[1..] });
+            let first = w.chars().next().map_or(0, char::len_utf8);
+            out.push(if roman { w.to_uppercase() } else { w[..first].to_uppercase() + &w[first..] });
         }
         Some(out.join(" "))
     }
@@ -816,6 +817,12 @@ pub fn view(raw: &Raw, me: &str, names: &Names, known: &Known) -> Live {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_acts_name_may_hold_any_letter() {
+        let n = Names::read(&json!({ "seasons": [{ "id": "a", "name": "ACT – été III", "type": "Act" }] }));
+        assert_eq!(n.act_label("a").unwrap(), "Act – Été Iii");
+    }
 
     #[test]
     fn a_map_in_another_folder_is_still_that_map() {

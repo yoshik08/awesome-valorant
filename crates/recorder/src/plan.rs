@@ -104,6 +104,8 @@ struct Take {
     round: Option<i64>,
     /// Nothing is added any more.
     closing: bool,
+    /// When its round was over. A kill from before that may still be on its way: it is seen half a second late.
+    over: Option<i64>,
     /// The part being written, and up to where each track was.
     part: usize,
     sent: Option<Vec<i64>>,
@@ -136,6 +138,8 @@ pub struct Closed {
     pub round: Option<i64>,
 }
 
+/// A round's last kill is known this long after the round ended, or never.
+const LAST_KILL: i64 = 2 * SECOND;
 /// Pictures leave the encoder a little after they were taken.
 const LATE: i64 = SECOND / 2;
 
@@ -159,7 +163,7 @@ impl Plan {
 
     fn begin(&mut self, manual: bool, part: (i64, i64), kills: Vec<(i64, bool)>) -> u64 {
         self.next += 1;
-        self.takes.push(Take { id: self.next, manual, parts: vec![part], kills, round: self.round, closing: manual, part: 0, sent: None });
+        self.takes.push(Take { id: self.next, manual, parts: vec![part], kills, round: self.round, closing: manual, over: None, part: 0, sent: None });
         self.next
     }
 
@@ -169,7 +173,7 @@ impl Plan {
         let (from, to) = (at - r.before, at + r.after);
         if let Some(t) = self.open() {
             let more = to - from.max(t.end());
-            if t.kills.last().is_some_and(|k| at - k.0 > r.quiet) || t.length() + more > r.longest {
+            if t.over.is_some_and(|o| at > o) || t.kills.last().is_some_and(|k| at - k.0 > r.quiet) || t.length() + more > r.longest {
                 t.closing = true;
             } else {
                 t.kills.push((at, sure));
@@ -185,12 +189,12 @@ impl Plan {
         self.begin(false, (from, to), vec![(at, sure)])
     }
 
-    /// Rounds played so far. Another number: the next kill is another round's.
-    pub fn round(&mut self, n: i64) {
+    /// Rounds played so far. Another number: every kill from `now` on is another round's.
+    pub fn round(&mut self, n: i64, now: i64) {
         if self.round.replace(n).is_some_and(|before| before != n)
             && let Some(t) = self.open()
         {
-            t.closing = true;
+            t.over.get_or_insert(now);
         }
     }
 
@@ -219,7 +223,7 @@ impl Plan {
     pub fn work(&mut self, ring: &Ring, now: i64) -> Vec<Job> {
         let (mut jobs, quiet) = (Vec::new(), self.rules.quiet);
         for t in &mut self.takes {
-            t.closing |= t.kills.last().is_some_and(|k| now - k.0 > quiet);
+            t.closing |= t.over.is_some_and(|o| now > o + LAST_KILL) || t.kills.last().is_some_and(|k| now - k.0 > quiet);
             while let Some(&(from, to)) = t.parts.get(t.part) {
                 let sent = match &mut t.sent {
                     Some(s) => s,
@@ -320,7 +324,7 @@ mod tests {
 
     #[test]
     fn one_round_is_one_take_without_the_walking() {
-        let (parts, closed, _) = play(140, vec![(20, kill), (23, kill), (60, kill), (130, |p, _| p.round(1))]);
+        let (parts, closed, _) = play(140, vec![(20, kill), (23, kill), (60, kill), (130, |p, now| p.round(1, now))]);
         // 19.5 - 8 = 11.5, so from the whole picture at 11, to 22.5 + 4. Then the third kill by itself.
         assert_eq!(parts, [(1, vec![(11, 26), (51, 63)])]);
         assert_eq!(closed.len(), 1);
@@ -329,10 +333,28 @@ mod tests {
 
     #[test]
     fn a_new_round_and_a_long_silence_end_a_take() {
-        let round = |p: &mut Plan, now: i64| p.round(now / SECOND / 30);
+        let round = |p: &mut Plan, now: i64| p.round(now / SECOND / 30, now);
         let (parts, closed, _) = play(200, vec![(1, round), (20, kill), (31, round), (40, kill), (130, kill)]);
         assert_eq!(parts.iter().map(|p| p.1.len()).collect::<Vec<_>>(), [1, 1, 1]);
         assert_eq!(closed.iter().map(|c| (c.kills.len(), c.round)).collect::<Vec<_>>(), [(1, Some(0)), (1, Some(1)), (1, Some(1))]);
+    }
+
+    #[test]
+    fn a_rounds_last_kill_may_be_seen_after_its_end() {
+        // The score changes at 22, and a moment later the list shows the kill that ended the round.
+        let (_, closed, _) = play(
+            100,
+            vec![
+                (1, |p, now| p.round(0, now)),
+                (20, kill),
+                (22, |p, now| {
+                    p.round(1, now);
+                    p.kill(now - SECOND / 2, true);
+                }),
+                (23, kill),
+            ],
+        );
+        assert_eq!(closed.iter().map(|c| (c.kills.len(), c.round)).collect::<Vec<_>>(), [(2, Some(0)), (1, Some(1))]);
     }
 
     #[test]

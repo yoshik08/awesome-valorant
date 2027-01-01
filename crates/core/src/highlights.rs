@@ -165,10 +165,14 @@ struct Now {
     key: Option<HotKey>,
     /// The wishes it was started with.
     with: Option<Wishes>,
+    /// And the game's window.
+    target: Option<Target>,
     played: i64,
     /// Takes that were decided on and aren't in their place yet.
     decided: HashMap<u64, Info>,
     told: BTreeSet<String>,
+    /// The app is ending: nothing begins any more.
+    over: bool,
 }
 
 pub struct Highlights {
@@ -214,7 +218,9 @@ impl Highlights {
         };
         let stop = {
             let mut n = self.now();
-            let goes_on = game.is_some_and(|g| g.id == n.scene.match_id) && n.with.as_ref() == Some(&w);
+            // The game may have crashed and come back in the middle of its match: then it has another window.
+            let lost = n.running.as_ref().is_some_and(|r| !r.status().recording) && self.camera.game().is_some_and(|t| n.target.is_some_and(|old| (old.window, old.process) != (t.window, t.process)));
+            let goes_on = game.is_some_and(|g| g.id == n.scene.match_id) && n.with.as_ref() == Some(&w) && !lost;
             if goes_on { None } else { Some((n.key.take(), n.running.take())).filter(|o| o.1.is_some()) }
         };
         if stop.is_some() {
@@ -230,6 +236,9 @@ impl Highlights {
         let me = g.mine.iter().chain(&g.theirs).find(|r| r.is_me);
         let starts = {
             let mut n = self.now();
+            if n.over {
+                return;
+            }
             if n.scene.match_id != g.id {
                 (n.played, n.told) = (-1, BTreeSet::new());
             }
@@ -247,11 +256,13 @@ impl Highlights {
             self.begin(w);
         }
         let mut n = self.now();
-        if n.played != g.rounds
+        // In team deathmatch the score counts kills: that would end a clip in the middle of a fight.
+        let played = if n.scene.rounds { g.rounds } else { 0 };
+        if n.played != played
             && let Some(r) = &n.running
         {
-            r.round(g.rounds);
-            n.played = g.rounds;
+            r.round(played);
+            n.played = played;
         }
     }
 
@@ -273,6 +284,7 @@ impl Highlights {
             before: w.before,
             after: w.after,
             watch: !w.events.is_empty() && (rounds || w.endless),
+            comes_back: !rounds,
             // Where nobody waits for the next round, ten seconds make a fight.
             quiet: if rounds { 110 } else { 10 },
             allow_processor: false,
@@ -282,7 +294,12 @@ impl Highlights {
         match self.camera.start(o, Arc::new(Shelf { id: random_hex(4), all: Arc::downgrade(&me) })) {
             Ok(r) => {
                 let key = w.key.filter(|_| self.camera.has_keys());
-                (self.now().running, self.now().with) = (Some(r), Some(w));
+                {
+                    let mut n = self.now();
+                    (n.running, n.with, n.target) = (Some(r), Some(w), Some(t));
+                    // It doesn't know the round yet.
+                    n.played = -1;
+                }
                 if let Some((code, _)) = key {
                     let me = self.me.clone();
                     let pressed = move || {
@@ -329,7 +346,7 @@ impl Highlights {
         let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
         let all = {
             let mut n = self.now();
-            n.with = None;
+            (n.with, n.over) = (None, true);
             (n.key.take(), n.running.take())
         };
         drop(all);
@@ -500,7 +517,15 @@ impl Highlights {
                         _ = std::fs::remove_file(f.path());
                     }
                 }
-                let (old, new): (Vec<Clip>, Vec<Clip>) = read_folder(&s.waiting).into_iter().partition(|c| now - c.info.at > WAITS);
+                // Your folder couldn't be reached when these were done.
+                let (done, left): (Vec<Clip>, Vec<Clip>) = read_folder(&s.waiting).into_iter().partition(|c| c.info.state == State::Kept);
+                for c in done {
+                    let _one = s.shelf();
+                    if let Err(e) = s.put_away(&c.file, &c.info) {
+                        log::warn!("clips: one still can’t be put into your folder ({e})");
+                    }
+                }
+                let (old, new): (Vec<Clip>, Vec<Clip>) = left.into_iter().partition(|c| now - c.info.at > WAITS);
                 old.iter().for_each(|c| _ = std::fs::remove_file(&c.file));
                 new.into_iter().filter_map(|c| c.info.match_id).collect::<BTreeSet<String>>()
             })
@@ -572,7 +597,9 @@ impl Keeper for Shelf {
             Ok(_) => {}
             Err(e) => {
                 log::error!("clips: a clip couldn’t be put into your folder ({e})");
-                all.trouble("A clip couldn’t be put into your clips folder. Check the folder in Settings › Clips.");
+                // It waits beside the others, and is put away at the next start.
+                _ = std::fs::rename(&file, file.with_extension("mp4"));
+                all.trouble("A clip couldn’t be put into your clips folder. Check the folder in Settings › Clips. The clip is safe and gets there at the next start.");
             }
         }
     }
@@ -672,17 +699,21 @@ mod tests {
         rounds: Arc<Mutex<Vec<i64>>>,
         saves: Arc<Mutex<u32>>,
         running: Arc<Mutex<i32>>,
+        /// The game's window; another one after it crashed.
+        window: Arc<Mutex<isize>>,
     }
-    struct Reel(Arc<Mutex<Vec<i64>>>, Arc<Mutex<u32>>, Arc<Mutex<i32>>);
+    /// The last two: the window that is there, and the one being recorded.
+    struct Reel(Arc<Mutex<Vec<i64>>>, Arc<Mutex<u32>>, Arc<Mutex<i32>>, Arc<Mutex<isize>>, isize);
 
     impl Camera for Arc<Film> {
         fn game(&self) -> Option<Target> {
-            Some(Target { window: 7, process: 8, panel: None })
+            Some(Target { window: 7 + *self.window.lock().unwrap(), process: 8, panel: None })
         }
         fn start(&self, o: Options, keeper: Arc<dyn Keeper>) -> Result<Box<dyn Running>, String> {
+            let window = o.window;
             self.started.lock().unwrap().push((o, keeper));
             *self.running.lock().unwrap() += 1;
-            Ok(Box::new(Reel(self.rounds.clone(), self.saves.clone(), self.running.clone())))
+            Ok(Box::new(Reel(self.rounds.clone(), self.saves.clone(), self.running.clone(), self.window.clone(), window)))
         }
         fn has_keys(&self) -> bool {
             false
@@ -696,7 +727,7 @@ mod tests {
             *self.1.lock().unwrap() += 1;
         }
         fn status(&self) -> Status {
-            Status { recording: true, ..Default::default() }
+            Status { recording: 7 + *self.3.lock().unwrap() == self.4, ..Default::default() }
         }
     }
     impl Drop for Reel {
@@ -821,18 +852,33 @@ mod tests {
         assert!(s.all.save() && *s.film.saves.lock().unwrap() == 1);
         let o = s.film.started.lock().unwrap()[0].0.clone();
         assert!(o.watch && o.window == 7 && o.key == 30 && o.quiet == 110 && o.sound.is_some_and(|x| x.process == 8));
+        assert!(!o.comes_back);
+        // The game crashed and is back in the same match, in another window.
+        *s.film.window.lock().unwrap() = 1;
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        assert_eq!((running(), s.film.started.lock().unwrap().iter().map(|o| o.0.window).collect::<Vec<_>>()), (1, vec![7, 8]));
+        assert_eq!(*s.film.rounds.lock().unwrap(), [0, 1, 1], "the new recording knows the round");
         // Another setting starts it anew; switched off, it ends in the middle of the match.
         s.wishes.lock().unwrap().fps = 120;
         s.all.follow(&game("m1", "competitive", 1), Some("me"));
-        assert_eq!((running(), s.film.started.lock().unwrap().len()), (1, 2));
+        assert_eq!((running(), s.film.started.lock().unwrap().len()), (1, 3));
         s.wishes.lock().unwrap().on = false;
         s.all.follow(&game("m1", "competitive", 1), Some("me"));
         assert_eq!(running(), 0);
         s.wishes.lock().unwrap().on = true;
         s.all.follow(&game("m2", "deathmatch", 0), Some("me"));
-        assert!(!s.film.started.lock().unwrap().last().unwrap().0.watch, "no clips by themselves in deathmatch");
+        let o = s.film.started.lock().unwrap().last().unwrap().0.clone();
+        assert!(!o.watch && o.comes_back, "no clips by themselves in deathmatch");
+        let told = s.film.rounds.lock().unwrap().len();
+        s.all.follow(&game("m2", "deathmatch", 7), Some("me"));
+        assert_eq!(s.film.rounds.lock().unwrap().len(), told, "the score isn't a round there");
         s.all.follow(&Live::Menus, Some("me"));
         assert_eq!((running(), s.all.last_match().as_deref()), (0, Some("m2")));
+        // The app ends in the middle of a match, and a last look at it comes in late.
+        s.all.stop();
+        s.all.follow(&game("m3", "competitive", 0), Some("me"));
+        assert_eq!(running(), 0);
     }
 
     #[test]
@@ -935,6 +981,21 @@ mod tests {
         std::fs::write(waiting.join("half.part"), "x").unwrap();
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(s.all.catch_up());
         assert_eq!(s.names("waiting").len(), 1, "{:?}", s.names("waiting"));
+    }
+
+    #[test]
+    fn a_clip_survives_a_folder_that_cant_be_reached() {
+        let s = set("clips-folder");
+        let good = s.wishes.lock().unwrap().folder.clone();
+        std::fs::write(s.dir.path().join("file"), "x").unwrap();
+        s.wishes.lock().unwrap().folder = s.dir.path().join("file").join("Clips");
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        // Older than what waits for Riot may get: this one waits for your folder.
+        assert!(s.take(1, 1_700_000_000_000, &[(500, true), (2500, true), (3000, true)], false));
+        assert!(s.names("waiting").len() == 1 && s.news.lock().unwrap().iter().any(|n| n.contains("clips folder")));
+        s.wishes.lock().unwrap().folder = good;
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(s.all.catch_up());
+        assert!(s.names("waiting").is_empty() && s.names("Clips").len() == 1, "{:?}", s.names("Clips"));
     }
 
     #[test]

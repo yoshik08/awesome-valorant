@@ -86,6 +86,14 @@ impl Recovery {
     fn restored(r: Result<usize, String>, b: &Arc<Backend>, cx: &mut App) {
         match r {
             Ok(_) => start_again(cx),
+            // Some of it is in place, and what this process holds would undo that: nothing is saved from here on.
+            Err(e) if sv_core::files::is_frozen() => {
+                log::error!("restore stopped halfway: {e}");
+                b.toast(
+                    Level::Error,
+                    format!("The restore stopped halfway: {e}. Quit Awesome Valorant and start it again, nothing is saved until then. Your data from before is in the list as “Before a restore”."),
+                );
+            }
             Err(e) => b.toast(Level::Error, e),
         }
     }

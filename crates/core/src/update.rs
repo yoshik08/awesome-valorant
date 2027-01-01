@@ -137,6 +137,7 @@ impl Updater {
         let total = r.size.or(a.length).unwrap_or(0);
         _ = std::fs::create_dir_all(&self.dir);
         // Only this one stays: an older download is worth nothing.
+        *self.ready.lock().unwrap() = None;
         for old in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
             _ = std::fs::remove_file(old.path());
         }

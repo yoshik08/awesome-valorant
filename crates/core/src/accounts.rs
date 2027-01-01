@@ -465,8 +465,15 @@ impl Accounts {
     /// "Sign in again" on an account that is already saved.
     pub async fn sign_in_again(&self, id: &str, r: &AuthRedirect, cookies: &[ValCookie]) -> Result<(), CompleteError> {
         let mut acct = self.state().find(id).cloned().ok_or(CompleteError::Gone)?;
+        let before = acct.puuid.clone();
         let tokens = self.complete(&mut acct, r).await?;
-        self.signed_in(acct, tokens, cookies, false);
+        let other = before.is_some() && before != acct.puuid;
+        if other {
+            // Somebody else signed in on Riot's page: that is another account, and this one stays as it was.
+            log::info!("signed in to another account than the one that was asked for");
+            acct = StoredAccount { id: random_hex(6), added_at: self.time.wall_ms(), other: Default::default(), ..acct };
+        }
+        self.signed_in(acct, tokens, cookies, other);
         Ok(())
     }
 
@@ -500,17 +507,21 @@ impl Accounts {
             if found && !matches!(s.status_of(id), AccountStatus::Ok | AccountStatus::Expired) {
                 s.status.insert(id.into(), AccountStatus::Recovering);
             }
-            found
+            s.find(id).map(|a| a.last_ok_at)
         };
-        if !known {
+        let Some(ok_before) = known else {
             return false;
-        }
+        };
         self.emit(AccountEvent::Changed);
         let a = self.reauth.attempt(id.to_owned()).await;
         // The account's data as it is now, not from before the wait.
         let Some(mut acct) = self.state().find(id).cloned() else {
             return false;
         };
+        // You signed in yourself while this was on its way: what Riot said to the old cookies counts for nothing now.
+        if acct.last_ok_at != ok_before {
+            return self.fresh(id).is_some();
+        }
         let redirect = match (a.outcome, a.redirect) {
             (ReauthOutcome::Ok, Some(r)) => r,
             (ReauthOutcome::LoginRequired, _) => {
@@ -964,6 +975,47 @@ mod tests {
         assert!(!p.await);
         assert!(t.a.list().is_empty() && !t.a.has_account());
         assert!(t.a.sso_cookies(ID).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_account_on_riots_page_doesnt_replace_this_one() {
+        let d = TempDir::new("accounts");
+        files::write_json(&d.path().join("accounts.json"), &json!({ "accounts": [{ "id": ID, "puuid": "puuid-9", "name": "Other", "tag": "1", "region": "eu", "addedAt": 1 }], "activeId": ID }))
+            .unwrap();
+        let t = rig(&d, "run1", 0.0);
+        let r = AuthRedirect { access_token: "at".into(), id_token: "id".into(), expires_in: 3600 };
+        t.a.sign_in_again(ID, &r, &[ssid()]).await.unwrap();
+        let l = t.a.list();
+        assert_eq!(l.iter().map(|a| (a.puuid.as_deref().unwrap(), a.name.as_deref().unwrap(), a.active)).collect::<Vec<_>>(), [("puuid-9", "Other", false), ("puuid-1", "Mintie", true)]);
+        assert_ne!(l[1].id, ID);
+    }
+
+    /// You sign in on Riot's page while the silent try is on its way; then Riot says no to the old cookies.
+    struct Meanwhile(Arc<Mutex<Weak<Accounts>>>);
+
+    impl Reauth for Meanwhile {
+        fn attempt(&self, id: String) -> BoxFuture<'static, Attempt> {
+            let a = self.0.lock().unwrap().upgrade().unwrap();
+            async move {
+                let r = AuthRedirect { access_token: "at".into(), id_token: "id".into(), expires_in: 3600 };
+                a.sign_in_again(&id, &r, &[ssid()]).await.unwrap();
+                Attempt { outcome: LOGIN, redirect: None, cookies: Vec::new() }
+            }
+            .boxed()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_late_no_doesnt_undo_your_own_sign_in() {
+        let d = TempDir::new("accounts");
+        let t = rig(&d, "run1", 1.0);
+        let me = Arc::new(Mutex::new(Weak::new()));
+        let o = AccountsOptions { file: t.file.clone(), jars: Jars::new(d.path().join("sign-in")), urls: AuthUrls::real(), http: t.riot.clone(), time: t.time.clone(), on_event: Box::new(|_| {}) };
+        let a = Accounts::load_with(o, Box::new(Meanwhile(me.clone())));
+        *me.lock().unwrap() = Arc::downgrade(&a);
+        assert!(a.silent_reauth(ID).await);
+        assert_eq!(a.list()[0].status, AccountStatus::Ok);
+        assert!(a.tokens_for(ID).await.is_some());
     }
 
     #[tokio::test(start_paused = true)]

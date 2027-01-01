@@ -712,7 +712,7 @@ impl MasteryScreen {
                 .border_color(white(0.06))
                 .py(px(10.0))
                 .child(div().t_sm().text_color(alpha(INK, 0.9)).child(name))
-                .child(div().t_xs().text_color(MUTED).child(id.as_ref().map_or(none.to_owned(), |i| format!("Equipped · unnamed item {}", &i[..8]))))
+                .child(div().t_xs().text_color(MUTED).child(id.as_ref().map_or(none.to_owned(), |i| format!("Equipped · unnamed item {}", i.get(..8).unwrap_or(i)))))
         };
         div()
             .flex()
@@ -758,7 +758,7 @@ impl MasteryScreen {
                     .bg(white(0.05))
                     .p(px(16.0))
                     .child(div().t_num(24.0).text_color(INK).child(fmt_num(s.value as i64)))
-                    .child(div().mt(px(4.0)).t_xs().text_color(MUTED).child(s.stat_id.as_ref().map_or("Empty slot".into(), |i| format!("Unnamed stat · {}", &i[..8]))))
+                    .child(div().mt(px(4.0)).t_xs().text_color(MUTED).child(s.stat_id.as_ref().map_or("Empty slot".into(), |i| format!("Unnamed stat · {}", i.get(..8).unwrap_or(i)))))
             }))
         };
         let chips = stats().enumerate().map(|(i, (name, need))| {

@@ -264,7 +264,8 @@ impl VideoPlayer {
 
     pub fn seek(&mut self, to: f64, cx: &mut Context<Self>) {
         let Some((p, _)) = &self.player else { return };
-        p.seek(to.clamp(0.0, self.status.duration));
+        let to = to.clamp(0.0, self.status.duration);
+        p.seek(to);
         self.status.time = to;
         self.poke(cx);
     }

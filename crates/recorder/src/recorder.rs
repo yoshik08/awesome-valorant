@@ -52,6 +52,8 @@ pub struct Options {
     pub after: u32,
     /// Look for kills.
     pub watch: bool,
+    /// You come back after dying, as in Deathmatch: nobody else's kills are ever on your screen.
+    pub comes_back: bool,
     /// Without a kill for this many seconds a fight is over, when nobody says that a round ended.
     pub quiet: u32,
     /// For checks: without a graphics card, and as if it weren't NVIDIA's.
@@ -329,13 +331,15 @@ fn picture(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, keepe
 #[derive(Default)]
 struct Alive {
     died: Option<i64>,
+    /// When a new round began.
+    back: Option<i64>,
 }
 
 impl Alive {
     /// Whether a kill at `at` is yours for sure.
     fn sure(&self, at: i64) -> bool {
         // A kill in the same moment, or a while later, when the next round has long begun.
-        self.died.is_none_or(|d| at < d + SECOND || at > d + 100 * SECOND)
+        self.died.is_none_or(|d| at < d + SECOND || at > d + 100 * SECOND || self.back.is_some_and(|b| b > d && at >= b))
     }
 }
 
@@ -368,7 +372,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
     let mut ring = Ring::new(rules.memory(key), tracks.len());
     let mut plan = Plan::new(rules, kept.takes);
     if let Some(n) = kept.round {
-        plan.round(n);
+        plan.round(n, now());
     }
     // Sound from before this picture belongs to another one.
     while sounds.try_recv().is_ok() {}
@@ -416,9 +420,11 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
             match c {
                 Command::Save => wanted = Some(plan.save(now(), key)),
                 Command::Round(n) => {
-                    plan.round(n);
-                    kept.round = Some(n);
-                    alive.died = None;
+                    // Said again after a change of the picture's size: no new round.
+                    if kept.round.replace(n) != Some(n) {
+                        alive.back = Some(now());
+                    }
+                    plan.round(n, now());
                 }
                 Command::Stop => stop = true,
             }
@@ -454,7 +460,7 @@ fn session(o: &Options, inbox: &Receiver<Command>, status: &Mutex<Status>, files
                                 wanted = Some(plan.kill(at * 10_000, sure));
                                 kills += 1;
                             }
-                            Moment::Death(at) => alive.died = Some(at * 10_000),
+                            Moment::Death(at) => alive.died = (!o.comes_back).then_some(at * 10_000),
                         }
                     }
                 } else if pts - looked_at >= SECOND / 4 {
@@ -638,5 +644,24 @@ fn done(c: &Closed, o: &Open) -> Done {
         parts: o.parts.iter().map(|p| (ms(p.0), clock - ms(here - p.1))).collect(),
         length: ms(length),
         kills: c.kills.iter().filter_map(|k| Some((ms(place(k.0)?), k.1))).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn after_dying_kills_are_a_teammates_until_the_next_round() {
+        let s = |t: i64| t * SECOND;
+        let mut a = Alive::default();
+        assert!(a.sure(s(5)));
+        a.died = Some(s(10));
+        assert!(a.sure(s(10)) && !a.sure(s(20)) && a.sure(s(120)), "both at once, watching, and long after");
+        a.back = Some(s(40));
+        // The teammate's last kill is seen only after the round has ended.
+        assert!(!a.sure(s(39)) && a.sure(s(41)));
+        a.died = Some(s(50));
+        assert!(!a.sure(s(60)), "dead again");
     }
 }
