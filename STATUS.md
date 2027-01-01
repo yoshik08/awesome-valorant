@@ -2,6 +2,23 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
+## 2027-01-01: clips (branch `claude/clips`, not released)
+
+Built on Linux, tried on GitHub's Windows machine. **Never run on a PC with a graphics card, and never over the real game.**
+
+| Piece | Tested |
+| --- | --- |
+| Finding your kills | 157 real frames of somebody's recording, labelled by hand: 156 right, none false. 5,202 pictures of scenery: none false |
+| Recording a window with its sound, kills to clip, the key, little pictures | on a real Windows with a pretend game: three kills became one clip of 10.3 s, the key's clip 5.4 s, both played by Windows' own decoder |
+| MP4: parts, several sound tracks, trimming, notes inside | unit tests, and ffmpeg without a complaint |
+| Riot's details: clutch, knife, first blood, clocks that are off, a teammate's kills | made-up details only. The mock has no match clock, so there clips stay as they were |
+| The screen, its settings, the folder | looked at in Wine, which plays no video; the service by tests |
+| **NVIDIA, AMD and Intel chips** | **not run.** NVIDIA's structures were compared with its header |
+| **Use of processor, graphics card and memory, and FPS in Valorant** | **not measured** |
+| Windows 10 (the monitor instead of the window) | not run |
+
+Next, on the owner's PC: a Deathmatch or custom game with Clips on. Settings › Clips shows the chip, the memory and what was left out. Compare Valorant's own FPS graph with Clips on and off.
+
 ## 2026-12-30, evening: 1.0.0, and SexyVal 4.0.0
 
 Released: Awesome Valorant 1.0.0 here, and the same code as SexyVal 4.0.0 (`tools/edition.mjs`) for everyone who has SexyVal on Windows.

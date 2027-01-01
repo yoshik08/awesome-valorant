@@ -19,8 +19,6 @@ use windows::core::{GUID, HRESULT, HSTRING, Interface, Ref, implement};
 
 /// Bits a second for each track.
 const BITRATE: u32 = 192_000;
-/// Silence that the encoder puts in front: one frame of its own.
-const DELAY: i64 = AAC_FRAME;
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -239,7 +237,8 @@ pub fn run(o: &Options, stop: &AtomicBool, mut out: impl FnMut(usize, i64, &[u8]
                 let begin = *begin.get_or_insert(at);
                 for (n, (encoder, samples)) in encoders.iter().zip(&pieces).enumerate() {
                     encoder.encode(at, samples, |data| {
-                        out(n, begin + (frames[n] * AAC_FRAME - DELAY) * SECOND / RATE, data);
+                        // Windows' encoder puts no silence in front: the first frame is the first sound. A test watches that.
+                        out(n, begin + frames[n] * AAC_FRAME * SECOND / RATE, data);
                         frames[n] += 1;
                     })?;
                 }
@@ -283,15 +282,13 @@ pub fn microphones() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use crate::mp4::{VideoFormat, Writer, header_of, units};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 
-    /// A click at half a second, through Windows' encoder. Prints the frames, so another decoder can say where it is.
+    /// A click at half a second, through Windows' encoder, our file and Windows' decoder. It has to come out where it went in.
     #[test]
-    fn the_encoders_delay_is_known() {
-        let wine = unsafe { GetModuleHandleW(windows::core::w!("ntdll.dll")) }
-            .ok()
-            .and_then(|m| unsafe { windows::Win32::System::LibraryLoader::GetProcAddress(m, windows::core::s!("wine_get_version")) })
-            .is_some();
+    fn sound_stays_where_it_was() {
+        let wine = unsafe { GetModuleHandleW(windows::core::w!("ntdll.dll")) }.is_ok_and(|m| unsafe { GetProcAddress(m, windows::core::s!("wine_get_version")) }.is_some());
         if wine {
             return; // It has no such encoder.
         }
@@ -299,21 +296,62 @@ mod tests {
             _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
         }
+        let mut pcm = vec![0i16; 48 * AAC_FRAME as usize * CHANNELS];
+        pcm[24_000 * CHANNELS..24_016 * CHANNELS].fill(30_000);
         let aac = Aac::new().unwrap();
-        let mut pcm = vec![0i16; 48 * 1024 * CHANNELS];
-        for i in 24_000..24_016 {
-            (pcm[i * 2], pcm[i * 2 + 1]) = (30_000, 30_000);
-        }
         let mut frames = Vec::new();
-        for (n, piece) in pcm.chunks(1024 * CHANNELS).enumerate() {
-            aac.encode(n as i64 * 1024 * SECOND / RATE, piece, |d| frames.push(d.to_vec())).unwrap();
+        for (n, piece) in pcm.chunks(AAC_FRAME as usize * CHANNELS).enumerate() {
+            aac.encode(n as i64 * AAC_FRAME * SECOND / RATE, piece, |d| frames.push(d.to_vec())).unwrap();
         }
         assert!((40..=48).contains(&frames.len()), "{} frames", frames.len());
-        // Silence is small, and the click is where the large frames are.
-        let largest = frames.iter().enumerate().max_by_key(|f| f.1.len()).unwrap().0;
-        eprintln!("largest frame {largest}, sizes {:?}", frames.iter().map(Vec::len).collect::<Vec<_>>());
-        for f in &frames {
-            eprintln!("AAC {}", f.iter().map(|b| format!("{b:02x}")).collect::<String>());
+
+        let (mut pictures, mut now) = (Vec::new(), Vec::new());
+        for u in units(include_bytes!("../tests/data/tiny.h264")) {
+            now.extend([0, 0, 0, 1]);
+            now.extend(u);
+            if matches!(u[0] & 31, 1 | 5) {
+                pictures.push((u[0] & 31 == 5, std::mem::take(&mut now)));
+            }
         }
+        let file = std::env::temp_dir().join(format!("sv-click-{}.mp4", std::process::id()));
+        let video = VideoFormat { width: 192, height: 108, fps: 30, header: header_of(&pictures[0].1) };
+        let mut w = Writer::new(std::fs::File::create(&file).unwrap(), &video, &formats(false), 10, 0).unwrap();
+        for (i, (key, data)) in pictures.iter().enumerate() {
+            w.video(i as i64 * SECOND / 30, *key, data).unwrap();
+        }
+        for (i, f) in frames.iter().enumerate() {
+            w.sound(0, i as i64 * AAC_FRAME * SECOND / RATE, f).unwrap();
+        }
+        w.finish(None, b"", b"").unwrap();
+
+        let mut heard: Vec<i16> = Vec::new();
+        let mut begin = None;
+        unsafe {
+            let reader = MFCreateSourceReaderFromURL(&HSTRING::from(file.as_path()), None).unwrap();
+            let stream = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+            let t = MFCreateMediaType().unwrap();
+            t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).unwrap();
+            t.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_PCM).unwrap();
+            reader.SetCurrentMediaType(stream, None, &t).unwrap();
+            loop {
+                let (mut flags, mut time, mut sample) = (0, 0, None);
+                reader.ReadSample(stream, 0, None, Some(&mut flags), Some(&mut time), Some(&mut sample)).unwrap();
+                if let Some(s) = sample {
+                    begin.get_or_insert(time);
+                    let (b, mut at, mut n) = (s.ConvertToContiguousBuffer().unwrap(), std::ptr::null_mut(), 0);
+                    b.Lock(&mut at, None, Some(&mut n)).unwrap();
+                    heard.extend(std::slice::from_raw_parts(at.cast::<i16>(), n as usize / 2));
+                    b.Unlock().unwrap();
+                }
+                if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                    break;
+                }
+            }
+        }
+        _ = std::fs::remove_file(&file);
+        let loudest = heard.iter().step_by(CHANNELS).enumerate().max_by_key(|s| s.1.unsigned_abs()).unwrap().0 as i64;
+        let at = begin.unwrap() * RATE / SECOND + loudest;
+        eprintln!("the click went in at 24000 and came out at {at}");
+        assert!((at - 24_008).abs() < 96, "2 ms at most, but it is at {at}");
     }
 }

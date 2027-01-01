@@ -2,6 +2,16 @@
 
 Each version’s part is shown once inside the app after an update. Short and plain: what changed for you.
 
+## 4.1.0
+
+### Clips
+- **Your best plays save themselves:** 3Ks, 4Ks, aces and clutches, and whatever else you tick. After the match each clip is checked against Riot's match details and named.
+- **F8 saves the last 30 seconds.** You can pick another key and another length.
+- Your graphics card's video chip does the recording. Only the last seconds are kept in memory, and the disk is used only around your kills.
+- Watch, rename, trim without losing quality, and copy a clip straight into Discord.
+- Only Valorant's window and sound are recorded, only during a match, and nothing leaves your PC. To find your kills the app looks at the kill list in its own recording.
+- It is off until you turn it on, under Clips.
+
 ## 4.0.0
 
 **SexyVal has been rebuilt from zero in Rust.** Same app, same screens, your data is all here. But the old one was a web browser dressed up as an app, and this one is a real Windows program.

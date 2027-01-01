@@ -58,6 +58,9 @@ use sv_shared::stretch::Res;
 use sv_shared::types::{AccountInfo, Catalog, CatalogStatus, ExtraKind, ShopBundle, ShopItem, ShopStatus, ShopView};
 use sv_shared::val_web::ValCookie;
 
+/// In your Videos folder. Not written at the place of use: there `tools/edition.mjs` turns the name into the data folder's.
+const CLIP_FOLDER: &str = "Awesome Valorant";
+
 /// Where this run keeps its data and whom it talks to.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -102,7 +105,7 @@ impl Config {
         let game_files = (mock.is_some() || sv_core::pc::is_real()).then(|| game.join("Config"));
         let sexyval = var("AV_SEXYVAL").map(PathBuf::from).or_else(|| own_data.then(|| PathBuf::from(var("APPDATA").unwrap_or_default()).join("SexyVal")));
         // Under your videos, where other programs look for them too.
-        let clips = if own_data { sv_core::highlights::videos().unwrap_or_else(|| data.clone()).join("Awesome Valorant") } else { data.join("Clips") };
+        let clips = if own_data { sv_core::highlights::videos().unwrap_or_else(|| data.clone()).join(CLIP_FOLDER) } else { data.join("Clips") };
         let val_base = if mock.is_some() { local("SEXYVAL_VAL_BASE") } else { Some(sv_core::val_web_sync::REAL_BASE.to_owned()) };
         // A copy started from some other folder can't replace itself.
         let installed = std::env::current_exe().is_ok_and(|e| e.with_file_name("Uninstall.exe").exists());

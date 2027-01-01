@@ -14,6 +14,7 @@ Windows 10 or 11, 64-bit. The installer is for your user only and needs no admin
 - **Collection:** every skin with its price, levels and variants as videos. What you own, what it cost, and your loadout with presets.
 - **Live match:** both teams with rank, peak, form, K/D and who queued together. Overlays show the map, your starting side and everyone's ranks. Set Valorant to Windowed Fullscreen for them.
 - **Career:** matches, rounds, agents and acts for you and the players you meet, an estimated MMR with what climbing takes, and a replay of any match on the minimap.
+- **Clips:** your 3Ks, 4Ks, aces and clutches saved by themselves, and F8 for the last 30 seconds. Recorded by your graphics card, kept on your PC.
 - **Lineups:** about 2,700 from Blitz.gg, for every agent and map, with a search.
 - **And:** missions and passes, agent mastery, party and friends, spending, backups.
 
@@ -25,7 +26,8 @@ Windows 10 or 11, 64-bit. The installer is for your user only and needs no admin
 
 ## What it never does
 
-- **It doesn't touch the game.** No injection, no memory or screen reading, no automation, nothing near Vanguard. The overlays are ordinary windows that let every click through.
+- **It doesn't touch the game.** No injection, no memory reading, no automation, nothing near Vanguard. The overlays are ordinary windows that let every click through.
+- **It records only when you switch Clips on**, only Valorant's window and sound, and only during a match. To find your kills it looks at the kill list in its own recording. Clips stay on your PC.
 - **It never sees your password.** You sign in on Riot's own page, or it uses the Riot Client on your PC. Tokens stay in memory; sign-in cookies are encrypted for your Windows user.
 - **It changes nothing on its own.** Party, loadout, Stretch and Boost act only when you press them.
 

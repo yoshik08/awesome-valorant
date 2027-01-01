@@ -2,6 +2,21 @@
 
 Newest first. Each one says why, so it isn't argued again next session.
 
+## 2027-01-01: clips
+
+- **"No screen reading" became "no memory reading", and says what Clips does** (owner's yes, 2027-01-01). Valorant tells no program about kills while you play, and [Riot blocks memory access for unknown apps](https://support.riotgames.com/en-us/riot/performance/game-memory-access-removed-for-third-party-apps) from October 6, 2026. So the recorder looks at the kill list in its own picture. Off until it is switched on. **Riot hasn't said this is fine:** that page wants the official API to be "the only allowed mechanism for retrieving game data" and doesn't mention recordings.
+- **The yellow frame, not your name:** the game frames your own rows, in every language. 156 of 157 real frames were read right, with no false kill in them nor in 5,202 pictures of scenery. A look takes 0.08 ms, four times a second.
+- **Riot's match details have the last word.** They bring clutch, first blood, knife, thrifty and flawless, and throw out a teammate's kills you watched while dead. The two clocks are lined up by the kills themselves. What lay in your folder already is never taken away, only renamed.
+- **Nothing is written until a kill.** The last seconds lie in memory, encoded (75 MB for 30 seconds at 1080p60). Full-match recordings would be 6 GB each. Fights far apart in one round become one clip without the walking.
+- **H.264, not HEVC or AV1:** Windows plays HEVC only with an add-on from its store, and Discord not everywhere.
+- **NVIDIA's driver is asked directly**, as Crust does. Its author says that takes a third less of the processor than through Windows; not measured here. Interface 12.2, because the owner's driver is 566.07 and newer ones still speak it.
+- **No chip, no clips.** The processor never encodes while somebody plays; only GitHub's test machine does it that way.
+- **Only the game's window and the game's sound.** No notification, no chat and no music can end up in a clip. On Windows 10 a window can't be recorded without a yellow border, so there it is the monitor, and only while the game is in front.
+- **A clip knows what it is:** kills, map and agent lie in the MP4 itself, in a box that players skip. No list that can get lost, and both editions of the app read each other's clips.
+- **The MP4 writer is our own**, 500 lines: the index in front without writing the file twice, parts, several sound tracks, and trimming without encoding again.
+- **The key is asked for from Windows** (`RegisterHotKey`), during matches only. A hook would see every key you press.
+- **Deaths and assists aren't offered.** Medal has them; they would be dozens of clips a match.
+
 ## 2026-12-30
 
 - **The installer is NSIS, for this user only**, and takes the switches electron-builder's take (`/S`, `--updated`, `--force-run`), so the updater can start it. It never ends the app by force: it waits, then asks. A new program is put beside the old one first, so a full disk leaves the old one working.
