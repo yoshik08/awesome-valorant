@@ -15,7 +15,8 @@ use windows::Win32::System::Com::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, w};
 
-const SIZE: (i32, i32) = (1280, 720);
+/// GitHub's monitors are 1024 wide, and nothing is drawn beyond their edge.
+const SIZE: (i32, i32) = (960, 540);
 type Row = (usize, f32);
 
 /// What the list shows at each second: (row, how wide). All are your kills.

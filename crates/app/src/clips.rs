@@ -221,7 +221,7 @@ impl ClipsView {
                         div()
                             .id(("clip-star", i))
                             .absolute()
-                            .right(px(8.0))
+                            .left(px(8.0))
                             .top(px(8.0))
                             .flex()
                             .size(px(28.0))
@@ -320,14 +320,16 @@ impl Render for ClipsView {
         }
         let me = cx.entity();
         out = out.child(
-            segmented("clip-filter", FILTERS, self.filter, move |i, _, cx| {
-                me.update(cx, |s, cx| {
-                    s.filter = i;
-                    s.scroll.jump(0.0);
-                    cx.notify();
+            div().flex().child(
+                segmented("clip-filter", FILTERS, self.filter, move |i, _, cx| {
+                    me.update(cx, |s, cx| {
+                        s.filter = i;
+                        s.scroll.jump(0.0);
+                        cx.notify();
+                    })
                 })
-            })
-            .small(),
+                .small(),
+            ),
         );
         let shown: Vec<&Clip> = all.iter().filter(|c| passes(c, self.filter)).collect();
         if shown.is_empty() {
@@ -726,9 +728,9 @@ impl Render for ClipSheet {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Clip, FILTERS, about, passes};
     use std::path::PathBuf;
-    use sv_shared::highlights::Info;
+    use sv_shared::highlights::{Event, Info};
 
     fn clip(events: &[Event], f: impl FnOnce(&mut Info)) -> Clip {
         let mut info = Info { events: events.to_vec(), agent: Some("Jett".into()), map: Some("Ascent".into()), queue: Some("competitive".into()), ..Default::default() };

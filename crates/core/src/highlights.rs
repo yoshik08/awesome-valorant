@@ -7,7 +7,7 @@
 use crate::hotkey::{HotKey, play_chirp};
 use crate::players::priority;
 use crate::riot::Session;
-use crate::time::{Time, local_date_time, random_hex};
+use crate::time::{Time, random_hex};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{File, OpenOptions};
@@ -131,8 +131,10 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// "31 Dec 2026, 18:53", in this PC's time.
     pub fn when(&self) -> String {
-        local_date_time(self.info.at)
+        let t = jiff::Timestamp::from_millisecond(self.info.at).unwrap_or_default().to_zoned(jiff::tz::TimeZone::system());
+        t.strftime("%-d %b %Y, %H:%M").to_string()
     }
 }
 
@@ -604,9 +606,9 @@ pub fn picture(file: &Path) -> Option<Vec<u8>> {
     mp4::read_note(&mut File::open(file).ok()?).ok().map(|n| n.1).filter(|p| !p.is_empty())
 }
 
-/// "2026-12-30 21.14": Windows allows no colon.
+/// "2026-12-30 21.14": sorts by itself, and Windows allows no colon.
 fn stamp(at: i64) -> String {
-    local_date_time(at).replace(':', ".").chars().take(16).collect()
+    jiff::Timestamp::from_millisecond(at).unwrap_or_default().to_zoned(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H.%M").to_string()
 }
 
 /// A name that no other file has. `mine` may keep the one it has.
