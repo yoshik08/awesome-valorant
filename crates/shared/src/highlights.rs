@@ -166,6 +166,9 @@ pub struct Info {
     pub events: Vec<Event>,
     /// When your kills happen in the clip.
     pub kills: Vec<i64>,
+    /// Those of them that may be a teammate's you watched. Riot's details clear that up.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doubt: Vec<i64>,
     pub match_id: Option<String>,
     /// Rounds played when it began.
     pub round: Option<i64>,
@@ -199,7 +202,7 @@ impl Info {
         let inside = |t: &i64| (0..=length).contains(&(t - from));
         let mut parts = vec![(0, self.clock(from).unwrap_or(self.at))];
         parts.extend(self.parts.iter().filter(|p| p.0 > from && p.0 < from + length).map(|p| (p.0 - from, p.1)));
-        Self { at: parts[0].1, parts, length, kills: self.kills.iter().filter(|k| inside(k)).map(|k| k - from).collect(), ..self.clone() }
+        Self { at: parts[0].1, parts, length, kills: self.kills.iter().filter(|k| inside(k)).map(|k| k - from).collect(), doubt: Vec::new(), ..self.clone() }
     }
 
     /// What is on the card: your own name for it, or the best thing in it.
@@ -345,10 +348,16 @@ fn offset(seen: &[i64], shots: &[Shot], began: i64) -> Option<i64> {
         (gaps.len(), -gaps.iter().sum::<i64>())
     };
     let all = seen.iter().flat_map(|s| shots.iter().map(move |g| s - g.t));
-    // The clocks can't be minutes apart: the match says when it began. That alone decides when there is only one kill.
-    let best = all.filter(|d| (d - began).abs() < 180_000).max_by_key(|d| (fits(*d), -(d - began).abs()))?;
+    // The clocks can't be minutes apart: the match says when it began. Of two that explain as many kills, that decides, and
+    // only then how well they fit.
+    let far = |d: i64| (d - began).abs();
+    let best = all.filter(|d| far(*d) < 180_000).max_by_key(|d| {
+        let (n, gaps) = fits(*d);
+        (n, -(far(*d) / 20_000), gaps, -far(*d))
+    })?;
     let (n, _) = fits(best);
-    if n * 2 < seen.len() || n == 0 {
+    // Two kills that fit, at the time the match says, are no accident, whatever else was taken for a kill.
+    if n == 0 || (n * 2 < seen.len() && !(n >= 2 && far(best) < 20_000)) {
         return None;
     }
     // The middle of what the single kills say.
@@ -361,7 +370,9 @@ fn offset(seen: &[i64], shots: &[Shot], began: i64) -> Option<i64> {
 /// For each clip: its new info, or nothing when it isn't worth keeping.
 pub fn settle(clips: &[Info], raw: &Value, me: &str, wanted: &BTreeSet<Event>) -> Option<Vec<Option<Info>>> {
     let truth = Truth::read(raw, me)?;
-    let seen: Vec<i64> = clips.iter().flat_map(|c| c.kills.iter().filter_map(|t| c.clock(*t))).collect();
+    let of = |sure: bool| -> Vec<i64> { clips.iter().flat_map(|c| c.kills.iter().filter(move |t| !sure || !c.doubt.contains(t)).filter_map(|t| c.clock(*t))).collect() };
+    // What may be somebody else's has no say in this, unless there is nothing else.
+    let seen = Some(of(true)).filter(|s| !s.is_empty()).unwrap_or_else(|| of(false));
     let add = offset(&seen, &truth.shots, int(&raw["matchInfo"]["gameStartMillis"]))?;
     let one = |c: &Info| {
         let mut c = c.clone();
@@ -380,6 +391,7 @@ pub fn settle(clips: &[Info], raw: &Value, me: &str, wanted: &BTreeSet<Event>) -
         let keep = c.manual || c.favorite || events.iter().any(|e| wanted.contains(e));
         c.events = events.into_iter().collect();
         c.kills = inside.iter().map(|k| k.1).collect();
+        c.doubt = Vec::new();
         c.round = inside.first().map(|k| k.0.round).or(c.round);
         (c.checked, c.state) = (true, State::Kept);
         keep.then_some(c)
@@ -534,6 +546,20 @@ mod tests {
         let mut flat = raw.clone();
         flat["kills"].as_array_mut().unwrap().iter_mut().for_each(|k| k["gameTime"] = k["roundTime"].clone());
         assert!(settle(&[clip(20, 15, &[10], 0)], &flat, "me", &on).is_none());
+    }
+
+    #[test]
+    fn a_teammates_kills_dont_move_the_clock() {
+        // You: two kills in round 1. Your teammate, whom you watched: as far apart, in round 2, seen twice.
+        let raw = details(&[(1, 20, "me", "e1", "Weapon"), (1, 24, "me", "e2", "Weapon"), (2, 20, "mate", "e1", "Weapon"), (2, 24, "mate", "e2", "Weapon")], &["Red", "Blue", "Blue"]);
+        let watched = Info { doubt: vec![10_000, 14_000], ..clip(210, 20, &[10, 14], 0) };
+        let clips = [clip(110, 20, &[10, 14], 0), watched.clone(), watched];
+        let done = settle(&clips, &raw, "me", &[Event::K2].into()).unwrap();
+        assert_eq!(done.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, false]);
+        // Even if they were taken for yours, when the match began decides.
+        let clips = [clip(110, 20, &[10, 14], 0), clip(210, 20, &[10, 14], 300)];
+        let done = settle(&clips, &raw, "me", &[Event::K2].into()).unwrap();
+        assert_eq!(done.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]

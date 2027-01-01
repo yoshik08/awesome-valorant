@@ -473,7 +473,7 @@ impl Highlights {
                 None => (!waits).then(|| Info { checked: true, ..c.info.clone() }),
             };
             // What you have seen in your folder isn't taken away again, whatever Riot says: it only gets its right name.
-            let info = info.or_else(|| (!waits).then(|| Info { checked: true, kills: Vec::new(), events: Vec::new(), ..c.info.clone() }));
+            let info = info.or_else(|| (!waits).then(|| Info { checked: true, kills: Vec::new(), doubt: Vec::new(), events: Vec::new(), ..c.info.clone() }));
             let Some(info) = info else {
                 gone += 1;
                 _ = std::fs::remove_file(&c.file);
@@ -542,6 +542,7 @@ impl Keeper for Shelf {
             length: done.length,
             events: if done.manual { Vec::new() } else { live_events(if state == State::Kept { sure } else { kills }) },
             kills: done.kills.iter().map(|k| k.0).collect(),
+            doubt: done.kills.iter().filter(|k| !k.1).map(|k| k.0).collect(),
             match_id: Some(n.scene.match_id.clone()),
             round: done.round,
             map: n.scene.map.clone(),
@@ -649,5 +650,297 @@ pub fn videos() -> Option<PathBuf> {
         let s = p.to_string().ok();
         windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _));
         s.map(PathBuf::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{Http, NoAnswer, Request, Response};
+    use crate::testing::TempDir;
+    use futures::future::BoxFuture;
+    use serde_json::json;
+    use sv_recorder::mp4::{SECOND, VideoFormat, Writer, header_of, units};
+    use sv_shared::live::{Game, MapInfo, Row};
+
+    const VIDEO: &[u8] = include_bytes!("../../recorder/tests/data/tiny.h264");
+
+    /// Hands the test what the recorder would have been given.
+    #[derive(Default)]
+    struct Film {
+        started: Mutex<Vec<(Options, Arc<dyn Keeper>)>>,
+        rounds: Arc<Mutex<Vec<i64>>>,
+        saves: Arc<Mutex<u32>>,
+        running: Arc<Mutex<i32>>,
+    }
+    struct Reel(Arc<Mutex<Vec<i64>>>, Arc<Mutex<u32>>, Arc<Mutex<i32>>);
+
+    impl Camera for Arc<Film> {
+        fn game(&self) -> Option<Target> {
+            Some(Target { window: 7, process: 8, panel: None })
+        }
+        fn start(&self, o: Options, keeper: Arc<dyn Keeper>) -> Result<Box<dyn Running>, String> {
+            self.started.lock().unwrap().push((o, keeper));
+            *self.running.lock().unwrap() += 1;
+            Ok(Box::new(Reel(self.rounds.clone(), self.saves.clone(), self.running.clone())))
+        }
+        fn has_keys(&self) -> bool {
+            false
+        }
+    }
+    impl Running for Reel {
+        fn round(&self, n: i64) {
+            self.0.lock().unwrap().push(n);
+        }
+        fn save(&self) {
+            *self.1.lock().unwrap() += 1;
+        }
+        fn status(&self) -> Status {
+            Status { recording: true, ..Default::default() }
+        }
+    }
+    impl Drop for Reel {
+        fn drop(&mut self) {
+            *self.2.lock().unwrap() -= 1;
+        }
+    }
+
+    struct Offline;
+    impl Http for Offline {
+        fn send(&self, _: Request) -> BoxFuture<'_, Result<Response, NoAnswer>> {
+            unreachable!("nothing here asks anyone")
+        }
+    }
+
+    struct Set {
+        all: Arc<Highlights>,
+        film: Arc<Film>,
+        wishes: Arc<Mutex<Wishes>>,
+        news: Arc<Mutex<Vec<String>>>,
+        dir: TempDir,
+    }
+
+    fn set(name: &str) -> Set {
+        let dir = TempDir::new(name);
+        let wishes = Arc::new(Mutex::new(Wishes {
+            on: true,
+            events: sv_shared::highlights::wanted(None),
+            key: Some((0x77, 30)),
+            chirp: false,
+            before: 8,
+            after: 4,
+            lines: 1080,
+            fps: 60,
+            quality: Quality::High,
+            sound: true,
+            microphone: None,
+            voice: 100,
+            endless: false,
+            folder: dir.path().join("Clips"),
+            limit: 0,
+        }));
+        let (film, news) = (Arc::new(Film::default()), Arc::new(Mutex::new(Vec::new())));
+        let (w, n) = (wishes.clone(), news.clone());
+        let time: Arc<dyn Time> = crate::time::SystemTimes::new();
+        let session = Arc::new(Session::new(crate::riot::SessionOptions {
+            lockfile: dir.path().join("none"),
+            shooter_log: dir.path().join("none"),
+            cache: dir.path().join("cache.json"),
+            override_pd: None,
+            override_glz: None,
+            http: Arc::new(Offline),
+            store_http: Arc::new(Offline),
+            time: time.clone(),
+            accounts: None,
+            mode: Box::new(|| crate::riot::AccountMode::Follow),
+            platform: Box::new(|| "PC".into()),
+        }));
+        let say: Say = Box::new(move |x| {
+            n.lock().unwrap().push(match x {
+                News::Changed => return,
+                News::Saved(s) | News::Trouble(s) => s,
+            })
+        });
+        let all = Highlights::new(session, time, Box::new(film.clone()), dir.path().join("waiting"), Box::new(move || w.lock().unwrap().clone()), say);
+        Set { all, film, wishes, news, dir }
+    }
+
+    fn game(id: &str, queue: &str, rounds: i64) -> Live {
+        let me = Row { puuid: "me".into(), is_me: true, agent: Some(("KAY/O".into(), None)), ..Default::default() };
+        Live::InGame(Box::new(Game { id: id.into(), map: Some(MapInfo { name: "Ascent".into(), ..Default::default() }), queue: queue.into(), mine: vec![me], rounds, ..Default::default() }))
+    }
+
+    impl Set {
+        /// What the recorder does with a finished take.
+        fn take(&self, id: u64, at: i64, kills: &[(i64, bool)], manual: bool) -> bool {
+            let keeper = self.film.started.lock().unwrap().last().unwrap().1.clone();
+            let file = keeper.file(id);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let mut pictures: Vec<(bool, Vec<u8>)> = Vec::new();
+            let mut now = Vec::new();
+            for u in units(VIDEO) {
+                now.extend([0, 0, 0, 1]);
+                now.extend(u);
+                if matches!(u[0] & 31, 1 | 5) {
+                    pictures.push((u[0] & 31 == 5, std::mem::take(&mut now)));
+                }
+            }
+            let format = VideoFormat { width: 192, height: 108, fps: 30, header: header_of(&pictures[0].1) };
+            let mut w = Writer::new(File::create(&file).unwrap(), &format, &[], 30, 100).unwrap();
+            for (i, (key, data)) in pictures.iter().enumerate() {
+                w.video(i as i64 * SECOND / 30, *key, data).unwrap();
+            }
+            let done = Done { id, manual, round: Some(3), parts: vec![(0, at)], length: 4000, kills: kills.to_vec() };
+            let Some(note) = keeper.keep(&done) else {
+                drop(w);
+                std::fs::remove_file(file).unwrap();
+                return false;
+            };
+            w.finish(None, &note, b"photo").unwrap();
+            keeper.saved(file, &done);
+            true
+        }
+        fn names(&self, folder: &str) -> Vec<String> {
+            let mut l: Vec<String> = std::fs::read_dir(self.dir.path().join(folder)).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+            l.sort();
+            l
+        }
+    }
+
+    #[test]
+    fn it_records_exactly_while_you_are_in_a_match() {
+        let s = set("clips-follow");
+        let running = || *s.film.running.lock().unwrap();
+        s.all.follow(&Live::Menus, Some("me"));
+        assert!(running() == 0 && !s.all.save());
+        s.all.follow(&game("m1", "competitive", 0), Some("me"));
+        s.all.follow(&game("m1", "competitive", 0), Some("me"));
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        assert_eq!((running(), s.film.started.lock().unwrap().len()), (1, 1));
+        assert_eq!(*s.film.rounds.lock().unwrap(), [0, 1], "each round is said once");
+        assert!(s.all.save() && *s.film.saves.lock().unwrap() == 1);
+        let o = s.film.started.lock().unwrap()[0].0.clone();
+        assert!(o.watch && o.window == 7 && o.key == 30 && o.quiet == 110 && o.sound.is_some_and(|x| x.process == 8));
+        // Another setting starts it anew; switched off, it ends in the middle of the match.
+        s.wishes.lock().unwrap().fps = 120;
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        assert_eq!((running(), s.film.started.lock().unwrap().len()), (1, 2));
+        s.wishes.lock().unwrap().on = false;
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        assert_eq!(running(), 0);
+        s.wishes.lock().unwrap().on = true;
+        s.all.follow(&game("m2", "deathmatch", 0), Some("me"));
+        assert!(!s.film.started.lock().unwrap().last().unwrap().0.watch, "no clips by themselves in deathmatch");
+        s.all.follow(&Live::Menus, Some("me"));
+        assert_eq!((running(), s.all.last_match().as_deref()), (0, Some("m2")));
+    }
+
+    #[test]
+    fn clips_wait_for_riot_or_go_straight_to_the_folder() {
+        let s = set("clips-takes");
+        s.all.follow(&game("m1", "competitive", 3), Some("me"));
+        let at = 1_798_700_000_000;
+        assert!(s.take(1, at, &[(1000, true), (2000, true), (3000, true)], false));
+        // One kill: maybe a clutch. Three that may all be a teammate's: Riot decides.
+        assert!(s.take(2, at + 100_000, &[(1000, true)], false));
+        assert!(s.take(3, at + 200_000, &[(1000, false), (2000, false), (3000, false)], false));
+        assert!(s.take(4, at + 300_000, &[], true));
+        assert_eq!(s.names("waiting").len(), 2);
+        let all = s.all.list();
+        assert_eq!(all.iter().map(|c| c.info.name()).collect::<Vec<_>>(), ["Clip", "3K"], "the newest first");
+        let c = &all[1].info;
+        assert_eq!((c.agent.as_deref(), c.map.as_deref(), c.match_id.as_deref(), c.who.as_deref(), c.kills.len()), (Some("KAY/O"), Some("Ascent"), Some("m1"), Some("me"), 3));
+        assert!(all[1].file.file_name().unwrap().to_string_lossy().starts_with("3K KAYO Ascent 20"));
+        assert_eq!(*s.news.lock().unwrap(), ["3K", "Clip"]);
+        assert_eq!(picture(&all[1].file).unwrap(), b"photo");
+        // Nothing that Riot could add: no reason to wait.
+        s.wishes.lock().unwrap().events = [Event::Ace].into();
+        s.all.follow(&game("m1", "competitive", 3), Some("me"));
+        assert!(!s.take(5, at, &[(1000, true)], false));
+        // In deathmatch nobody decides later.
+        s.wishes.lock().unwrap().events = sv_shared::highlights::wanted(None);
+        s.all.follow(&game("m2", "deathmatch", 0), Some("me"));
+        assert!(!s.take(6, at, &[(1000, true)], false));
+        assert_eq!(s.names("waiting").len(), 2);
+    }
+
+    /// Riot's details: you killed twice in round 1 as the last of your team, and your teammate three times in round 2.
+    fn details(at: i64) -> Value {
+        let players = [["me", "Blue"], ["mate", "Blue"], ["e1", "Red"], ["e2", "Red"], ["e3", "Red"]].map(|p| json!({ "subject": p[0], "teamId": p[1] }));
+        let kill = |round: i64, t: i64, killer: &str, victim: &str| json!({ "round": round, "roundTime": t, "gameTime": round * 100_000 + t, "killer": killer, "victim": victim, "finishingDamage": { "damageType": "Weapon" } });
+        json!({
+            "matchInfo": { "gameStartMillis": at - 100_000 },
+            "players": players,
+            "kills": [kill(1, 500, "e1", "mate"), kill(1, 1000, "me", "e1"), kill(1, 2000, "me", "e2"), kill(2, 1000, "mate", "e1"), kill(2, 2000, "mate", "e2"), kill(2, 3000, "mate", "e3")],
+            "roundResults": [{ "roundNum": 1, "winningTeam": "Blue" }, { "roundNum": 2, "winningTeam": "Blue" }],
+        })
+    }
+
+    #[test]
+    fn riots_details_decide_what_waited() {
+        let s = set("clips-settle");
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        let at = 1_798_700_000_000;
+        assert!(s.take(1, at, &[(1000, true), (2000, true)], false));
+        assert!(s.take(2, at + 100_000, &[(1000, false), (2000, false), (3000, false)], false));
+        // Counted as yours although it wasn't: it was in your folder already, so it stays, under an honest name.
+        assert!(s.take(3, at + 100_000, &[(1000, true), (2000, true), (3000, true)], false));
+        assert_eq!((s.names("waiting").len(), s.names("Clips").len()), (2, 1));
+        let all = [read_folder(&s.dir.path().join("waiting")), read_folder(&s.dir.path().join("Clips"))].concat();
+        s.all.apply(&all, &details(at), "me");
+        assert!(s.names("waiting").is_empty());
+        let mut names: Vec<String> = s.all.list().iter().map(|c| c.info.name()).collect();
+        names.sort();
+        assert_eq!(names, ["2K Clutch", "Clip"]);
+        assert!(s.all.list().iter().all(|c| c.info.checked && c.info.state == State::Kept));
+        assert!(s.names("Clips").iter().any(|n| n.starts_with("2K Clutch KAYO Ascent")), "{:?}", s.names("Clips"));
+        // Details that say nothing about these clips: what waited has no reason to stay.
+        assert!(s.take(4, at, &[(1000, true)], false));
+        s.all.apply(&read_folder(&s.dir.path().join("waiting")), &json!({ "players": [] }), "me");
+        assert!(s.names("waiting").is_empty() && s.names("Clips").len() == 2);
+    }
+
+    #[test]
+    fn a_clip_can_be_named_trimmed_and_starred() {
+        let s = set("clips-change");
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        let at = 1_798_700_000_000;
+        for id in 1..=2 {
+            assert!(s.take(id, at, &[(500, true), (2500, true), (3000, true)], false));
+        }
+        assert_eq!(s.names("Clips").len(), 2, "the same minute, two names");
+        let c = s.all.list()[0].clone();
+        let file = s.all.change(&c, |i| (i.title, i.favorite) = (Some("  my: best? ".into()), true)).unwrap();
+        assert!(file.file_name().unwrap().to_string_lossy().starts_with("my best KAYO Ascent"), "{}", file.display());
+        let c = s.all.list().into_iter().find(|c| c.info.favorite).unwrap();
+        let cut = s.all.trim(&c, 2200, 3600).unwrap();
+        let info = read_info(&cut).unwrap();
+        // It starts with the whole picture at 2 s.
+        assert!((info.length - 1600).abs() < 50 && info.kills == [500, 1000] && info.at == at + 2000 && info.manual && !info.favorite, "{info:?}");
+        assert!(c.file.exists() && s.names("waiting").is_empty());
+        assert_eq!(s.names("Clips").len(), 3);
+        // Somebody else's video in the folder isn't a clip, and isn't touched.
+        std::fs::write(s.dir.path().join("Clips").join("holiday.mp4"), b"not one of ours, and long enough to be read").unwrap();
+        assert_eq!(s.all.list().len(), 3);
+    }
+
+    #[test]
+    fn what_an_earlier_run_left_is_cleaned_up() {
+        let s = set("clips-left");
+        let waiting = s.dir.path().join("waiting");
+        s.all.follow(&game("m1", "competitive", 1), Some("me"));
+        // Recorded long ago, and nobody ever asked Riot.
+        assert!(s.take(1, 1_700_000_000_000, &[(1000, true)], false));
+        assert!(s.take(2, s.all.time.wall_ms() - 60_000, &[(1000, true)], false));
+        std::fs::write(waiting.join("half.part"), "x").unwrap();
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(s.all.catch_up());
+        assert_eq!(s.names("waiting").len(), 1, "{:?}", s.names("waiting"));
+    }
+
+    #[test]
+    fn there_is_room_and_a_videos_folder() {
+        assert!(room(Path::new(r"C:\no\such\folder\yet")).is_some_and(|r| r > 0));
+        assert!(videos().is_some());
+        assert!(recycle(&[]));
     }
 }
