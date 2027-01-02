@@ -2,7 +2,7 @@
 
 Newest first. What works, how it was tested, what failed, what's next.
 
-## 2027-01-01, evening: clips on the owner's PC (branch `temp/clips`, not released)
+## 2027-01-01, evening: clips on the owner's PC (1.1.0 / SexyVal 4.1.0)
 
 Built in the cloud, now run on the owner's PC: RTX 3050 Laptop, driver 566.07, Windows 11. **Still never over the real game.**
 
@@ -29,7 +29,7 @@ Next: a few more Skirmish rounds and a normal match, for the round borders, clut
 
 **Less memory in the background** (same evening, mock and a pretend game only): numbers in BASELINE.md. On the way a crash turned up: a second after a recording the whole program could end, because Windows unloads its capture library while one of its threads still runs in it. In the recorder's test 3 of 3 times, 0 of 5 since the library is kept loaded; in the app it was never seen. Not tried yet: all of this during a real match.
 
-When it is released: SexyVal's README still says "no screen reading", which is true for 4.0.0 and not for the version with clips.
+Released as Awesome Valorant 1.1.0 and SexyVal 4.1.0 on 2027-01-02 (with SexyVal's README updated for Clips).
 
 ## 2026-12-30, evening: 1.0.0, and SexyVal 4.0.0
 
